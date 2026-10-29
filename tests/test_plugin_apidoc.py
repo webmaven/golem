@@ -1840,6 +1840,122 @@ def divide(a: float, b: float) -> float:
         sys.path.remove(str(tmp_path))
 
 
+def test_apidoc_docstring_returns_type_renders_type_popover_link(tmp_path):
+    """#18: return type tokens render as clickable type-popover Ref links."""
+    import sys
+
+    from asciidoctrine.nodes import Ref
+    from golem.plugins.apidoc import AsciiDocApi
+
+    pkg_dir = tmp_path / "return_popover_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '''"""Return popover package."""
+class Quotient:
+    """A quotient result."""
+
+
+def divide(a: float, b: float) -> Quotient:
+    """Divide two numbers.
+
+    Returns:
+        Quotient: The quotient.
+    """
+    return Quotient()
+
+
+def safe_divide(a: float, b: float) -> Quotient | None:
+    """Divide two numbers, returning None on division by zero.
+
+    Returns:
+        Quotient | None: The quotient or None.
+    """
+    if b == 0:
+        return None
+    return Quotient()
+''',
+        encoding="utf-8",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        api = AsciiDocApi(search_paths=[tmp_path])
+        nodes = api.get_asg_nodes("return_popover_pkg.divide")
+        assert nodes, "expected at least one node"
+
+        refs = [n for root in nodes for n in _find_nodes(root, Ref)]
+        assert refs, "expected at least one Ref link for return type"
+
+        type_popover_refs = [r for r in refs if r.attributes.get("role") == "type-popover"]
+        assert type_popover_refs, "expected at least one type-popover Ref link"
+        assert any(r.target == "#quotient" for r in type_popover_refs), [r.target for r in type_popover_refs]
+
+        # composite union types should NOT get a link (not in link_map)
+        nodes2 = api.get_asg_nodes("return_popover_pkg.safe_divide")
+        refs2 = [n for root in nodes2 for n in _find_nodes(root, Ref)]
+        # `Quotient | None` is a composite type string, not a single resolvable symbol
+        assert not any(r.attributes.get("role") == "type-popover" for r in refs2), (
+            "composite union types should not render as popover links"
+        )
+    finally:
+        sys.path.remove(str(tmp_path))
+
+
+def test_apidoc_docstring_raises_type_renders_type_popover_link(tmp_path):
+    """#18: raises exception names render as clickable type-popover Ref links."""
+    import sys
+
+    from asciidoctrine.nodes import Admonition, Ref
+    from golem.plugins.apidoc import AsciiDocApi
+
+    pkg_dir = tmp_path / "raise_popover_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '''"""Raise popover package."""
+class DivideByZero(Exception):
+    """Raised when dividing by zero."""
+
+
+class NegativeValue(Exception):
+    """Raised when a value is negative."""
+
+
+def divide(a: float, b: float) -> float:
+    """Divide two numbers.
+
+    Raises:
+        DivideByZero: If b is zero.
+        NegativeValue: If a is negative.
+    """
+    if b == 0:
+        raise DivideByZero("Cannot divide by zero")
+    if a < 0:
+        raise NegativeValue("a must be non-negative")
+    return a / b
+''',
+        encoding="utf-8",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        api = AsciiDocApi(search_paths=[tmp_path])
+        nodes = api.get_asg_nodes("raise_popover_pkg.divide")
+        assert nodes, "expected at least one node"
+
+        admonitions = [n for root in nodes for n in _find_nodes(root, Admonition)]
+        raises_blocks = [a for a in admonitions if a.variant == "warning"]
+        assert raises_blocks, "expected warning admonitions for raises"
+
+        refs = [n for root in raises_blocks for n in _find_nodes(root, Ref)]
+        assert refs, "expected Ref links for raised exceptions"
+
+        targets = [r.target for r in refs if r.attributes.get("role") == "type-popover"]
+        assert any(t == "#dividebyzero" for t in targets), targets
+        assert any(t == "#negativevalue" for t in targets), targets
+    finally:
+        sys.path.remove(str(tmp_path))
+
+
 def _node_text(node):
     """Return the plain text carried by a node, descending into children."""
     value = getattr(node, "value", None)

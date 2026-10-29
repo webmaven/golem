@@ -1662,6 +1662,46 @@ i.conum b {
     text-decoration-style: solid;
 }
 
+/* ── Type Popovers (#18: returns/raises) ─────────────────── */
+.type-popover {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+    position: relative;
+    cursor: help;
+}
+.type-popover:hover,
+.type-popover:focus-visible {
+    text-decoration-style: solid;
+}
+.type-popover::after {
+    content: attr(data-popover-title);
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 6px);
+    transform: translateX(-50%);
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    font-size: 0.8rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.15s ease, visibility 0.15s ease;
+    z-index: var(--z-tooltip);
+    pointer-events: none;
+}
+.type-popover:hover::after,
+.type-popover:focus-visible::after {
+    opacity: 1;
+    visibility: visible;
+}
+
 /* ── Collapsible Secondary Parameters Drawer ─────────── */
 .secondary-params-drawer {
     border: 1px dashed var(--border-subtle);

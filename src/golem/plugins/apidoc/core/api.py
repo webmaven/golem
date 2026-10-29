@@ -19,6 +19,7 @@ from asciidoctrine.nodes import (
     Node,
     Open,
     Paragraph,
+    Ref,
     Section,
     Sidebar,
     Span,
@@ -861,6 +862,7 @@ class AsciiDocApi:
         docstring: griffe.Docstring | None,
         heading_offset: int,
         parsed: asciidocstring.AsciiDocStringDocument | None = None,
+        link_map: dict[str, str] | None = None,
     ) -> list[Node]:
         """Convert a Griffe docstring into typed ASG nodes via asciidocstring.
 
@@ -871,7 +873,9 @@ class AsciiDocApi:
         markup survive intact.
 
         `parsed` lets callers that need the semantic models anyway (modifier pills)
-        hand in the single parse instead of paying for a second one.
+        hand in the single parse instead of paying for a second one. `link_map`
+        maps short type/exception names to link targets so return/raise type tokens
+        can be rendered as clickable popover triggers (#18).
         """
         raw = self._raw_docstring(docstring)
         if not raw:
@@ -888,7 +892,7 @@ class AsciiDocApi:
 
         nodes: list[Node] = []
         for block in blocks:
-            nodes.extend(self._docstring_block_nodes(block, doc, heading_offset))
+            nodes.extend(self._docstring_block_nodes(block, doc, heading_offset, link_map=link_map))
         nodes.extend(self._docstring_attribute_nodes(doc, heading_offset))
         return nodes
 
@@ -961,11 +965,14 @@ class AsciiDocApi:
         block: Node,
         doc: asciidocstring.AsciiDocStringDocument,
         heading_offset: int,
+        link_map: dict[str, str] | None = None,
     ) -> list[Node]:
         """Emit ASG nodes for one top-level docstring block.
 
         Returns the typed nodes for blocks the semantic models claim, or the block
         itself (shifted onto the host document's heading scale) when unrecognised.
+        `link_map` maps short type/exception names to link targets so return/raise
+        type tokens can be rendered as clickable popover triggers (#18).
         """
         kind = _semantic_role(block)
         if not kind and getattr(block, "name", "").lower() in _EXAMPLE_BLOCKS:
@@ -975,7 +982,7 @@ class AsciiDocApi:
         handler = cls._SEMANTIC_BLOCK_HANDLERS.get(kind)
         if handler is None:
             return cls._passthrough_block_nodes(block, heading_offset)
-        nodes: list[Node] = getattr(cls, handler)(block, doc, heading_offset)
+        nodes: list[Node] = getattr(cls, handler)(block, doc, heading_offset, link_map=link_map)
         return nodes
 
     @classmethod
@@ -989,7 +996,9 @@ class AsciiDocApi:
         return [block]
 
     @classmethod
-    def _example_blocks_from_section(cls, block: Node, doc: Any, heading_offset: int) -> list[Node]:
+    def _example_blocks_from_section(
+        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, str] | None = None
+    ) -> list[Node]:
         """Emit the listings carried by an examples-role block as sidebar Sidebars."""
         listings = [n for n in _iter_nodes(block) if getattr(n, "name", "").lower() == "listing"]
         sidebars: list[Node] = []
@@ -1008,7 +1017,9 @@ class AsciiDocApi:
         return sidebars
 
     @classmethod
-    def _list_blocks_from_section(cls, block: Node, doc: Any, heading_offset: int) -> list[Node]:
+    def _list_blocks_from_section(
+        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, str] | None = None
+    ) -> list[Node]:
         """Emit every list carried by a typed-role block as a DescriptionList.
 
         Used for parameter/attribute blocks that asciidocstring has already parsed
@@ -1137,13 +1148,22 @@ class AsciiDocApi:
         return [DescriptionList(items=dlist_items)]
 
     @classmethod
-    def _value_blocks_from_section(cls, block: Node, doc: Any, heading_offset: int) -> list[Node]:
+    def _value_blocks_from_section(
+        cls,
+        block: Node,
+        doc: Any,
+        heading_offset: int,
+        link_map: dict[str, str] | None = None,
+    ) -> list[Node]:
         """Emit a returns/yields/receives/raises/warns-role block from its own items.
 
         The block's description-list items already carry the parsed description, so
         they are reused verbatim; the semantic model only contributes the cleaned-up
         type name. This matters: re-parsing the model's flattened description text
         would cost a full `asciidoctrine.parse_to_ast()` (Earley) pass per entry.
+
+        `link_map` maps short type/exception names to link targets so return/raise
+        type tokens can be rendered as clickable popover triggers (#18).
         """
         kind = _semantic_role(block)
         entries = list(getattr(doc, kind, None) or [])
@@ -1160,10 +1180,12 @@ class AsciiDocApi:
                         str(getattr(entry, "description", "") or "").strip(), heading_offset
                     )
                 if warn_like:
-                    nodes.extend(cls._raises_nodes(kind, entry, item, description))
+                    nodes.extend(cls._raises_nodes(kind, entry, item, description, link_map=link_map))
                 else:
                     nodes.extend(description)
-                    nodes.extend(cls._type_listings(cls._type_name(entry, item)))
+                    type_name = cls._type_name(entry, item)
+                    if type_name:
+                        nodes.extend(cls._type_listings(type_name, link_map=link_map))
         return nodes
 
     @staticmethod
@@ -1180,27 +1202,61 @@ class AsciiDocApi:
         return _node_text(getattr(item, "terms", [None])[0] if getattr(item, "terms", None) else None).strip()
 
     @classmethod
-    def _type_listings(cls, type_name: str) -> list[Node]:
-        """Return a source Listing for a type annotation, if there is one."""
+    def _type_listings(cls, type_name: str, link_map: dict[str, str] | None = None) -> list[Node]:
+        """Return a source Listing for a type annotation, if there is one.
+
+        When `link_map` is provided and the type name resolves in it, the type name
+        is wrapped in a ``Ref`` node (rendered as an ``<a>``) pointing to the type's
+        documentation page, carrying the ``type-popover`` role so the CSS tooltip
+        can show the type definition inline (#18). Otherwise a plain Listing is
+        returned, byte-identical to the previous behaviour.
+        """
         if not type_name:
             return []
+        if link_map and type_name in link_map:
+            target = link_map[type_name]
+            ref = Ref(
+                variant="link",
+                target=target,
+                inlines=[Text(type_name)],
+            )
+            ref.attributes = {"role": "type-popover", "popover_title": target}
+            return [Paragraph(inlines=[ref])]
         return [Listing(inlines=[Text(type_name)], attributes={"style": "source", "language": "python"})]
 
     @staticmethod
-    def _raises_nodes(kind: str, entry: Any, item: Node, description: list[Node]) -> list[Node]:
+    def _raises_nodes(
+        kind: str,
+        entry: Any,
+        item: Node,
+        description: list[Node],
+        link_map: dict[str, str] | None = None,
+    ) -> list[Node]:
         """Return a labelled exception/warning whose description keeps its markup."""
         name = (
             str(getattr(entry, "type_name", None) or getattr(entry, "name", "") or "").strip()
             if entry is not None
             else _node_text(getattr(item, "terms", [None])[0] if getattr(item, "terms", None) else None).strip()
         )
-        label = f"`{name}`" if name else "Exception"
-        blocks: list[Node] = [Paragraph(inlines=[Text(label)])]
+        label_node: Node
+        if link_map and name:
+            target = link_map.get(name)
+            if target:
+                ref = Ref(variant="link", target=target, inlines=[Text(name)])
+                ref.attributes = {"role": "type-popover"}
+                label_node = ref
+            else:
+                label_node = Text(f"`{name}`" if name else "Exception")
+        else:
+            label_node = Text(f"`{name}`" if name else "Exception")
+        blocks: list[Node] = [Paragraph(inlines=[label_node])]
         blocks.extend(description)
         return [Admonition(variant="warning" if kind == "raises" else "caution", blocks=blocks)]
 
     @classmethod
-    def _deprecated_block_nodes(cls, block: Node, doc: Any, heading_offset: int) -> list[Node]:
+    def _deprecated_block_nodes(
+        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, str] | None = None
+    ) -> list[Node]:
         """Emit a deprecated-role block as a deprecation admonition.
 
         The block's own children are reused so inline markup survives; the model
@@ -1373,7 +1429,7 @@ class AsciiDocApi:
         parsed = self._parse_docstring(self._raw_docstring(func.docstring))
         link_map = self._build_link_map(func)
         blocks: list[Node] = [self._signature_listing(format_function_signature(func), link_map=link_map)]
-        blocks.extend(self._docstring_nodes(func.docstring, level, parsed=parsed))
+        blocks.extend(self._docstring_nodes(func.docstring, level, parsed=parsed, link_map=link_map))
         drawer = self._source_drawer(func)
         if drawer is not None:
             blocks.append(drawer)
@@ -1389,14 +1445,15 @@ class AsciiDocApi:
         return section
 
     def _attribute_node(self, attr: griffe.Attribute, depth: str, level: int) -> Section:
+        link_map = self._build_link_map(attr)
         blocks: list[Node] = [
             self._signature_listing(
                 format_attribute_signature(attr),
                 aria_label="Attribute signature",
-                link_map=self._build_link_map(attr),
+                link_map=link_map,
             )
         ]
-        blocks.extend(self._docstring_nodes(attr.docstring, level))
+        blocks.extend(self._docstring_nodes(attr.docstring, level, link_map=link_map))
         if attr.value is not None:
             blocks.append(Paragraph(inlines=[Text(f"Default value: {_safe_attr_value(attr)}")]))
         section = self._section(attr.name, level, blocks)
@@ -1415,7 +1472,7 @@ class AsciiDocApi:
                 link_map=link_map,
             )
         ]
-        blocks.extend(self._docstring_nodes(cls.docstring, level, parsed=parsed))
+        blocks.extend(self._docstring_nodes(cls.docstring, level, parsed=parsed, link_map=link_map))
         members = get_class_members(
             cls,
             include_private=self.options.include_private,
@@ -1430,7 +1487,7 @@ class AsciiDocApi:
             for attr in attributes:
                 annotation = f" ({attr.annotation})" if attr.annotation else ""
                 term = DescriptionListTerm(inlines=[Text(f"{attr.name}{annotation}")])
-                description = self._docstring_nodes(attr.docstring, child_level)
+                description = self._docstring_nodes(attr.docstring, child_level, link_map=link_map)
                 if attr.value is not None:
                     value = _safe_attr_value(attr)
                     description.append(Paragraph(inlines=[Text(f"Default value: {value}")]))
@@ -1472,7 +1529,8 @@ class AsciiDocApi:
         return section
 
     def _module_nodes(self, module: griffe.Module, depth: str, level: int) -> list[Node]:
-        blocks = self._docstring_nodes(module.docstring, max(0, level - 1))
+        link_map = self._build_link_map(module)
+        blocks = self._docstring_nodes(module.docstring, max(0, level - 1), link_map=link_map)
         members = get_module_members(
             module,
             include_private=self.options.include_private,

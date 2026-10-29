@@ -1,0 +1,1 @@
+<a tal:attributes="href node.get('target', ''); id node.get('attributes', {}).get('id'); class python:'xref' if node.get('variant') == 'xref' else node.get('attributes', {}).get('role'); data-popover-title node.get('attributes', {}).get('popover-title')"><tal:block tal:repeat="inline node.get('inlines', [])" tal:replace="structure renderer.render(inline, ctx)" /></a>
