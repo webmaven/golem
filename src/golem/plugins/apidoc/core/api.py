@@ -212,6 +212,27 @@ def _semantic_role(node: Any) -> str:
     return ""
 
 
+def _kind_label(member: Any) -> str:
+    """Return a human-readable kind label for *member* (e.g. 'Dataclass', 'Function')."""
+    kind = getattr(member, "kind", None)
+    if kind is None:
+        return ""
+    return str(getattr(kind, "value", kind)).capitalize()
+
+
+def _short_description(member: Any) -> str:
+    """Return the first line of *member*'s docstring description, or an empty string."""
+    docstring = getattr(member, "docstring", None)
+    if docstring is None:
+        return ""
+    description = getattr(docstring, "description", None)
+    if not description:
+        return ""
+    first = description[0]
+    value = getattr(first, "value", "") or ""
+    return str(value).strip().split("\n")[0][:140]
+
+
 @dataclass
 class ApiGenOptions:
     """Configuration options for AsciiDoc API documentation generation."""
@@ -633,21 +654,23 @@ class AsciiDocApi:
         return None
 
     @staticmethod
-    def _build_link_map(obj: Any) -> dict[str, str]:
-        """Build a short-name → link target map for symbols in scope.
+    def _build_link_map(obj: Any) -> dict[str, dict[str, str]]:
+        """Build a short-name → symbol info map for symbols in scope.
 
         Finds the enclosing module (via ``obj.module`` or the owner chain), then
         maps every top-level class, function, and attribute in that module to a
-        link target. Symbols defined locally map to ``#<slugified-name>``;
-        imported symbols map to their defining module's page relative to the
-        current page, e.g. ``config.html#golemconfig``.
+        dictionary with ``target`` (link target), ``kind`` (symbol kind label),
+        and ``description`` (short docstring description). Symbols defined
+        locally map to a same-page fragment anchor (``#<slug>``); imported
+        symbols map to their defining module's page relative to the current
+        page (``config.html#golemconfig``).
         Also adds the object's own direct members (for classes and modules) so
         methods/attributes can link to siblings.
         Module-level and builtin types (str, int, list, ...) are deliberately
         not included — they remain plain ``<span class="ast-token">`` without
         links.
         """
-        link_map: dict[str, str] = {}
+        link_map: dict[str, dict[str, str]] = {}
 
         # Find the enclosing module (the page being rendered).
         module: Any = getattr(obj, "module", None)
@@ -670,7 +693,11 @@ class AsciiDocApi:
                 if not isinstance(collection, dict):
                     continue
                 for name, member in collection.items():
-                    link_map[str(name)] = AsciiDocApi._link_target(member, current_module_path)
+                    link_map[str(name)] = {
+                        "target": AsciiDocApi._link_target(member, current_module_path),
+                        "kind": _kind_label(member),
+                        "description": _short_description(member),
+                    }
 
         # Add the object's own direct members (classes and functions expose them).
         # Skip when obj IS the enclosing module — the first loop already covered it.
@@ -679,7 +706,11 @@ class AsciiDocApi:
                 collection = getattr(obj, attr_name, None)
                 if isinstance(collection, dict):
                     for name, member in collection.items():
-                        link_map[str(name)] = AsciiDocApi._link_target(member, current_module_path)
+                        link_map[str(name)] = {
+                            "target": AsciiDocApi._link_target(member, current_module_path),
+                            "kind": _kind_label(member),
+                            "description": _short_description(member),
+                        }
 
         return link_map
 
@@ -754,7 +785,7 @@ class AsciiDocApi:
         signature: str,
         *,
         aria_label: str = "Method signature",
-        link_map: dict[str, str] | None = None,
+        link_map: dict[str, dict[str, str]] | None = None,
     ) -> Listing:
         """Represent a Python declaration as a typed source listing node.
 
@@ -777,7 +808,7 @@ class AsciiDocApi:
         return node
 
     @staticmethod
-    def _tokenize_signature(signature: str, link_map: dict[str, str] | None = None) -> str:
+    def _tokenize_signature(signature: str, link_map: dict[str, dict[str, str]] | None = None) -> str:
         """Wrap Python type annotation tokens with <span class="ast-token"> markup.
 
         Escapes the raw signature for HTML, then walks the string tracking bracket
@@ -799,9 +830,8 @@ class AsciiDocApi:
 
         def _emit_token(type_name: str) -> str:
             if link_map and type_name in link_map:
-                return (
-                    '<a href="' + link_map[type_name] + '"><span class="ast-token ast-token-link">' + type_name + "</span></a>"
-                )
+                info = link_map[type_name]
+                return '<a href="' + info["target"] + '"><span class="ast-token ast-token-link">' + type_name + "</span></a>"
             return '<span class="ast-token">' + type_name + "</span>"
 
         while i < n:
@@ -864,7 +894,7 @@ class AsciiDocApi:
         docstring: griffe.Docstring | None,
         heading_offset: int,
         parsed: asciidocstring.AsciiDocStringDocument | None = None,
-        link_map: dict[str, str] | None = None,
+        link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
         """Convert a Griffe docstring into typed ASG nodes via asciidocstring.
 
@@ -967,7 +997,7 @@ class AsciiDocApi:
         block: Node,
         doc: asciidocstring.AsciiDocStringDocument,
         heading_offset: int,
-        link_map: dict[str, str] | None = None,
+        link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
         """Emit ASG nodes for one top-level docstring block.
 
@@ -999,7 +1029,7 @@ class AsciiDocApi:
 
     @classmethod
     def _example_blocks_from_section(
-        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, str] | None = None
+        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, dict[str, str]] | None = None
     ) -> list[Node]:
         """Emit the listings carried by an examples-role block as sidebar Sidebars."""
         listings = [n for n in _iter_nodes(block) if getattr(n, "name", "").lower() == "listing"]
@@ -1020,7 +1050,7 @@ class AsciiDocApi:
 
     @classmethod
     def _list_blocks_from_section(
-        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, str] | None = None
+        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, dict[str, str]] | None = None
     ) -> list[Node]:
         """Emit every list carried by a typed-role block as a DescriptionList.
 
@@ -1155,7 +1185,7 @@ class AsciiDocApi:
         block: Node,
         doc: Any,
         heading_offset: int,
-        link_map: dict[str, str] | None = None,
+        link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
         """Emit a returns/yields/receives/raises/warns-role block from its own items.
 
@@ -1204,7 +1234,7 @@ class AsciiDocApi:
         return _node_text(getattr(item, "terms", [None])[0] if getattr(item, "terms", None) else None).strip()
 
     @classmethod
-    def _type_listings(cls, type_name: str, link_map: dict[str, str] | None = None) -> list[Node]:
+    def _type_listings(cls, type_name: str, link_map: dict[str, dict[str, str]] | None = None) -> list[Node]:
         """Return a source Listing for a type annotation, if there is one.
 
         When `link_map` is provided and the type name resolves in it, the type name
@@ -1216,13 +1246,19 @@ class AsciiDocApi:
         if not type_name:
             return []
         if link_map and type_name in link_map:
-            target = link_map[type_name]
+            info = link_map[type_name]
+            target = info["target"]
+            kind = info.get("kind", "")
+            desc = info.get("description", "")
+            title = f"{kind}: {type_name}" if kind else target
+            if desc:
+                title = f"{title}\n{desc}"
             ref = Ref(
                 variant="link",
                 target=target,
                 inlines=[Text(type_name)],
             )
-            ref.attributes = {"role": "type-popover", "popover_title": target}
+            ref.attributes = {"role": "type-popover", "popover_title": title}
             return [Paragraph(inlines=[ref])]
         return [Listing(inlines=[Text(type_name)], attributes={"style": "source", "language": "python"})]
 
@@ -1232,7 +1268,7 @@ class AsciiDocApi:
         entry: Any,
         item: Node,
         description: list[Node],
-        link_map: dict[str, str] | None = None,
+        link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
         """Return a labelled exception/warning whose description keeps its markup."""
         name = (
@@ -1242,10 +1278,16 @@ class AsciiDocApi:
         )
         label_node: Node
         if link_map and name:
-            target = link_map.get(name)
+            info = link_map.get(name, {})
+            target = info.get("target")
             if target:
+                sym_kind = info.get("kind", "")
+                sym_desc = info.get("description", "")
+                title = f"{sym_kind}: {name}" if sym_kind else target
+                if sym_desc:
+                    title = f"{title}\n{sym_desc}"
                 ref = Ref(variant="link", target=target, inlines=[Text(name)])
-                ref.attributes = {"role": "type-popover", "popover_title": target}
+                ref.attributes = {"role": "type-popover", "popover_title": title}
                 label_node = ref
             else:
                 label_node = Text(f"`{name}`" if name else "Exception")
@@ -1257,7 +1299,7 @@ class AsciiDocApi:
 
     @classmethod
     def _deprecated_block_nodes(
-        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, str] | None = None
+        cls, block: Node, doc: Any, heading_offset: int, link_map: dict[str, dict[str, str]] | None = None
     ) -> list[Node]:
         """Emit a deprecated-role block as a deprecation admonition.
 

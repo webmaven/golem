@@ -2154,15 +2154,15 @@ API_VERSION: str = "1.0"
         svc = pkg.members["Service"]
         link_map = api._build_link_map(svc)
         # Direct members plus module-level symbols (from svc.module)
-        assert "start" in link_map and link_map["start"] == "#start", link_map
-        assert "stop" in link_map and link_map["stop"] == "#stop", link_map
-        assert "Service" in link_map and link_map["Service"] == "#service", link_map
-        assert "API_VERSION" in link_map and link_map["API_VERSION"] == "#api-version", link_map
+        assert "start" in link_map and link_map["start"]["target"] == "#start", link_map
+        assert "stop" in link_map and link_map["stop"]["target"] == "#stop", link_map
+        assert "Service" in link_map and link_map["Service"]["target"] == "#service", link_map
+        assert "API_VERSION" in link_map and link_map["API_VERSION"]["target"] == "#api-version", link_map
 
         # Module-level link map includes classes and functions
         pkg_map = api._build_link_map(pkg)
         assert "Service" in pkg_map, pkg_map
-        assert pkg_map["Service"] == "#service", pkg_map
+        assert pkg_map["Service"]["target"] == "#service", pkg_map
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))

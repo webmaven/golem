@@ -167,7 +167,11 @@ class Diagnostic:
         file: str | Path | None = None,
         severity: str = "error",
     ) -> Diagnostic:
-        """Construct a Diagnostic from an upstream syntax error or generic compilation exception."""
+        """Construct a Diagnostic from an upstream syntax error or generic compilation exception.
+
+        [returns]
+        `Diagnostic`:: Fully populated diagnostic entry describing *exc*.
+        """
         exc_file = getattr(exc, "filepath", None)
         if exc_file == "<root>" or not exc_file:
             exc_file = getattr(exc, "filename", getattr(exc, "file", None))

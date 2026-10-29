@@ -48,7 +48,11 @@ _DEFAULT_RENDERER: Optional["GolemRenderer"] = None
 
 
 def _get_default_renderer() -> "GolemRenderer":
-    """Retrieve or initialize the cached singleton GolemRenderer for default settings."""
+    """Retrieve or initialize the cached singleton GolemRenderer for default settings.
+
+    [returns]
+    `GolemRenderer`:: The default renderer instance, initialized once and cached.
+    """
     global _DEFAULT_RENDERER
     if _DEFAULT_RENDERER is None:
         active_search_paths: list[Path] = []
