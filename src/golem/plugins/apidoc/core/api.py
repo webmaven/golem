@@ -672,12 +672,14 @@ class AsciiDocApi:
                 for name, member in collection.items():
                     link_map[str(name)] = AsciiDocApi._link_target(member, current_module_path)
 
-        # Add the object's own direct members (classes and modules expose them).
-        for attr_name in ("classes", "functions", "attributes"):
-            collection = getattr(obj, attr_name, None)
-            if isinstance(collection, dict):
-                for name, member in collection.items():
-                    link_map[str(name)] = AsciiDocApi._link_target(member, current_module_path)
+        # Add the object's own direct members (classes and functions expose them).
+        # Skip when obj IS the enclosing module — the first loop already covered it.
+        if obj is not module:
+            for attr_name in ("classes", "functions", "attributes"):
+                collection = getattr(obj, attr_name, None)
+                if isinstance(collection, dict):
+                    for name, member in collection.items():
+                        link_map[str(name)] = AsciiDocApi._link_target(member, current_module_path)
 
         return link_map
 
@@ -1243,7 +1245,7 @@ class AsciiDocApi:
             target = link_map.get(name)
             if target:
                 ref = Ref(variant="link", target=target, inlines=[Text(name)])
-                ref.attributes = {"role": "type-popover"}
+                ref.attributes = {"role": "type-popover", "popover_title": target}
                 label_node = ref
             else:
                 label_node = Text(f"`{name}`" if name else "Exception")
