@@ -179,7 +179,9 @@ def test_get_asg_nodes_resolves_aliased_members(tmp_path):
         nodes = AsciiDocApi(search_paths=[tmp_path]).get_asg_nodes("alias_pkg")
         assert len(nodes) > 0
         html = "\n".join(render_body(n) for n in nodes)
-        assert "helper" in html
+        # Imported symbols are not rendered as members of the importing module's page;
+        # they are rendered on their own defining module's page instead.
+        assert "helper" not in html
     finally:
         sys.path.remove(str(tmp_path))
 

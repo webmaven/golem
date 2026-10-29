@@ -40,6 +40,7 @@ toc::[]
 * *Glossary and Index Cache Persistence:* Persisted aggregate glossary and index entries into the incremental build cache across compilation runs.
 * *Class Attribute Default Value Retention:* Preserved `Default value: <value>` paragraphs for class attributes documented with docstrings during ASG generation.
 * *Griffe Alias Member Unwrapping:* Resolved Griffe `Alias` references across modules and classes so re-exported symbols are properly documented.
+* *Apidoc Imported Symbol Filtering:* Filtered out imported symbols (Griffe `is_imported`) when building API documentation pages, so each module/class page renders only symbols defined locally while still allowing imported symbols to be referenced and linked on their defining module's page.
 * *Template Search Path Precedence:* Aligned `StalenessTracker` search path ordering with `AsciiDoctypeRenderer` so registered plugin templates take precedence over fallback directories.
 * *Doubled Header on Level-0 Sections:* Fixed `skeleton.pt` header guard that checked for a `class="adoc-section level-0"` attribute never emitted by section templates, causing duplicate `<h1>` titles on pages with top-level document titles (root `index.html`, `about/*` pages).
 * *Click `isolated_filesystem` Deprecation:* Replaced `runner.isolated_filesystem()` with `monkeypatch.chdir(tmp_path)` in tests to avoid Click 9.0 removal path; suppressed transitional `DeprecationWarning` via `pytest filterwarnings`.

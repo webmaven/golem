@@ -633,19 +633,22 @@ class AsciiDocApi:
 
     @staticmethod
     def _build_link_map(obj: Any) -> dict[str, str]:
-        """Build a short-name → fragment-anchor map for symbols in scope.
+        """Build a short-name → link target map for symbols in scope.
 
         Finds the enclosing module (via ``obj.module`` or the owner chain), then
-        maps every top-level class, function, and attribute in that module to
-        ``#<slugified-name>``. Also adds the object's own direct members (for
-        classes and modules) so methods/attributes can link to siblings.
+        maps every top-level class, function, and attribute in that module to a
+        link target. Symbols defined locally map to ``#<slugified-name>``;
+        imported symbols map to their defining module's page relative to the
+        current page, e.g. ``config.html#golemconfig``.
+        Also adds the object's own direct members (for classes and modules) so
+        methods/attributes can link to siblings.
         Module-level and builtin types (str, int, list, ...) are deliberately
         not included — they remain plain ``<span class="ast-token">`` without
         links.
         """
         link_map: dict[str, str] = {}
 
-        # Find the enclosing module.
+        # Find the enclosing module (the page being rendered).
         module: Any = getattr(obj, "module", None)
         if module is None:
             current: Any = obj
@@ -655,6 +658,8 @@ class AsciiDocApi:
                     break
                 current = getattr(current, "owner", None)
 
+        current_module_path = getattr(module, "path", None) if module is not None else None
+
         if module is not None:
             for collection in (
                 getattr(module, "classes", None),
@@ -663,17 +668,61 @@ class AsciiDocApi:
             ):
                 if not isinstance(collection, dict):
                     continue
-                for name in collection:
-                    link_map[str(name)] = "#" + _slugify_name(str(name))
+                for name, member in collection.items():
+                    link_map[str(name)] = AsciiDocApi._link_target(member, current_module_path)
 
         # Add the object's own direct members (classes and modules expose them).
         for attr_name in ("classes", "functions", "attributes"):
             collection = getattr(obj, attr_name, None)
             if isinstance(collection, dict):
-                for name in collection:
-                    link_map[str(name)] = "#" + _slugify_name(str(name))
+                for name, member in collection.items():
+                    link_map[str(name)] = AsciiDocApi._link_target(member, current_module_path)
 
         return link_map
+
+    @staticmethod
+    def _relative_html_path(current_module_path: str | None, target_module_path: str) -> str:
+        """Return the relative HTML path from the current module's page to the target module's page.
+
+        Both paths are dotted Griffe module paths (module only, no symbol name).
+        """
+        current_parts = str(current_module_path or "").split(".") if current_module_path else []
+        target_parts = str(target_module_path).split(".")
+        current_dir_parts = current_parts[:-1] if current_parts else []  # drop the current page
+
+        common = 0
+        for left, right in zip(current_dir_parts, target_parts):
+            if left == right:
+                common += 1
+            else:
+                break
+        ups = len(current_dir_parts) - common
+        rel = [".."] * ups + target_parts[common:]
+        return "/".join(rel) + ".html" if rel else (target_parts[-1] + ".html" if target_parts else "#")
+
+    @staticmethod
+    def _link_target(member: Any, current_module_path: str | None = None) -> str:
+        """Return the link target for *member*.
+
+        Locally defined symbols map to a fragment anchor on the current page
+        (``#<slug>``). Imported symbols map to their defining module's page
+        relative to the current page (``<path>.html#<slug>``) so cross-module
+        references resolve correctly.
+        """
+        name = str(getattr(member, "name", "") or "")
+        if not name:
+            return "#"
+        if getattr(member, "is_imported", False):
+            target = getattr(member, "target", None)
+            target_path = getattr(target, "path", None) if target is not None else None
+            if not target_path:
+                target_path = getattr(member, "path", None)
+            if target_path:
+                parts = str(target_path).split(".")
+                if len(parts) > 1:
+                    html_file = AsciiDocApi._relative_html_path(current_module_path, ".".join(parts[:-1]))
+                    return f"{html_file}#{_slugify_name(parts[-1])}"
+        return "#" + _slugify_name(name)
 
     @staticmethod
     def _source_drawer(func: Any) -> Open | None:

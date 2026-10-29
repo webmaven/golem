@@ -132,26 +132,38 @@ def is_symbol_visible(
     return True
 
 
+def _is_defined_locally(member: griffe.Object | griffe.Alias) -> bool:
+    """Return True if *member* is defined in the current module, not imported."""
+    return not getattr(member, "is_imported", False)
+
+
 def get_module_members(
     module: griffe.Module,
     include_private: bool = False,
     include_special: bool = False,
 ) -> dict[str, list[griffe.Object | griffe.Alias]]:
-    """Extract grouped members (classes, functions, attributes, modules) for a module."""
+    """Extract grouped members (classes, functions, attributes, modules) for a module.
+
+    Imported symbols are excluded so that pages only render symbols defined in
+    the module itself.
+    """
     classes: list[griffe.Object | griffe.Alias] = [
         cls
         for name, cls in module.classes.items()
         if is_symbol_visible(name, include_private=include_private, include_special=include_special)
+        and _is_defined_locally(cls)
     ]
     functions: list[griffe.Object | griffe.Alias] = [
         func
         for name, func in module.functions.items()
         if is_symbol_visible(name, include_private=include_private, include_special=include_special)
+        and _is_defined_locally(func)
     ]
     attributes: list[griffe.Object | griffe.Alias] = [
         attr
         for name, attr in module.attributes.items()
         if is_symbol_visible(name, include_private=include_private, include_special=include_special)
+        and _is_defined_locally(attr)
     ]
     submodules: list[griffe.Object | griffe.Alias] = [
         submod
@@ -172,21 +184,28 @@ def get_class_members(
     include_private: bool = False,
     include_special: bool = False,
 ) -> dict[str, list[griffe.Object | griffe.Alias]]:
-    """Extract grouped members (methods, attributes, nested classes) for a class."""
+    """Extract grouped members (methods, attributes, nested classes) for a class.
+
+    Imported symbols are excluded so that pages only render symbols defined in
+    the class itself.
+    """
     methods: list[griffe.Object | griffe.Alias] = [
         func
         for name, func in cls.functions.items()
         if is_symbol_visible(name, include_private=include_private, include_special=include_special)
+        and _is_defined_locally(func)
     ]
     attributes: list[griffe.Object | griffe.Alias] = [
         attr
         for name, attr in cls.attributes.items()
         if is_symbol_visible(name, include_private=include_private, include_special=include_special)
+        and _is_defined_locally(attr)
     ]
     nested_classes: list[griffe.Object | griffe.Alias] = [
         nested
         for name, nested in cls.classes.items()
         if is_symbol_visible(name, include_private=include_private, include_special=include_special)
+        and _is_defined_locally(nested)
     ]
 
     return {
