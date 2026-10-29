@@ -1647,6 +1647,21 @@ i.conum b {
     color: var(--code-type);
 }
 
+/* ── Interlinked AST Tokens ────────────────────────────── */
+.ast-token {
+    color: var(--code-type);
+}
+.ast-token-link {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+}
+.ast-token-link:hover,
+.ast-token-link:focus-visible {
+    text-decoration-style: solid;
+}
+
 /* ── Collapsible Secondary Parameters Drawer ─────────── */
 .secondary-params-drawer {
     border: 1px dashed var(--border-subtle);

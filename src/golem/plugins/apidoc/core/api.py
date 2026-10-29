@@ -167,6 +167,18 @@ def _node_text(node: Any) -> str:
     return ""
 
 
+def _slugify_name(text: str) -> str:
+    """Slugify a symbol name for use as a fragment anchor.
+
+    Lowercases, collapses non-alphanumeric runs to a single hyphen, and strips
+    leading/trailing hyphens. Mirrors `golem.renderer._slugify` but lives here so
+    the apidoc plugin does not import the renderer (avoiding a circular import).
+    """
+    s = text.lower().strip()
+    s = re.sub(r"[^a-z0-9]+", "-", s)
+    return s.strip("-")
+
+
 def _iter_nodes(node: Any) -> Iterator[Any]:
     """Yield *node* and every descendant node, depth first."""
     if not hasattr(node, "get_child_collections"):
@@ -620,6 +632,50 @@ class AsciiDocApi:
         return None
 
     @staticmethod
+    def _build_link_map(obj: Any) -> dict[str, str]:
+        """Build a short-name → fragment-anchor map for symbols in scope.
+
+        Finds the enclosing module (via ``obj.module`` or the owner chain), then
+        maps every top-level class, function, and attribute in that module to
+        ``#<slugified-name>``. Also adds the object's own direct members (for
+        classes and modules) so methods/attributes can link to siblings.
+        Module-level and builtin types (str, int, list, ...) are deliberately
+        not included — they remain plain ``<span class="ast-token">`` without
+        links.
+        """
+        link_map: dict[str, str] = {}
+
+        # Find the enclosing module.
+        module: Any = getattr(obj, "module", None)
+        if module is None:
+            current: Any = obj
+            while current is not None:
+                if isinstance(current, griffe.Module):
+                    module = current
+                    break
+                current = getattr(current, "owner", None)
+
+        if module is not None:
+            for collection in (
+                getattr(module, "classes", None),
+                getattr(module, "functions", None),
+                getattr(module, "attributes", None),
+            ):
+                if not isinstance(collection, dict):
+                    continue
+                for name in collection:
+                    link_map[str(name)] = "#" + _slugify_name(str(name))
+
+        # Add the object's own direct members (classes and modules expose them).
+        for attr_name in ("classes", "functions", "attributes"):
+            collection = getattr(obj, attr_name, None)
+            if isinstance(collection, dict):
+                for name in collection:
+                    link_map[str(name)] = "#" + _slugify_name(str(name))
+
+        return link_map
+
+    @staticmethod
     def _source_drawer(func: Any) -> Open | None:
         """Represent a member's raw source as a collapsed-by-default drawer (#24).
 
@@ -642,7 +698,12 @@ class AsciiDocApi:
             return None
 
     @staticmethod
-    def _signature_listing(signature: str, *, aria_label: str = "Method signature") -> Listing:
+    def _signature_listing(
+        signature: str,
+        *,
+        aria_label: str = "Method signature",
+        link_map: dict[str, str] | None = None,
+    ) -> Listing:
         """Represent a Python declaration as a typed source listing node.
 
         Emits an ``apidoc-signature`` node (a renamed Listing) carrying both the
@@ -651,21 +712,31 @@ class AsciiDocApi:
         ``ast-token`` spans without re-parsing. ``aria_label`` is stored on the
         node so the template can emit a symbol-type-specific label (e.g.
         "Class signature" for classes, "Attribute signature" for attributes).
+
+        `link_map` maps type names as they appear in the signature to fragment
+        anchors (e.g. ``#symbol-name``). When a type token resolves in the map it
+        is wrapped in an ``<a>`` link; otherwise it renders as a plain
+        ``<span class="ast-token">`` as before.
         """
         node = Listing(inlines=[Text(signature)], attributes={"style": "source", "language": "python"})
         node.name = "apidoc-signature"
-        node.attributes["signature_html"] = AsciiDocApi._tokenize_signature(signature)
+        node.attributes["signature_html"] = AsciiDocApi._tokenize_signature(signature, link_map=link_map)
         node.attributes["aria-label"] = aria_label
         return node
 
     @staticmethod
-    def _tokenize_signature(signature: str) -> str:
+    def _tokenize_signature(signature: str, link_map: dict[str, str] | None = None) -> str:
         """Wrap Python type annotation tokens with <span class="ast-token"> markup.
 
         Escapes the raw signature for HTML, then walks the string tracking bracket
         depth so that nested generics (List[Dict[str, int]]), callables
         (Callable[[int], str]), and unions (str | None | int) are captured in full
         rather than truncated at the first closing bracket.
+
+        When `link_map` is provided and a type token resolves in it, the token is
+        wrapped in an ``<a href="{anchor}">`` link so readers can navigate to the
+        symbol's canonical documentation. Unresolved tokens render as plain
+        ``<span class="ast-token">`` (byte-identical to the previous behaviour).
         """
         import html as _html
 
@@ -673,6 +744,13 @@ class AsciiDocApi:
         result: list[str] = []
         i = 0
         n = len(escaped)
+
+        def _emit_token(type_name: str) -> str:
+            if link_map and type_name in link_map:
+                return (
+                    '<a href="' + link_map[type_name] + '"><span class="ast-token ast-token-link">' + type_name + "</span></a>"
+                )
+            return '<span class="ast-token">' + type_name + "</span>"
 
         while i < n:
             c = escaped[i]
@@ -687,13 +765,15 @@ class AsciiDocApi:
                     if cc in "([{":
                         inner_depth += 1
                     elif cc in ")]}":
-                        inner_depth = max(0, inner_depth - 1)
+                        if inner_depth == 0:
+                            break
+                        inner_depth -= 1
                     elif cc in ",)= " and inner_depth == 0:
                         break
                     j += 1
                 type_name = escaped[start:j].strip()
                 if type_name:
-                    result.append(': <span class="ast-token">' + type_name + "</span>")
+                    result.append(": " + _emit_token(type_name))
                 else:
                     result.append(": ")
                 i = j
@@ -709,11 +789,13 @@ class AsciiDocApi:
                     if cc in "([{":
                         inner_depth += 1
                     elif cc in ")]}":
-                        inner_depth = max(0, inner_depth - 1)
+                        if inner_depth == 0:
+                            break
+                        inner_depth -= 1
                     j += 1
                 type_name = escaped[start:j].strip()
                 if type_name:
-                    result.append('-&gt; <span class="ast-token">' + type_name + "</span>")
+                    result.append("-&gt; " + _emit_token(type_name))
                 else:
                     result.append("-&gt; ")
                 i = j
@@ -957,7 +1039,9 @@ class AsciiDocApi:
             # Parameter name with required/optional tag
             param_name_parts: list = [Text(name)]
             if getattr(entry, "default", None) is None:
-                param_name_parts.append(Span(variant="param-required-tag", inlines=[Text("*required")]))
+                tag = Span(variant="param-required-tag", inlines=[Text("*required")])
+                tag.attributes = {"role": "param-required-tag"}
+                param_name_parts.append(tag)
             else:
                 default_val = getattr(entry, "default", None)
                 if default_val is not None:
@@ -1238,7 +1322,8 @@ class AsciiDocApi:
 
     def _function_node(self, func: griffe.Function, depth: str, level: int, *, is_member: bool = False) -> Section:
         parsed = self._parse_docstring(self._raw_docstring(func.docstring))
-        blocks: list[Node] = [self._signature_listing(format_function_signature(func))]
+        link_map = self._build_link_map(func)
+        blocks: list[Node] = [self._signature_listing(format_function_signature(func), link_map=link_map)]
         blocks.extend(self._docstring_nodes(func.docstring, level, parsed=parsed))
         drawer = self._source_drawer(func)
         if drawer is not None:
@@ -1255,7 +1340,13 @@ class AsciiDocApi:
         return section
 
     def _attribute_node(self, attr: griffe.Attribute, depth: str, level: int) -> Section:
-        blocks: list[Node] = [self._signature_listing(format_attribute_signature(attr), aria_label="Attribute signature")]
+        blocks: list[Node] = [
+            self._signature_listing(
+                format_attribute_signature(attr),
+                aria_label="Attribute signature",
+                link_map=self._build_link_map(attr),
+            )
+        ]
         blocks.extend(self._docstring_nodes(attr.docstring, level))
         if attr.value is not None:
             blocks.append(Paragraph(inlines=[Text(f"Default value: {_safe_attr_value(attr)}")]))
@@ -1267,7 +1358,14 @@ class AsciiDocApi:
 
     def _class_node(self, cls: griffe.Class, depth: str, level: int) -> Section:
         parsed = self._parse_docstring(self._raw_docstring(cls.docstring))
-        blocks: list[Node] = [self._signature_listing(format_class_signature(cls), aria_label="Class signature")]
+        link_map = self._build_link_map(cls)
+        blocks: list[Node] = [
+            self._signature_listing(
+                format_class_signature(cls),
+                aria_label="Class signature",
+                link_map=link_map,
+            )
+        ]
         blocks.extend(self._docstring_nodes(cls.docstring, level, parsed=parsed))
         members = get_class_members(
             cls,

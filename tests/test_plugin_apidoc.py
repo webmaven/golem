@@ -1929,3 +1929,122 @@ def sync(options: dict) -> None:
         assert "Sync options." in html
     finally:
         sys.path.remove(str(tmp_path))
+
+
+def test_interlinked_token_renders_link_to_member(tmp_path):
+    """#22: type tokens that resolve to a documented member render as <a> links."""
+    import sys
+
+    from golem.plugins.apidoc import AsciiDocApi
+    from golem.renderer import render_body
+
+    pkg_dir = tmp_path / "link_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '''"""Link fixture."""
+class Config:
+    """Configuration."""
+
+    def connect(self, host: str, port: int) -> bool:
+        """Connect to a host."""
+        return True
+
+
+def run(cfg: Config) -> None:
+    """Run with config."""
+    pass
+''',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        api = AsciiDocApi(search_paths=[tmp_path])
+        nodes = api.get_asg_nodes("link_pkg.run", depth="all")
+        html = "\n".join(render_body(n) for n in nodes)
+
+        # `Config` is a documented member of the package, so its type token links
+        # to its own fragment anchor.
+        assert '<a href="#config"><span class="ast-token ast-token-link">Config</span></a>' in html, html
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+
+
+def test_interlinked_token_unresolved_stays_plain(tmp_path):
+    """#22: type tokens that don't resolve to a member stay plain <span>."""
+    import sys
+
+    from golem.plugins.apidoc import AsciiDocApi
+    from golem.renderer import render_body
+
+    pkg_dir = tmp_path / "unresolved_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '''"""Unresolved fixture."""
+def process(data: dict[str, int], timeout: Optional[float] = None) -> dict[str, Any]:
+    """Process data."""
+    return {}
+''',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        api = AsciiDocApi(search_paths=[tmp_path])
+        nodes = api.get_asg_nodes("unresolved_pkg.process")
+        html = "\n".join(render_body(n) for n in nodes)
+
+        # `dict`, `Optional`, `float`, `Any` are not members of this package —
+        # they render as plain spans without links (full generic captured as one token).
+        assert '<span class="ast-token">dict[str, int]</span>' in html, html
+        assert '<span class="ast-token">Optional[float]</span>' in html, html
+        assert '<span class="ast-token">dict[str, Any]:</span>' in html, html
+        assert '<a href="' not in html, "unresolved types must not get links: " + html
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+
+
+def test_build_link_map_contains_member_names(tmp_path):
+    """#22: _build_link_map maps direct member names to fragment anchors."""
+    import sys
+
+    from golem.plugins.apidoc import AsciiDocApi
+
+    pkg_dir = tmp_path / "map_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '''"""Map fixture."""
+class Service:
+    """A service."""
+
+    def start(self) -> None:
+        """Start it."""
+        pass
+
+    def stop(self) -> None:
+        """Stop it."""
+        pass
+
+API_VERSION: str = "1.0"
+''',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        api = AsciiDocApi(search_paths=[tmp_path])
+        pkg = api.load_package("map_pkg")
+        svc = pkg.members["Service"]
+        link_map = api._build_link_map(svc)
+        # Direct members plus module-level symbols (from svc.module)
+        assert "start" in link_map and link_map["start"] == "#start", link_map
+        assert "stop" in link_map and link_map["stop"] == "#stop", link_map
+        assert "Service" in link_map and link_map["Service"] == "#service", link_map
+        assert "API_VERSION" in link_map and link_map["API_VERSION"] == "#api-version", link_map
+
+        # Module-level link map includes classes and functions
+        pkg_map = api._build_link_map(pkg)
+        assert "Service" in pkg_map, pkg_map
+        assert pkg_map["Service"] == "#service", pkg_map
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
