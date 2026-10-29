@@ -15,6 +15,9 @@ Both gaps are reported upstream (see `.kilo/plans/upstream-issues.md`):
   unreachable for `====`-authored sidebars.
 * asciidoctype -- `listing.html` ignores the `role` attribute, so a source
   block cannot be restyled through a role.
+* asciidoctrine node constructors (e.g. `Span`) do not accept an optional
+  `attributes` argument, forcing downstream consumers to set `.attributes`
+  post-construction (tracked in webmaven/asciidoctrine#136).
 """
 
 from __future__ import annotations
@@ -65,3 +68,20 @@ def test_listing_template_honours_role():
     )
     html = renderer.render(block.to_dict())
     assert "sidebar-column" in html, html
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="UPSTREAM asciidoctrine: node constructors (e.g. Span) do not accept an "
+    "optional `attributes` argument (webmaven/asciidoctrine#136)",
+)
+def test_span_constructor_accepts_attributes_argument():
+    """`Span(..., attributes={...})` should set attributes inline at construction."""
+    from asciidoctrine.nodes import Span, Text
+
+    span = Span(
+        variant="param-required-tag",
+        attributes={"role": "param-required-tag"},
+        inlines=[Text("*required")],
+    )
+    assert span.attributes.get("role") == "param-required-tag"

@@ -10,7 +10,7 @@ tracking documents live in one place.
 
 ## Execution status (2026-10-15)
 
-**Waves 1-4 are complete; remaining Waves 5-8 are specified.** Wave 3 and Wave 4
+**Waves 1-5 are complete; remaining Waves 6-8 are specified.** Wave 3 and Wave 4
 landed on 2026-10-15 on branch `reconstruction-plan`; the running record is
 `.kilo/plans/1792047062509-reconstruction-plan.md` and
 `.kilo/plans/1792091844188-wave3-wave4-plan.md`.
@@ -356,12 +356,17 @@ Effectively complete. Tick acceptance criteria, add any missing token
 `#30` kbd hint *(extended — §5.6)* · `#20` modifier pills · `#24` source drawer ·
 `#28` heading hierarchy
 
-### Wave 5 — #21 → #17
-`#21` structural containment (member cards, left rail), then `#17` tiered
-parameter disclosure — its nested-class `format_class()` loop prescribes
-`.doc-card` markup, so it **must follow #21**.
+### Wave 5 — #21 → #17 ✅ DONE
 
-### Wave 6 — interlinking
+`#21` structural containment (member cards, left rail) and `#17` tiered
+parameter disclosure are both implemented and verified by tests. `#21`:
+`doc-card`/`member-card` roles on class/method/attribute sections, CSS rails
+(`--border-rail`, `--rail-indent`), containment (`.doc-card > .doc-card`),
+no box padding on `.member-card`. `#17`: required-first tables (tier 1),
+optional collapsible tier (tier 2) via `Collapsible` node,
+all-required/all-optional single-table handling.
+
+### Wave 6 — interlinking — NOT STARTED
 `#22` atomic token interlinking → then `#18` Returns/Raises and `#25` type
 popovers (widest fan-in), then `#31` Intersphinx inventory.
 

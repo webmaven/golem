@@ -53,7 +53,8 @@
 - **Wave 2 — Detour B:** ✅ COMPLETE (B0a `7dc932f`; B0a-8/B3/B4/B6/B11/B12/B13 `03099f7`; B5 `d1b4e88`; B1/B2′/B7/B8/B9/B10 `7dc932f`).
 - **Wave 3 — #16 design tokens:** ✅ DONE (`1189335`).
 - **Wave 4 — leaf autodoc features:** ✅ DONE (#19 `d4381d4`; #20 `7d09334`; #23 `2fd0886`; #24 `79fe020`; #27 `2f8470a`; #28 verified; #30 `d8b596f`).
-- **Waves 5–8:** ⏳ NOT STARTED.
+- **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (verified by tests; no new commits needed — implementation already landed in prior work).
+- **Waves 6–8:** ⏳ NOT STARTED.
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)
 
@@ -123,9 +124,13 @@
 | #28 | Heading hierarchy | verified | `ensure_absolute_levels` + tests |
 | #30 | kbd hint | `d8b596f` | Scope extended (`t` only) |
 
-### Waves 5–8 ⏳ NOT STARTED
+### Wave 5 — #21 member cards + #17 tiered parameter disclosure ✅ DONE
 
-- Wave 5: #21 (member cards/left rail) → #17 (tiered parameter disclosure).
+- #21 member cards / left rail: `doc-card`/`member-card` roles on class/method/attribute sections, CSS rails (`--border-rail`, `--rail-indent`), containment (`.doc-card > .doc-card`), no box padding on `.member-card`. Tests: `test_apidoc_renders_member_card_and_class_multi_grid`, `test_member_card_structural_containment_in_doc_card`, `test_member_card_left_rail_no_double_padding`.
+- #17 tiered parameter disclosure: required-first tables (tier 1), optional collapsible tier (tier 2) via `Collapsible` node, all-required/all-optional single-table handling. Tests: `test_tiered_parameter_disclosure_required_first`, `test_tiered_parameter_disclosure_all_required_no_split`, `test_tiered_parameter_disclosure_all_optional_no_split`.
+
+### Wave 6 — interlinking ⏳ NOT STARTED
+
 - Wave 6: #22 (token interlinking) → #18/#25 (returns/raises, type popovers) → #31 (intersphinx).
 - Wave 7: #26 (split-screen) → #29 (member index).
 - Wave 8: #15, #35, #34, #36, #6, #8, #38 (housekeeping backlog; #2 closed).

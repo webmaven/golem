@@ -27,7 +27,7 @@ work is specified in that wave's plan document when it starts. Full detail:
 Wave 4 is committed on `reconstruction-plan` — Session 2 cluster `03099f7`, B5
 `d1b4e88`, #16 `1189335`, #27 `2f8470a`, #30 `d8b596f`, #23 `2fd0886`, #19 `d4381d4`,
 #20 `7d09334`, #24 `79fe020`. Both tracking documents live in `.kilo/plans/`
-(`RECONSTRUCTION.md` moved there with the user's approval). Next increment: Wave 5.
+(`RECONSTRUCTION.md` moved there with the user's approval). Next increment: Wave 6 (#22 token interlinking).
 
 ### Session 2 additions (B1, B7, B2′ + B3-B13 cluster)
 
@@ -79,7 +79,7 @@ Wave 4 is committed on `reconstruction-plan` — Session 2 cluster `03099f7`, B5
 | #28 — heading hierarchy | DONE verified | `ensure_absolute_levels` + 6 tests (h2/h3/h4, offset, WCAG no-skip); issue closed |
 | #37 — template staleness | DONE `8b17e0c` | A3′ `_get_template_search_paths` extension; issue closed |
 | #2 — `golem new` scaffolding | DONE `b2279b5` | landed on main; covered by `tests/test_cli_new.py`; issue closed |
-| Waves 5-8 | TODO | API roadmap expansion, CLI navigation, viewer integration; to be specified in a follow-up plan |
+| Waves 5-8 | DONE (Wave 5) / TODO (Waves 6-8) | #21 member cards + #17 tiered param disclosure verified by tests; Waves 6-8 not started |
 
 Wave 1 (Detour A) is verified complete. Wave 2 (layout) is complete: content
 sidebars (B0) render beside prose in a split row, the in-page nav follows the
@@ -320,14 +320,14 @@ and the rail became visible.
 | #24 | Source drawer | ASG emission | Wrap `apidoc-signature` in `<details class="source-drawer">` with `<summary>` |
 | #28 | Heading hierarchy | Done | `ensure_absolute_levels` + `test_apidoc_headings.py` |
 
-### Wave 5 — Structural Containment
+### Wave 5 — Structural Containment ✅ DONE
 
-| Issue | Task | Dependency |
+| Issue | Task | Status |
 |---|---|---|
-| #21 | Member cards left rail | Requires B11 CSS (`display: contents`) — now landed |
-| #17 | Tiered param disclosure | Requires #21; `format_class()` nested-class loop |
+| #21 | Member cards left rail | DONE — `doc-card`/`member-card` roles, CSS rails, containment, no double padding; tests pass |
+| #17 | Tiered param disclosure | DONE — required-first tables, optional collapsible tier, single-table for all-required/all-optional; tests pass |
 
-### Wave 6 — Interlinking
+### Wave 6 — Interlinking — NOT STARTED
 
 | Issue | Task | Dependency |
 |---|---|---|
