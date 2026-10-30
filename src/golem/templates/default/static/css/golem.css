@@ -1671,6 +1671,7 @@ i.conum b {
     position: relative;
     z-index: 1;
     cursor: help;
+    display: inline-block;
 }
 .type-popover:hover,
 .type-popover:focus-visible {
@@ -1736,6 +1737,7 @@ i.conum b {
     display: flex;
     align-items: baseline;
     gap: var(--space-xs);
+    margin-bottom: var(--space-md);
 }
 .returns-card a.type-popover {
     color: var(--color-primary);
