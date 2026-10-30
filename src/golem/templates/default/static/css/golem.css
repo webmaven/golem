@@ -1738,6 +1738,7 @@ i.conum b {
     align-items: baseline;
     gap: var(--space-xs);
     margin-bottom: var(--space-md);
+    z-index: 1;
 }
 .returns-card a.type-popover {
     color: var(--color-primary);
