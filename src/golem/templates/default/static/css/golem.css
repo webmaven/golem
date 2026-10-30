@@ -1669,6 +1669,7 @@ i.conum b {
     text-decoration-style: dotted;
     text-underline-offset: 2px;
     position: relative;
+    z-index: 1;
     cursor: help;
 }
 .type-popover:hover,
@@ -1683,19 +1684,20 @@ i.conum b {
     transform: translateX(-50%);
     padding: 6px 10px;
     border-radius: var(--radius-sm);
-    font-size: 0.75rem;
+    font-size: var(--badge-font-size);
+    font-weight: var(--badge-font-weight);
     line-height: 1.4;
     white-space: pre-wrap;
     max-width: 320px;
     text-align: left;
     background: var(--card);
     color: var(--card-foreground);
-    border: 1px solid var(--border);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-md);
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.15s ease, visibility 0.15s ease;
-    z-index: var(--z-tooltip);
+    z-index: 50;
     pointer-events: none;
 }
 .type-popover:hover::after,
@@ -1708,19 +1710,23 @@ i.conum b {
 .returns-card {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 10px 14px;
+    gap: var(--space-xs);
+    padding: 0.85rem 1.15rem;
     border-radius: var(--radius-sm);
-    background: var(--muted);
-    border: 1px solid var(--border);
-    margin: 10px 0;
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
+    margin: var(--space-md) 0;
 }
 .returns-label {
-    font-size: 0.7rem;
-    font-weight: 700;
+    font-family: var(--font-ui);
+    font-size: var(--badge-font-size);
+    font-weight: var(--badge-font-weight);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--muted-foreground);
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+    display: inline-block;
+    line-height: 1.2;
 }
 .returns-card p {
     margin: 0;
@@ -1729,7 +1735,7 @@ i.conum b {
 .returns-card p:first-child {
     display: flex;
     align-items: baseline;
-    gap: 4px;
+    gap: var(--space-xs);
 }
 .returns-card a.type-popover {
     color: var(--color-primary);
