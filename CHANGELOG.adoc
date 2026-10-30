@@ -33,7 +33,7 @@ toc::[]
 ==== API Documentation Generator
 * *Direct Typed ASG Construction:* Migrated `AsciiDocApi.get_asg_nodes()` to construct typed ASG block nodes directly from Griffe objects, bypassing the Earley parse overhead on generated declarations and signatures.
 * *Token Interlinking (#22):* Wrapped type annotation tokens in signatures with `<a href="...">` links (`<span class="ast-token ast-token-link">`) pointing to the target symbol's documentation page, resolved from a per-object symbol→link map; unresolvable/stdlib types remain plain `<span class="ast-token">`.
-* *Returns/Raises Type Popovers (#18):* Return types in `Returns`/`Yields`/`Receives` docstring sections and raised exception names in `Raises`/`Warns` sections now render as clickable `type-popover` links (via `Ref` nodes) resolved from the same symbol→link map; hovering reveals the target as a tooltip. Composite/union types (e.g. `float | None`) that don't resolve to a single symbol remain plain text listings.
+* *Returns/Raises Type Popovers (#18):* Return types in `Returns`/`Yields`/`Receives` docstring sections now render as an informative card with a ``RETURNS`` label, the type name as a clickable popover link (showing kind + description on hover), and the description text. Raised exception names in `Raises`/`Warns` sections render as clickable `type-popover` links (via `Ref` nodes) resolved from the same symbol→link map. Composite/union types (e.g. `float | None`) that don't resolve to a single symbol remain plain text listings.
 
 === Fixed
 * *Windows Test Portability & Path Separators (PR #39):* Normalized generated stylesheet URLs and asset links to POSIX forward slashes, fixed port collision detection on Windows, and enabled Windows CI test runners.

@@ -1704,6 +1704,44 @@ i.conum b {
     visibility: visible;
 }
 
+/* ── Returns/Yields/Receives card (#18) ─────────────────── */
+.returns-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+    border: 1px solid var(--border);
+    margin: 10px 0;
+}
+.returns-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted-foreground);
+}
+.returns-card p {
+    margin: 0;
+    line-height: 1.5;
+}
+.returns-card p:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+}
+.returns-card a.type-popover {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+}
+.returns-card a.type-popover:hover,
+.returns-card a.type-popover:focus-visible {
+    text-decoration-style: solid;
+}
+
 /* ── Collapsible Secondary Parameters Drawer ─────────── */
 .secondary-params-drawer {
     border: 1px dashed var(--border-subtle);

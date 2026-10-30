@@ -1214,10 +1214,15 @@ class AsciiDocApi:
                 if warn_like:
                     nodes.extend(cls._raises_nodes(kind, entry, item, description, link_map=link_map))
                 else:
-                    nodes.extend(description)
                     type_name = cls._type_name(entry, item)
+                    card_blocks: list[Node] = []
                     if type_name:
-                        nodes.extend(cls._type_listings(type_name, link_map=link_map))
+                        card_blocks.append(Paragraph(inlines=cls._type_info_inlines(type_name, link_map=link_map)))
+                    card_blocks.extend(description)
+                    card = Open(blocks=card_blocks)
+                    card.name = "returns-card"
+                    card.attributes = {"label": kind.upper()}
+                    nodes.append(card)
         return nodes
 
     @staticmethod
@@ -1261,6 +1266,32 @@ class AsciiDocApi:
             ref.attributes = {"role": "type-popover", "popover_title": title}
             return [Paragraph(inlines=[ref])]
         return [Listing(inlines=[Text(type_name)], attributes={"style": "source", "language": "python"})]
+
+    @classmethod
+    def _type_info_inlines(cls, type_name: str, link_map: dict[str, dict[str, str]] | None = None) -> list[Node]:
+        """Return inline nodes for a return type name with kind label and popover.
+
+        Returns a list of inline nodes: a ``Ref`` link to the type's page (with
+        ``type-popover`` role), optionally followed by an em-dash kind label.
+        When the type name doesn't resolve in *link_map*, returns plain text.
+        """
+        if not type_name:
+            return [Text("")]
+        if link_map and type_name in link_map:
+            info = link_map[type_name]
+            target = info["target"]
+            kind = info.get("kind", "")
+            desc = info.get("description", "")
+            title = f"{kind}: {type_name}" if kind else target
+            if desc:
+                title = f"{title}\n{desc}"
+            ref = Ref(variant="link", target=target, inlines=[Text(type_name)])
+            ref.attributes = {"role": "type-popover", "popover_title": title}
+            inlines: list[Node] = [ref]
+            if kind:
+                inlines.append(Text(f" — {kind}"))
+            return inlines
+        return [Text(type_name)]
 
     @staticmethod
     def _raises_nodes(
