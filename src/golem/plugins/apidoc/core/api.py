@@ -938,6 +938,7 @@ class AsciiDocApi:
                     result.append(escaped[i : k + 1])  # "class Name("
                     i = k + 1
                     depth = 0
+                    bracket_depth = 0
                     start = i
                     while i < n:
                         cc = escaped[i]
@@ -947,7 +948,12 @@ class AsciiDocApi:
                             if depth == 0:
                                 break
                             depth -= 1
-                        elif cc == "," and depth == 0:
+                        elif cc == "[":
+                            bracket_depth += 1
+                        elif cc == "]":
+                            if bracket_depth > 0:
+                                bracket_depth -= 1
+                        elif cc == "," and depth == 0 and bracket_depth == 0:
                             base_name = escaped[start:i].strip().rstrip(":")
                             if base_name:
                                 result.append(_emit_token(base_name))
