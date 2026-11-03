@@ -142,11 +142,11 @@
 - #17 tiered parameter disclosure: required-first tables (tier 1), optional collapsible tier (tier 2) via `Collapsible` node, all-required/all-optional single-table handling. Tests: `test_tiered_parameter_disclosure_required_first`, `test_tiered_parameter_disclosure_all_required_no_split`, `test_tiered_parameter_disclosure_all_optional_no_split`.
 - Landed in `7422d0a`; test consolidation in `6da4014`.
 
-### Wave 6 — interlinking ✅ SUBSTANTIALLY DONE
+### Wave 6 — interlinking ✅ DONE
 
 - #22 token interlinking → landed `8f50695` (type annotation tokens as `<span class="ast-token ast-token-link">` links resolved from symbol→link map; unresolvable/stdlib types plain). Follow-up style cleanup `769a231`, `6d04d2c`, `4adfb56`.
-- #18 Returns/Raises + #25 type popovers → landed `b8a04b4` through `c7ea556` (returns cards with `RETURNS` label + clickable type popover link; `Raises`/`Warns` exception names as clickable `type-popover` links; composite/union types plain text). Final z-index/tooltip polish in progress on the working tree (`4df89d3` HEAD, uncommitted `golem.css` tweak).
-- #31 intersphinx inventory → ⏳ NOT STARTED (depends on #22).
+- #18 Returns/Raises + #25 type popovers → landed `b8a04b4` through `c7ea556` (returns cards with `RETURNS` label + clickable type popover link; `Raises`/`Warns` exception names as clickable `type-popover` links; composite/union types plain text). Final z-index/tooltip polish landed.
+- #31 intersphinx inventory → landed `9c1da71` (objects.inv parser, intersphinx_mapping config option, external URL targets in link map, merged into _build_link_map so unresolvable symbols link to external docs).
 
 ### Wave 7 — composites ⏳ NOT STARTED
 
@@ -222,7 +222,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 ## 9. Hand-off notes (consolidated)
 
-- Next increment: **Wave 6 final polish** (type-popover z-index/tooltip stacking, uncommitted `golem.css` tweak on `4df89d3`), then #31 intersphinx and Waves 7–8.
+- Next increment: **Wave 7** (#26 split-screen → #29 member index).
 - Tracking issues to keep current: #16, #19, #20, #21, #22, #23, #24, #25, #26, #27, #28, #29, #30, #31, #34, #35, #36, #37, #38, #2, #6, #8, #15, #17, #18. Waves 1–5 complete; Wave 6 (#22, #18, #25) done with final polish in progress; #31 intersphinx and Waves 7–8 remain.
 
 ---
