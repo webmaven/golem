@@ -33,7 +33,7 @@ toc::[]
 ==== API Documentation Generator
 * *Direct Typed ASG Construction:* Migrated `AsciiDocApi.get_asg_nodes()` to construct typed ASG block nodes directly from Griffe objects, bypassing the Earley parse overhead on generated declarations and signatures.
 * *Token Interlinking (#22):* Wrapped type annotation tokens in signatures with `<a href="...">` links (`<span class="ast-token ast-token-link">`) pointing to the target symbol's documentation page, resolved from a per-object symbol→link map; unresolvable/stdlib types remain plain `<span class="ast-token">`.
-* *Returns/Raises Type Popovers (#18):* Return types in `Returns`/`Yields`/`Receives` docstring sections now render as an informative card with a ``RETURNS`` label, the type name as a clickable popover link (showing kind + description on hover), and the description text. Raised exception names in `Raises`/`Warns` sections render as clickable `type-popover` links (via `Ref` nodes) resolved from the same symbol→link map. Composite/union types (e.g. `float | None`) that don't resolve to a single symbol remain plain text listings.
+* *Type Popovers (#18 / #25):* Type annotation tokens in signature blocks (parameter and return types) and class inheritance bases now render as clickable ``type-popover`` links showing kind + description on hover. Return types in `Returns`/`Yields`/`Receives` sections and raised exception names in `Raises`/`Warns` sections render as informative cards with clickable type popovers. Popover kind labels now match glyph badges (`Exception`, `Interface`, `Type`, `Class`, `Function`); unresolvable/stdlib types and composite/union types remain plain text.
 
 === Fixed
 * *Windows Test Portability & Path Separators (PR #39):* Normalized generated stylesheet URLs and asset links to POSIX forward slashes, fixed port collision detection on Windows, and enabled Windows CI test runners.
@@ -49,6 +49,7 @@ toc::[]
 * *MyPy Missing-Stubs Suppression:* Added `[tool.mypy]` override ignoring missing imports for `asciidoctype.*` (external alpha dependency ships no `py.typed` marker).
 * *Apidoc Test Assertions:* Fixed stale `test_modifier_pills_render_after_heading` assertions missing `title="Method"` on glyph spans; fixed `test_apidoc_class_headings_nested_in_level_3` and `test_apidoc_headings_with_heading_level_offset` section title lookups to match actual rendered titles instead of substring-matching parent sections.
 * *Griffe Warning Context:* Augmented `griffe` logging warnings with module path and object name context (instead of bare `<module>`) so build warnings identify which module, object, and line the issue is in. Griffe `ContextVar`-based tracking is set before all `loader.load()` and render calls; a `logging.Filter` on the `griffe` logger injects context into each warning record.
+* *Type Popover Tooltip CSS:* Fixed type popover tooltips rendering transparent (undefined `var(--card)` token → `var(--bg-card)`), cramped widths (`white-space: pre-wrap` → `normal`, added `min-width: 160px`), and clipped by signature boxes (`.signature-container` `overflow-x: auto` removed so `overflow-y: visible` works); tooltip `z-index` raised to 100.
 
 == 0.1.0a3 - 2026-09-19
 

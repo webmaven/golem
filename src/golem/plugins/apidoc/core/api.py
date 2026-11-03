@@ -213,11 +213,20 @@ def _semantic_role(node: Any) -> str:
 
 
 def _kind_label(member: Any) -> str:
-    """Return a human-readable kind label for *member* (e.g. 'Dataclass', 'Function')."""
+    """Return a human-readable kind label for *member* (e.g. 'Type', 'Exception')."""
     kind = getattr(member, "kind", None)
     if kind is None:
         return ""
-    return str(getattr(kind, "value", kind)).capitalize()
+    kind_value = getattr(kind, "value", kind)
+    if kind_value == "class":
+        bases = AsciiDocApi._base_names(member)
+        if bases & {"Exception", "BaseException"}:
+            return "Exception"
+        if "Protocol" in bases:
+            return "Interface"
+        if "TypedDict" in bases:
+            return "Type"
+    return str(kind_value).capitalize()
 
 
 def _short_description(member: Any) -> str:
@@ -635,12 +644,11 @@ class AsciiDocApi:
         kind_value = getattr(kind, "value", str(kind or ""))
         if kind_value == "class":
             bases = cls._base_names(obj)
-            decorators = cls._decorator_names(obj)
             if bases & {"Exception", "BaseException"}:
                 letter, css_class, label = _GLYPH_EXCEPTION
             elif "Protocol" in bases:
                 letter, css_class, label = _GLYPH_INTERFACE
-            elif "dataclass" in decorators or "TypedDict" in bases:
+            elif "TypedDict" in bases:
                 letter, css_class, label = _GLYPH_TYPE
             else:
                 letter, css_class, label = GLYPH_MAP["class"]
@@ -817,8 +825,10 @@ class AsciiDocApi:
         rather than truncated at the first closing bracket.
 
         When `link_map` is provided and a type token resolves in it, the token is
-        wrapped in an ``<a href="{anchor}">`` link so readers can navigate to the
-        symbol's canonical documentation. Unresolved tokens render as plain
+        wrapped in an ``<a href="{anchor}" role="type-popover"
+        data-popover-title="...">`` link so readers can navigate to the symbol's
+        canonical documentation and see a hover tooltip with the type's kind and
+        description (#25). Unresolved tokens render as plain
         ``<span class="ast-token">`` (byte-identical to the previous behaviour).
         """
         import html as _html
@@ -831,7 +841,17 @@ class AsciiDocApi:
         def _emit_token(type_name: str) -> str:
             if link_map and type_name in link_map:
                 info = link_map[type_name]
-                return '<a href="' + info["target"] + '"><span class="ast-token ast-token-link">' + type_name + "</span></a>"
+                target = info["target"]
+                kind = info.get("kind", "")
+                desc = info.get("description", "")
+                title = f"{kind}: {type_name}" if kind else target
+                if desc:
+                    title = f"{title}\n{desc}"
+                return (
+                    '<a href="' + target + '" class="type-popover" role="type-popover" '
+                    'data-popover-title="' + _html.escape(title, quote=True) + '">'
+                    '<span class="ast-token ast-token-link">' + type_name + "</span></a>"
+                )
             return '<span class="ast-token">' + type_name + "</span>"
 
         while i < n:
@@ -850,10 +870,10 @@ class AsciiDocApi:
                         if inner_depth == 0:
                             break
                         inner_depth -= 1
-                    elif cc in ",)= " and inner_depth == 0:
+                    elif cc in ",)= :" and inner_depth == 0:
                         break
                     j += 1
-                type_name = escaped[start:j].strip()
+                type_name = escaped[start:j].strip().rstrip(":")
                 if type_name:
                     result.append(": " + _emit_token(type_name))
                 else:
@@ -874,14 +894,49 @@ class AsciiDocApi:
                         if inner_depth == 0:
                             break
                         inner_depth -= 1
+                    elif cc in ",)= :" and inner_depth == 0:
+                        break
                     j += 1
-                type_name = escaped[start:j].strip()
+                type_name = escaped[start:j].strip().rstrip(":")
                 if type_name:
                     result.append("-&gt; " + _emit_token(type_name))
                 else:
                     result.append("-&gt; ")
                 i = j
                 continue
+
+            # Class inheritance bases: class Name(Base1, Base2, ...) — tokenize each base
+            # so user-defined parent classes render as clickable popover links (#25).
+            if c == "c" and escaped[i : i + 5] == "class" and i + 5 < n and escaped[i + 5] == " ":
+                k = i + 6  # skip past "class "
+                while k < n and escaped[k] not in "(":
+                    k += 1
+                if k < n and escaped[k] == "(":
+                    result.append(escaped[i : k + 1])  # "class Name("
+                    i = k + 1
+                    depth = 0
+                    start = i
+                    while i < n:
+                        cc = escaped[i]
+                        if cc == "(":
+                            depth += 1
+                        elif cc == ")":
+                            if depth == 0:
+                                break
+                            depth -= 1
+                        elif cc == "," and depth == 0:
+                            base_name = escaped[start:i].strip().rstrip(":")
+                            if base_name:
+                                result.append(_emit_token(base_name))
+                            result.append(", ")
+                            start = i + 1
+                        i += 1
+                    base_name = escaped[start:i].strip().rstrip(":")
+                    if base_name:
+                        result.append(_emit_token(base_name))
+                    result.append(escaped[i])  # ")"
+                    i += 1
+                    continue
 
             # Regular character — pass through unchanged.
             result.append(c)
@@ -1082,11 +1137,11 @@ class AsciiDocApi:
             opt_items = items[len(required) :]
             param_nodes: list[Node] = []
             if required:
-                param_nodes = cls._build_parameter_table(req_items, required, heading_offset, tier=1)
+                param_nodes = cls._build_parameter_table(req_items, required, heading_offset, tier=1, link_map=link_map)
             else:
                 param_nodes = []
             if optional:
-                opt_nodes = cls._build_parameter_table(opt_items, optional, heading_offset, tier=2)
+                opt_nodes = cls._build_parameter_table(opt_items, optional, heading_offset, tier=2, link_map=link_map)
                 if opt_nodes:
                     opt_dl = opt_nodes[0]
                     # Wrap optional parameters in Collapsible for progressive disclosure
@@ -1110,6 +1165,7 @@ class AsciiDocApi:
         entries: Sequence[Any],
         heading_offset: int,
         tier: int,
+        link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
         """Build a parameter table (tier 1 = required, tier 2 = optional)."""
         from asciidoctrine.nodes import Table, TableRow, TableCell
@@ -1141,8 +1197,13 @@ class AsciiDocApi:
 
             name_cell = TableCell(blocks=[Paragraph(inlines=param_name_parts)])
 
-            # Type cell
-            type_cell = TableCell(blocks=[Paragraph(inlines=[Text(type_name)])] if type_name else [])
+            # Type cell — type popover link when resolvable, plain text otherwise (#25)
+            if type_name and link_map and type_name in link_map:
+                type_cell = TableCell(blocks=cls._type_listings(type_name, link_map=link_map))
+            elif type_name:
+                type_cell = TableCell(blocks=[Paragraph(inlines=[Text(type_name)])])
+            else:
+                type_cell = TableCell(blocks=[])
 
             # Description cell
             description = cls._description_blocks(item, entry, heading_offset)

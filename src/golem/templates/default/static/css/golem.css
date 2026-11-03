@@ -1607,7 +1607,7 @@ i.conum b {
     font-family: var(--font-mono);
     font-size: var(--font-size-sig);
     line-height: 1.5;
-    overflow-x: auto;
+    overflow-y: visible;
     color: var(--color-text);
     white-space: pre-wrap;
     word-break: break-word;
@@ -1669,7 +1669,6 @@ i.conum b {
     text-decoration-style: dotted;
     text-underline-offset: 2px;
     position: relative;
-    z-index: 1;
     cursor: help;
     display: inline-block;
 }
@@ -1688,17 +1687,18 @@ i.conum b {
     font-size: var(--badge-font-size);
     font-weight: var(--badge-font-weight);
     line-height: 1.4;
-    white-space: pre-wrap;
+    white-space: normal;
+    min-width: 160px;
     max-width: 320px;
     text-align: left;
-    background: var(--card);
+    background: var(--bg-card);
     color: var(--card-foreground);
     border: 1px solid var(--border-color);
     box-shadow: var(--shadow-md);
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.15s ease, visibility 0.15s ease;
-    z-index: 50;
+    z-index: 100;
     pointer-events: none;
 }
 .type-popover:hover::after,
@@ -1733,13 +1733,11 @@ i.conum b {
     margin: 0;
     line-height: 1.5;
 }
-.returns-card p:first-child {
+.returns-card > p:first-of-type {
     display: flex;
     align-items: baseline;
     gap: var(--space-xs);
     margin-bottom: var(--space-md);
-    position: relative;
-    z-index: 1;
 }
 .returns-card a.type-popover {
     color: var(--color-primary);

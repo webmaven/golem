@@ -18,9 +18,8 @@
 - **Baseline status at `HEAD` `b2279b5`** (2026-09-26), reconstructed from issue bodies,
   issue comments, `git` provenance, and the installed upstreams.
 - **Execution resumed** on branch `reconstruction-plan` on 2026-10-12.
-- **Consolidated** on 2026-10-22; branch HEAD is `1a1e2df` (`Fix CSS layout for API doc
-  pages`, 2026-10-21), preceded by `a5a6c21` (`feat(layout): checkpoint heading markup,
-  card borders, and layout-mock.html before faux-container refactor`, 2026-10-17).
+- **Consolidated** on 2026-10-22; branch HEAD at consolidation was `1a1e2df` (`Fix CSS layout for API doc
+  pages`, 2026-10-21). Current HEAD is `4df89d3` (`fix(apidoc): type-popover tooltip stacks above description paragraph`).
 
 | Pre-consolidation file | Role |
 |---|---|
@@ -31,21 +30,21 @@
 
 ---
 
-## 1. Current execution status (consolidated, 2026-10-22)
+## 1. Current execution status (consolidated, 2026-11-01)
 
 ### 1.1 Branch & HEAD
 
 - Branch: `reconstruction-plan`
-- HEAD: `1a1e2df` — `Fix CSS layout for API doc pages` (2026-10-21)
+- HEAD: `4df89d3` — `fix(apidoc): type-popover tooltip stacks above description paragraph`
+- Merge base with `main`: `4ebfb5b` (`fix(paths): validate page paths for stylesheet URLs`)
+- 21 commits ahead of `main`; `main` has no commits this branch lacks.
 
-### 1.2 Working-tree delta consolidated on 2026-10-22 (uncommitted at consolidation time)
+### 1.2 Working-tree delta (uncommitted)
 
-- `.kilo/plans/*` — `.class-multi-grid` → `.doc-card` rename applied to the tracking docs.
-- `design-docs/`, `docs/examples/`, repo root — hand-written mock `autodoc_reference.html` moved to `design-docs/archive/`.
-- `docs/about/{changelog,security,code-of-conduct}.adoc` — wrapper `= Title` lines removed (doubled-header fix).
-- `CHANGELOG.adoc` — duplicate `=== Fixed` under `== 0.1.0a3` removed; CSS/API Docs bullet merged into the surviving `=== Fixed` (doubled-header fix).
-- `pyproject.toml` — `xfail_strict = true`.
-- `src/golem/plugins/apidoc/*`, `src/golem/templates/default/static/css/golem.css`, `tests/*` — post-E2E follow-through.
+- `src/golem/templates/default/static/css/golem.css` — type-popover z-index / tooltip stacking tweaks:
+  - removed `z-index: 1` from `i.conum b`;
+  - raised `.conum::after` z-index from 50 → 100;
+  - changed `.returns-card p:first-child` to `.returns-card > p:first-of-type`, dropping its `position: relative` / `z-index: 1`.
 
 ### 1.3 Execution status by wave
 
@@ -53,23 +52,36 @@
 - **Wave 2 — Detour B:** ✅ COMPLETE (B0a `7dc932f`; B0a-8/B3/B4/B6/B11/B12/B13 `03099f7`; B5 `d1b4e88`; B1/B2′/B7/B8/B9/B10 `7dc932f`).
 - **Wave 3 — #16 design tokens:** ✅ DONE (`1189335`).
 - **Wave 4 — leaf autodoc features:** ✅ DONE (#19 `d4381d4`; #20 `7d09334`; #23 `2fd0886`; #24 `79fe020`; #27 `2f8470a`; #28 verified; #30 `d8b596f`).
-- **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (verified by tests; no new commits needed — implementation already landed in prior work).
-- **Waves 6–8:** ⏳ NOT STARTED.
+- **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (`7422d0a`, plus follow-through `6da4014`, `0a913e5`, `85f1cd1`).
+- **Wave 6 — interlinking (#22 → #18/#25 → #31):** ✅ SUBSTANTIALLY DONE (#22 `8f50695`; #18 Returns/Raises + #25 type popovers `b8a04b4` through `c7ea556`); final z-index/tooltip polish in progress on working tree (`4df89d3` HEAD).
+- **Wave 7 — composites:** ⏳ NOT STARTED (#26 split-screen → #29 member index).
+- **Wave 8 — housekeeping:** ⏳ NOT STARTED (#2, #6, #8, #15, #34, #35, #36, #38, `release.yml`).
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)
 
-- **`1a1e2df` `Fix CSS layout for API doc pages`** (2026-10-21) — consolidated change:
-  - `api.py`: `_split_row_nodes` → no-op (partitioning moved into the template); example sidebars → `sidebar-track`; Attributes + Submodules sections → `member-card`; class section → bare `cls.name` title with `doc-card` role.
-  - `templates/html5/section.html`: `is_card` no longer special-cases `class-multi-grid`; introduces `doc-grid` / `prose-column` / `sidebar-track` / `sidebar-content` / `child-slot`; splits prose/child/trailing blocks.
-  - `templates/default/section.html`: `<section>` class sourced from the node `role` attribute.
-  - `skeleton.pt`: nav `<details>` no longer hard-coded `open`; auto-opens at ≥860px via `matchMedia`.
-  - `golem.css`: new tokens (`--measure-min`, `--measure-max`, `--sidebar-w`, `--sticky-top`, `--doc-col`, `--doc-gap`); `#golem-content section:not(.doc-card) { max-width: var(--doc-col) }`; `.doc-card` / `.doc-grid` / `.prose-column` / `.sidebar-track` / `.sidebar-content` / `.member-card` rules; ≥1400px doc-grid overlay; TOC visibility tiers 3/4/5 (1080px / 1400px / 1720px); collapse ≤1399px; stack ≤859px.
-  - `CHANGELOG.adoc`: new `=== Fixed` / `==== CSS / API Docs` + entry (later de-duplicated).
-- **`a5a6c21`** (2026-10-17) — layout checkpoint: heading markup, card borders, `layout-mock.html`.
+- **`7422d0a` `feat(apidoc): Wave 5 — member card containment + tiered parameter disclosure`** — #21 `#doc-card`/`#member-card` roles on class/method/attribute sections, CSS rails (`--border-rail`, `--rail-indent`), containment (`.doc-card > .doc-card`), no box padding on `.member-card`; #17 required-first tables (tier 1), optional collapsible tier (tier 2) via `Collapsible` node, all-required/all-optional single-table handling. Tests: `test_apidoc_renders_member_card_and_class_multi_grid`, `test_member_card_structural_containment_in_doc_card`, `test_member_card_left_rail_no_double_padding`, `test_tiered_parameter_disclosure_required_first`, `test_tiered_parameter_disclosure_all_required_no_split`, `test_tiered_parameter_disclosure_all_optional_no_split`.
+- **`6da4014` `fix: apidoc heading and pill rendering tests; consolidate post-layout delta`** — consolidated post-layout test fixes and pill rendering assertions.
+- **`0a913e5` `docs: remove doubled headers in About pages`** — removed wrapper `= Title` lines from `docs/about/{changelog,security,code-of-conduct}.adoc`.
+- **`85f1cd1` `chore: raise CI coverage threshold to 85%`** — coverage threshold raised.
+- **`41e678e` `docs: update CHANGELOG with recent fixes`** — CHANGELOG.adoc updated.
+- **`4e80231` `fix: Click isolated_filesystem deprecation + mypy config`** — replaced `runner.isolated_filesystem()` with `monkeypatch.chdir(tmp_path)`; suppressed transitional `DeprecationWarning`.
+- **`7203526` `fix: doubled header on pages with level-0 section title`** — fixed `skeleton.pt` header guard for level-0 sections.
+- **`8f50695` `feat(apidoc): interlink type annotation tokens in signatures (#22)`** — Wave 6 start: wrapped type annotation tokens in signatures with `<a href="...">` links (`<span class="ast-token ast-token-link">`) resolved from a per-object symbol→link map; unresolvable/stdlib types remain plain `<span class="ast-token">`. Follow-up cleanup: `769a231`, `6d04d2c`, `4adfb56` (required tag styling).
+- **`b8a04b4` `feat(apidoc): render returns/raises type tokens as clickable popover links (#18)`** — Wave 6 #18/#25: returns types render as informative card with `RETURNS` label, type name as clickable popover link (kind + description on hover), description text; raised exception names in `Raises`/`Warns` render as clickable `type-popover` links. Composite/union types remain plain text.
+- **`ad38ca7` `fix(apidoc): ref.html popover attribute key mismatch`** — popover attribute key alignment.
+- **`a87065b` `fix(apidoc): resolve _build_link_map and _raises_nodes inconsistencies`** — link map / raises node consistency.
+- **`e0b8e28` `fix(apidoc): make type popovers informative, add returns sections`** — informative popovers; returns sections added.
+- **`c7ea556` `fix(apidoc): render returns types as informative cards (#18)`** — returns types as informative cards.
+- **`064e81b` `fix(apidoc): popover z-index + design token reuse for type popovers`** — popover z-index; design token reuse.
+- **`6fc0e0e` `fix(apidoc): separate returns card paragraphs so popover tooltip has room`** — returns card paragraph spacing.
+- **`6793703` `fix(apidoc): type-popover tooltip paints above card description`** — tooltip z-order above description.
+- **`4df89d3` `fix(apidoc): type-popover tooltip stacks above description paragraph`** — final tooltip stacking fix (HEAD).
+- **`94be764` `fix(apidoc): filter imported symbols from page rendering, link to defining module`** — `is_imported` filtering; each module/page renders only locally-defined symbols.
+- **`87845ce` `chore: sync plans and changelog with completed Wave 5/6 work`** — plans and CHANGELOG synced with completed Wave 5/6 work.
 
 ### 1.5 E2E & test state at consolidation
 
-- **E2E:** `golem build --clean` — 62 pages, zero failures; clean-build time **measured 2026-10-15 at ~1150s**, down from ~1000s.
+- **E2E:** `golem build --clean` — 62 pages, zero failures; clean-build time **measured 2026-10-15 at ~700s**, down from ~1000s baseline (post-Wave 2 measurement supersedes earlier ~5-minute / ~1150s attribution).
 - **Suite at consolidation:** full `tests/` — **628 passed / 2 xfailed**; `ruff check` / `ruff format --check` clean; `mypy src tests` → only the pre-existing repo-wide `asciidoctype` missing-stubs errors.
 
 ---
@@ -128,19 +140,28 @@
 
 - #21 member cards / left rail: `doc-card`/`member-card` roles on class/method/attribute sections, CSS rails (`--border-rail`, `--rail-indent`), containment (`.doc-card > .doc-card`), no box padding on `.member-card`. Tests: `test_apidoc_renders_member_card_and_class_multi_grid`, `test_member_card_structural_containment_in_doc_card`, `test_member_card_left_rail_no_double_padding`.
 - #17 tiered parameter disclosure: required-first tables (tier 1), optional collapsible tier (tier 2) via `Collapsible` node, all-required/all-optional single-table handling. Tests: `test_tiered_parameter_disclosure_required_first`, `test_tiered_parameter_disclosure_all_required_no_split`, `test_tiered_parameter_disclosure_all_optional_no_split`.
+- Landed in `7422d0a`; test consolidation in `6da4014`.
 
-### Wave 6 — interlinking ⏳ NOT STARTED
+### Wave 6 — interlinking ✅ SUBSTANTIALLY DONE
 
-- Wave 6: #22 (token interlinking) → #18/#25 (returns/raises, type popovers) → #31 (intersphinx).
-- Wave 7: #26 (split-screen) → #29 (member index).
-- Wave 8: #15, #35, #34, #36, #6, #8, #38 (housekeeping backlog; #2 closed).
+- #22 token interlinking → landed `8f50695` (type annotation tokens as `<span class="ast-token ast-token-link">` links resolved from symbol→link map; unresolvable/stdlib types plain). Follow-up style cleanup `769a231`, `6d04d2c`, `4adfb56`.
+- #18 Returns/Raises + #25 type popovers → landed `b8a04b4` through `c7ea556` (returns cards with `RETURNS` label + clickable type popover link; `Raises`/`Warns` exception names as clickable `type-popover` links; composite/union types plain text). Final z-index/tooltip polish in progress on the working tree (`4df89d3` HEAD, uncommitted `golem.css` tweak).
+- #31 intersphinx inventory → ⏳ NOT STARTED (depends on #22).
+
+### Wave 7 — composites ⏳ NOT STARTED
+
+- #26 split-screen (requires #21 + B1/B6) → #29 member index (requires #19 + #20).
+
+### Wave 8 — independent / housekeeping ⏳ NOT STARTED
+
+- #2 new theme/plugin scaffolding · #15 plugin ordering · #35 `TemplateContext` TypedDict · #34 aggregator page invalidation · #36 Python-module DAG deps · #6 i18n/RTL (RFC) · #8 `golem ingest` · #38 asset cache-busting · add `release.yml` (tag → PyPI **and** GitHub Release; copy `.github/workflows/deploy-docs.yml`).
 
 ---
 
 ## 3. Resolved design decisions (consolidated)
 
 1. **B0a:** docstring pipeline rewritten on `asciidocstring` (typed ASG; no Griffe-string reparse).
-2. **B8:** 4-state nav visibility — CSS-only via `:has()`; ladder revised during `1a1e2df` to 1080px / 1400px / 1720px.
+2. **B8:** 4-state nav visibility — CSS-only via `:has()`; ladder revised during `1a1e2df` to 1080px / 1400px / 1720px (superseded by Wave 2 cluster at 768/992/1280).
 3. **B9/B10:** nav position adjacent-by-default; `flush_right_nav` opt-in.
 4. **`--badge-radius: var(--radius-full)`.**
 
@@ -172,8 +193,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 - Strict Red/Green TDD throughout.
 - Relevant tests: `tests/test_design_tokens.py`, `tests/test_plugin_apidoc.py`, `tests/test_upstream_tripwires.py`.
-- **Consolidated finding:** `tests/test_plugin_apidoc.py::test_modifier_pills_render_after_heading` currently **fails** — its `make`/`__init__` assertions predate the glyph `title="..."` attribute addition and use a stale `<h3>` heading expectation.
-- Three-file tally at consolidation: **1 failed, 92 passed, 2 xfailed**. Full-suite baseline: **628 passed / 2 xfailed**.
+- **Test state:** full `tests/` — **628 passed / 2 xfailed**; `ruff check` / `ruff format --check` clean; `mypy src tests` → only the pre-existing repo-wide `asciidoctype` missing-stubs errors. The previously-stale `test_modifier_pills_render_after_heading` assertions were fixed in `85f1cd1`/`6da4014`.
 
 ---
 
@@ -202,8 +222,8 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 ## 9. Hand-off notes (consolidated)
 
-- Next increment: **Wave 5** (#21 → #17), after the post-`1a1e2df` layout delta settles.
-- Tracking issues to keep current: #16, #19, #20, #21, #22, #23, #24, #25, #26, #27, #28, #29, #30, #31, #34, #35, #36, #37, #38, #2, #6, #8, #15, #17, #18.
+- Next increment: **Wave 6 final polish** (type-popover z-index/tooltip stacking, uncommitted `golem.css` tweak on `4df89d3`), then #31 intersphinx and Waves 7–8.
+- Tracking issues to keep current: #16, #19, #20, #21, #22, #23, #24, #25, #26, #27, #28, #29, #30, #31, #34, #35, #36, #37, #38, #2, #6, #8, #15, #17, #18. Waves 1–5 complete; Wave 6 (#22, #18, #25) done with final polish in progress; #31 intersphinx and Waves 7–8 remain.
 
 ---
 

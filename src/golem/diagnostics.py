@@ -33,7 +33,7 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
     ----
     """
     if isinstance(error, Exception):
-        exc: Any = error
+        exc: Exception | None = error
         message = getattr(exc, "message", str(exc))
         file_path_raw = getattr(exc, "filepath", None)
         if file_path_raw == "<root>" or not file_path_raw:

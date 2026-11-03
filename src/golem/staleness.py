@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import asciidoctrine
 from golem.cache import BuildCache
+from golem.config import GolemConfig
 from golem.metadata import extract_metadata_from_doc
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ class StalenessTracker:
     requiring recompilation.
 
     [attributes]
-    `config` (Any):: Site configuration specifying directories and build settings.
+    `config` (GolemConfig):: Site configuration specifying directories and build settings.
     `cache` (BuildCache):: DAG compilation cache database.
     `content_dir` (Path):: Resolved absolute path to the source content directory.
     `pm` (Any):: Plugin manager instance for stale detection hooks.
@@ -111,7 +112,7 @@ class StalenessTracker:
 
     def __init__(
         self,
-        config: Any,
+        config: GolemConfig,
         cache: BuildCache,
         content_dir: Path,
         plugin_manager: Any = None,
@@ -120,7 +121,7 @@ class StalenessTracker:
         """Initialize the staleness tracker with configuration, cache database, and content path.
 
         [parameters]
-        `config` (Any):: Site configuration specifying themes, directories, and build options.
+        `config` (GolemConfig):: Site configuration specifying themes, directories, and build options.
         `cache` (BuildCache):: DAG cache database instance.
         `content_dir` (Path):: Base path to the documentation content directory.
         `plugin_manager` (Any, optional):: Pluggy plugin manager instance. Defaults to `None`.
