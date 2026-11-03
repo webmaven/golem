@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import zlib
+from pathlib import Path
+
+
+def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
+    """Parse a Sphinx ``objects.inv`` inventory file into a symbol → info map.
+
+    The ``objects.inv`` format (Sphinx inventory version 2) consists of a
+    human-readable header followed by zlib-compressed entry data:
+
+    .. code-block:: text
+
+        # Sphinx inventory version 2
+        # Project: <name>
+        # Version: <version>
+        # The remainder of this file is zlib-compressed.
+        <zlib compressed entries>
+
+    Each entry line in the decompressed data has the form::
+
+        name domain:type priority uri display_name
+
+    [parameters]
+    `data` (bytes):: Raw bytes of the ``objects.inv`` file.
+
+    [returns]
+    `dict[str, dict[str, str]]`:: Mapping of symbol name → info dict with keys
+        ``domain``, ``type``, ``priority``, ``uri``, ``display``.
+        Returns an empty dict if the data is not a valid inventory.
+    """
+    # Verify header
+    if not data.startswith(b"# Sphinx inventory version 2"):
+        return {}
+
+    # Find the end of the header: the last line starting with "#" that mentions
+    # zlib compression. Everything after that line's newline is compressed data.
+    header_end_marker = b"# The remainder of this file is zlib-compressed.\n"
+    header_end_idx = data.find(header_end_marker)
+    if header_end_idx == -1:
+        return {}
+    compressed_data = data[header_end_idx + len(header_end_marker) :]
+
+    try:
+        decompressed = zlib.decompress(compressed_data).decode("utf-8", errors="replace")
+    except zlib.error:
+        # Some inventories use raw deflate without zlib wrapper
+        try:
+            decompressed = zlib.decompress(compressed_data, -15).decode("utf-8", errors="replace")
+        except zlib.error:
+            return {}
+
+    result: dict[str, dict[str, str]] = {}
+    for line in decompressed.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split(" ")
+        if len(parts) < 5:
+            continue
+        name = parts[0]
+        domain_type = parts[1]
+        priority = parts[2]
+        uri = parts[3]
+        # Display name is everything after the URI (can contain spaces).
+        display = " ".join(parts[4:]) if len(parts) > 4 else name
+
+        domain, _, type_ = domain_type.partition(":")
+
+        # Sphinx uses $name as a placeholder in URIs
+        if "$name" in uri:
+            uri = uri.replace("$name", name)
+
+        result[name] = {
+            "domain": domain,
+            "type": type_,
+            "priority": priority,
+            "uri": uri,
+            "display": display if display != "-" else name,
+        }
+
+    return result
+
+
+def parse_objects_inv_file(path: str | Path) -> dict[str, dict[str, str]]:
+    """Parse an ``objects.inv`` file from disk.
+
+    [parameters]
+    `path` (str | Path):: Path to the ``objects.inv`` file.
+
+    [returns]
+    `dict[str, dict[str, str]]`:: Symbol → info mapping, or empty dict on error.
+    """
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return {}
+    return parse_objects_inv(data)
+
+
+def fetch_objects_inv(url: str, timeout: int = 30) -> dict[str, dict[str, str]]:
+    """Download and parse an ``objects.inv`` inventory from a URL.
+
+    Appends ``/objects.inv`` to *url* if it does not already end with it.
+
+    [parameters]
+    `url` (str):: Base URL of the documentation (e.g. ``https://docs.python.org/3``).
+    `timeout` (int):: HTTP request timeout in seconds.
+
+    [returns]
+    `dict[str, dict[str, str]]`:: Symbol → info mapping, or empty dict on error.
+    """
+    import urllib.request
+    import urllib.error
+
+    inventory_url = url.rstrip("/")
+    if not inventory_url.endswith("/objects.inv"):
+        inventory_url += "/objects.inv"
+
+    try:
+        req = urllib.request.Request(
+            inventory_url,
+            headers={"User-Agent": "Golem/1.0"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            data = response.read()
+    except (urllib.error.URLError, OSError, ValueError, TimeoutError):
+        return {}
+
+    return parse_objects_inv(data)

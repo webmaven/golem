@@ -60,6 +60,10 @@ class GolemConfig:
     `api_packages` (list[str]):: List of Python package or module names to document. Defaults to `[]`.
     `api_output_dir` (str):: Output subdirectory within `output_dir` for generated API reference docs. Defaults to `"api"`.
     `api_docstring_style` (str):: Docstring parser style (`"auto"`, `"asciidoc"`, `"google"`, `"numpy"`, or `"sphinx"`). Defaults to `"auto"`.
+    `intersphinx_mapping` (dict[str, tuple[str, str]]):: Intersphinx inventory mappings:
+        inventory name → (inventory URL, local inventory path or empty string).
+        Defaults to `{}`. Used to link type tokens to external documentation
+        (e.g. Python stdlib) via `objects.inv` files. Defaults to `{}`.
     `config_path` (str | None):: Absolute path to the resolved configuration file used. Defaults to `None`.
     """
 
@@ -79,6 +83,7 @@ class GolemConfig:
     api_packages: list[str] = field(default_factory=list)
     api_output_dir: str = "api"
     api_docstring_style: str = "auto"
+    intersphinx_mapping: dict[str, tuple[str, str]] = field(default_factory=dict)
     config_path: str | None = None
     plugin_configs: dict[str, Any] = field(default_factory=dict)
 
@@ -188,6 +193,35 @@ def _parse_api_packages(raw_packages: Any) -> list[str]:
     return []
 
 
+def _parse_intersphinx_mapping(raw_mapping: Any) -> dict[str, tuple[str, str]]:
+    """Parse raw intersphinx mapping configuration into a dict of name → (url, local_path).
+
+    Accepts a dict where each value is a list/tuple of [inventory_url, local_inventory_path]
+    or a single string (inventory URL only, no local path).
+
+    [parameters]
+    `raw_mapping` (Any):: Raw intersphinx mapping from TOML configuration.
+
+    [returns]
+    `dict[str, tuple[str, str]]`:: Mapping of inventory name → (inventory_url, local_path).
+    """
+    if raw_mapping is None:
+        return {}
+    if not isinstance(raw_mapping, dict):
+        return {}
+    parsed: dict[str, tuple[str, str]] = {}
+    for name, value in raw_mapping.items():
+        if isinstance(value, str):
+            parsed[str(name)] = (value, "")
+        elif isinstance(value, (list, tuple)) and len(value) >= 1:
+            url = str(value[0])
+            local = str(value[1]) if len(value) > 1 else ""
+            parsed[str(name)] = (url, local)
+        else:
+            parsed[str(name)] = (str(value), "")
+    return parsed
+
+
 def _resolve_plugins_raw(section: dict[str, Any]) -> Any:
     """Resolve the raw plugins value from either list or sub-dict form.
 
@@ -247,6 +281,7 @@ def _extract_config_values(section: dict[str, Any], root: dict[str, Any]) -> dic
         "api_docstring_style": (
             api.get("docstring_style") or api.get("api_docstring_style") or section.get("api_docstring_style") or "auto"
         ),
+        "intersphinx_mapping": _parse_intersphinx_mapping(section.get("intersphinx") or section.get("api_intersphinx") or {}),
     }
 
 

@@ -118,13 +118,44 @@ def generate_api_docs(
     search_paths: Sequence[str | Path] | None = None,
     docstring_style: str | griffe.DocstringStyle | griffe.Parser = "auto",
     format: str = "macro",
+    intersphinx_mapping: dict[str, tuple[str, str]] | None = None,
 ) -> dict[str, str]:
-    """Generate API documentation files on disk for specified packages."""
+    """Generate API documentation files on disk for specified packages.
+
+    [parameters]
+    `packages` (list[str]):: List of Python package or module names to document.
+    `output_dir` (str | Path):: Output directory for generated .adoc files.
+    `search_paths` (list[str | Path] | None):: Python import search paths.
+    `docstring_style` (str):: Docstring parser style. Defaults to ``"auto"``.
+    `format` (str):: Output format (``"macro"``). Defaults to ``"macro"``.
+    `intersphinx_mapping` (dict[str, tuple[str, str]] | None):: Intersphinx
+        inventory mappings: inventory name → (inventory URL, local path).
+        Defaults to ``None`` (no intersphinx links).
+
+    [returns]
+    `dict[str, str]`:: Mapping of generated file paths to their content.
+    """
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
+    # Load intersphinx inventories
+    intersphinx_inventory: dict[str, dict[str, str]] = {}
+    if intersphinx_mapping:
+        from .core.intersphinx import fetch_objects_inv
+
+        for name, (url, _local_path) in intersphinx_mapping.items():
+            try:
+                inventory = fetch_objects_inv(url)
+                if inventory:
+                    logger.info("Loaded intersphinx inventory '%s' from %s (%d symbols)", name, url, len(inventory))
+                    intersphinx_inventory.update(inventory)
+                else:
+                    logger.warning("Failed to load intersphinx inventory '%s' from %s", name, url)
+            except Exception as e:
+                logger.warning("Error loading intersphinx inventory '%s' from %s: %s", name, url, e)
+
     options = ApiGenOptions(docstring_style=docstring_style)
-    api = AsciiDocApi(search_paths=search_paths or sys.path, options=options)
+    api = AsciiDocApi(search_paths=search_paths or sys.path, options=options, intersphinx_inventory=intersphinx_inventory)
 
     all_generated: dict[str, str] = {}
     for pkg in packages:
@@ -165,6 +196,7 @@ def on_build_start(config: GolemConfig) -> None:
                 output_dir=dest_dir,
                 search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
                 docstring_style=getattr(config, "api_docstring_style", "auto"),
+                intersphinx_mapping=getattr(config, "intersphinx_mapping", None),
             )
         except Exception as e:
             logger.warning("Failed to generate API documentation during build: %s", e)
@@ -207,5 +239,6 @@ def golem_add_subcommands(cli: click.Group) -> None:
             output_dir=dest_dir,
             search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
             docstring_style=docstring_style or config.api_docstring_style,
+            intersphinx_mapping=getattr(config, "intersphinx_mapping", None),
         )
         click.echo(f"Successfully generated {len(generated)} API documentation file(s).")

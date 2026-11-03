@@ -275,10 +275,12 @@ class AsciiDocApi:
         self,
         search_paths: Sequence[str | Path] | None = None,
         options: ApiGenOptions | None = None,
+        intersphinx_inventory: dict[str, dict[str, str]] | None = None,
     ) -> None:
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else []
         self.options: ApiGenOptions = options or ApiGenOptions()
         self._loader: griffe.GriffeLoader = create_griffe_loader(search_paths=self.search_paths)
+        self.intersphinx_inventory: dict[str, dict[str, str]] = intersphinx_inventory or {}
 
     def load_package(self, package_name: str) -> griffe.Module:
         """Load a Python package or module using Griffe."""
@@ -676,8 +678,7 @@ class AsciiDocApi:
             return {"letter": letter, "css_class": css_class, "label": label}
         return None
 
-    @staticmethod
-    def _build_link_map(obj: Any) -> dict[str, dict[str, str]]:
+    def _build_link_map(self, obj: Any) -> dict[str, dict[str, str]]:
         """Build a short-name → symbol info map for symbols in scope.
 
         Finds the enclosing module (via ``obj.module`` or the owner chain), then
@@ -692,6 +693,10 @@ class AsciiDocApi:
         Module-level and builtin types (str, int, list, ...) are deliberately
         not included — they remain plain ``<span class="ast-token">`` without
         links.
+
+        Intersphinx inventory entries (from external ``objects.inv`` files) are
+        merged in for any symbol name not already defined locally, with their
+        external URL used directly as the link target.
         """
         link_map: dict[str, dict[str, str]] = {}
 
@@ -734,6 +739,16 @@ class AsciiDocApi:
                             "kind": _kind_label(member),
                             "description": _short_description(member),
                         }
+
+        # Merge intersphinx inventory entries for symbols not defined locally.
+        # External URLs are used directly as link targets (they are full http(s):// URLs).
+        for name, info in self.intersphinx_inventory.items():
+            if name not in link_map:
+                link_map[name] = {
+                    "target": info["uri"],
+                    "kind": info.get("type", "").capitalize(),
+                    "description": info.get("display", name),
+                }
 
         return link_map
 

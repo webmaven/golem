@@ -447,6 +447,7 @@ def test_extract_config_values_defaults():
         "api_packages": [],
         "api_output_dir": "api",
         "api_docstring_style": "auto",
+        "intersphinx_mapping": {},
     }
 
 
