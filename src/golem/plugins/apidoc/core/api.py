@@ -220,13 +220,27 @@ def _kind_label(member: Any) -> str:
     kind_value = getattr(kind, "value", kind)
     if kind_value == "class":
         bases = AsciiDocApi._base_names(member)
-        if bases & {"Exception", "BaseException"}:
-            return "Exception"
-        if "Protocol" in bases:
-            return "Interface"
-        if "TypedDict" in bases:
-            return "Type"
+        special = _class_kind_label(bases)
+        if special is not None:
+            return special
     return str(kind_value).capitalize()
+
+
+def _class_kind_label(bases: set[str]) -> str | None:
+    """Classify a class's base names into a special kind label.
+
+    Returns 'Exception', 'Interface', or 'Type' when the class has a recognizable
+    special base, otherwise None so callers fall back to the default 'Class' label.
+    Mirrors the classification used by _symbol_glyph so popover kind labels match
+    glyph badges exactly.
+    """
+    if bases & {"Exception", "BaseException"}:
+        return "Exception"
+    if "Protocol" in bases:
+        return "Interface"
+    if "TypedDict" in bases:
+        return "Type"
+    return None
 
 
 def _short_description(member: Any) -> str:
@@ -644,11 +658,12 @@ class AsciiDocApi:
         kind_value = getattr(kind, "value", str(kind or ""))
         if kind_value == "class":
             bases = cls._base_names(obj)
-            if bases & {"Exception", "BaseException"}:
+            special = _class_kind_label(bases)
+            if special == "Exception":
                 letter, css_class, label = _GLYPH_EXCEPTION
-            elif "Protocol" in bases:
+            elif special == "Interface":
                 letter, css_class, label = _GLYPH_INTERFACE
-            elif "TypedDict" in bases:
+            elif special == "Type":
                 letter, css_class, label = _GLYPH_TYPE
             else:
                 letter, css_class, label = GLYPH_MAP["class"]
@@ -907,7 +922,15 @@ class AsciiDocApi:
 
             # Class inheritance bases: class Name(Base1, Base2, ...) — tokenize each base
             # so user-defined parent classes render as clickable popover links (#25).
-            if c == "c" and escaped[i : i + 5] == "class" and i + 5 < n and escaped[i + 5] == " ":
+            # Only match at the start of a line (position 0 or after \n) to avoid
+            # false positives like default values containing "class_factory()".
+            if (
+                c == "c"
+                and escaped[i : i + 5] == "class"
+                and i + 5 < n
+                and escaped[i + 5] == " "
+                and (i == 0 or escaped[i - 1] == "\n")
+            ):
                 k = i + 6  # skip past "class "
                 while k < n and escaped[k] not in "(":
                     k += 1

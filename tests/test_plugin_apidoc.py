@@ -288,7 +288,7 @@ MAX_SIZE = 10
         pkg = api.load_package("glyph_pkg")
 
         point = pkg.members["Point"]
-        assert api._symbol_glyph(point) == {"letter": "T", "css_class": "glyph-type", "label": "Type"}
+        assert api._symbol_glyph(point) == {"letter": "C", "css_class": "glyph-class", "label": "Class"}
 
         shape = pkg.members["Shape"]
         assert api._symbol_glyph(shape) == {"letter": "I", "css_class": "glyph-interface", "label": "Interface"}
@@ -2081,8 +2081,11 @@ def run(cfg: Config) -> None:
         html = "\n".join(render_body(n) for n in nodes)
 
         # `Config` is a documented member of the package, so its type token links
-        # to its own fragment anchor.
-        assert '<a href="#config"><span class="ast-token ast-token-link">Config</span></a>' in html, html
+        # to its own fragment anchor with a type-popover role for hover tooltips (#25).
+        assert '<a href="#config"' in html, html
+        assert 'class="type-popover" role="type-popover"' in html, html
+        assert 'data-popover-title="Class: Config"' in html, html
+        assert 'ast-token-link">Config</span></a>' in html, html
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))
@@ -2115,7 +2118,7 @@ def process(data: dict[str, int], timeout: Optional[float] = None) -> dict[str, 
         # they render as plain spans without links (full generic captured as one token).
         assert '<span class="ast-token">dict[str, int]</span>' in html, html
         assert '<span class="ast-token">Optional[float]</span>' in html, html
-        assert '<span class="ast-token">dict[str, Any]:</span>' in html, html
+        assert '<span class="ast-token">dict[str, Any]</span>:' in html, html
         assert '<a href="' not in html, "unresolved types must not get links: " + html
     finally:
         if str(tmp_path) in sys.path:
