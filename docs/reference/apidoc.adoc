@@ -84,3 +84,38 @@ When Golem processes documents containing `golem.apidoc::` block macros, macro e
 5. Verbatim blocks (`listing`, `literal`, `verse`) and backtick-escaped inline code are protected from macro expansion.
 6. Backslash-escaped macros (`\golem.apidoc::[...]`) are unescaped to literal text without triggering expansion.
 7. If the target cannot be resolved, a `[WARNING]` admonition block is inserted with diagnostic details so the failure is visible in rendered output.
+
+== 3. Intersphinx Inventory Links
+
+Golem can link type annotation tokens in API signatures to external documentation via Sphinx Intersphinx `objects.inv` inventory files. This is useful when your project's types reference symbols from the Python standard library or third-party packages that you want readers to be able to click through to.
+
+=== Configuration
+
+Intersphinx inventories are configured under the `[api]` table in `golem.toml` (or `[tool.golem.api]` in `pyproject.toml`) as an `intersphinx_mapping` key:
+
+.golem.toml
+[source,toml]
+----
+[api]
+packages = ["my_package"]
+output_dir = "api"
+
+[api.intersphinx]
+python = ["https://docs.python.org/3", ""]
+requests = ["https://requests.readthedocs.io/en/latest/", ""]
+----
+
+The second element of each tuple is an optional local path to a downloaded `objects.inv` file. Leave it empty to fetch the inventory from the URL at build time.
+
+For full details, see link:../plugins/intersphinx.html[Intersphinx Inventory].
+
+=== What Gets Linked
+
+When rendering a signature type token, Golem consults the per-page link map:
+
+* **Locally defined symbols** → link to the local page fragment anchor (e.g. `#golemconfig`).
+* **Intersphinx inventory matches** → link to the external inventory URL (e.g. `https://docs.python.org/3/library/pathlib.html#pathlib.Path`).
+* **Unresolvable types** (stdlib not in inventory, builtins) → render as plain `<span class="ast-token">` text with no link.
+
+Builtin/stdlib types are deliberately *not* added to the link map unless they appear in an intersphinx inventory, so you control exactly which external types become clickable.
+

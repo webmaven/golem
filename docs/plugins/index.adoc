@@ -30,7 +30,7 @@ Golem provides a modular, pluggable extension ecosystem built on link:../develop
 | link:index-glossary.html[Index & Glossary Guide]
 
 | `apidoc`
-| Extracts Python docstrings using Griffe, generating full API reference trees and providing the `golem.apidoc::` ASG macro.
+| Extracts Python docstrings using Griffe, generating full API reference trees and providing the `golem.apidoc::` ASG macro. Supports type-popover tooltips and intersphinx inventory links for external symbols.
 | link:../reference/apidoc.html[API Reference Manual]
 
 | `doctest`

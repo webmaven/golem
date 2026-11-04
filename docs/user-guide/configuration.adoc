@@ -56,6 +56,11 @@ plugins = [
 packages = ["golem"]
 output_dir = "api"
 docstring_style = "auto" # Options: "auto", "google", "numpy", "sphinx", "asciidoc"
+
+[api.intersphinx]
+# Inventory name -> [inventory_url, local_inventory_path]
+python = ["https://docs.python.org/3", ""]
+requests = ["https://requests.readthedocs.io/en/latest/", ""]
 ----
 
 == Embedding in `pyproject.toml`
@@ -84,4 +89,8 @@ plugins = [
 packages = ["my_package"]
 output_dir = "api"
 docstring_style = "auto"
+
+[tool.golem.api.intersphinx]
+python = ["https://docs.python.org/3", ""]
+requests = ["https://requests.readthedocs.io/en/latest/", ""]
 ----
