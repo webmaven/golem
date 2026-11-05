@@ -94,6 +94,9 @@ home_title = "Home"
 packages = ["golem"]
 output_dir = "api"
 
+[tool.golem.api.intersphinx]
+python = ["https://docs.python.org/3", ""]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-n 4 --ignore=ARCHITECTURE.adoc --ignore=docs"
