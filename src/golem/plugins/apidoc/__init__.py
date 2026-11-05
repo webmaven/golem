@@ -143,6 +143,7 @@ def generate_api_docs(
     if intersphinx_mapping:
         from .core.intersphinx import fetch_objects_inv
 
+        loaded = 0
         for name, (url, _local_path) in intersphinx_mapping.items():
             try:
                 inventory = fetch_objects_inv(url)
@@ -150,9 +151,17 @@ def generate_api_docs(
                     logger.info("Loaded intersphinx inventory '%s' from %s (%d symbols)", name, url, len(inventory))
                     intersphinx_inventory.update(inventory)
                 else:
-                    logger.warning("Failed to load intersphinx inventory '%s' from %s", name, url)
+                    logger.info("Intersphinx inventory '%s' from %s returned no symbols (offline or unreachable)", name, url)
+                loaded += 1
             except Exception as e:
-                logger.warning("Error loading intersphinx inventory '%s' from %s: %s", name, url, e)
+                logger.info(
+                    "Could not load intersphinx inventory '%s' from %s: %s (offline mode — type popovers for external symbols will not link)",
+                    name,
+                    url,
+                    e,
+                )
+        if loaded:
+            logger.info("Loaded %d/%d intersphinx inventories", loaded, len(intersphinx_mapping))
 
     options = ApiGenOptions(docstring_style=docstring_style)
     api = AsciiDocApi(search_paths=search_paths or sys.path, options=options, intersphinx_inventory=intersphinx_inventory)
