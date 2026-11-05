@@ -96,6 +96,10 @@ output_dir = "api"
 
 [tool.golem.api.intersphinx]
 python = ["https://docs.python.org/3", ""]
+click = ["https://click.palletsprojects.com/", ""]
+pluggy = ["https://pluggy.palletsprojects.com/", ""]
+pygments = ["https://pygments.org/docs/", ""]
+griffe = ["https://griffe.readthedocs.io/", ""]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

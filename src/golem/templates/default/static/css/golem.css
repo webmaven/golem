@@ -1701,6 +1701,13 @@ i.conum b {
     z-index: 100;
     pointer-events: none;
 }
+.type-popover.external::before {
+    content: "↗";
+    font-size: 0.65em;
+    margin-right: 2px;
+    vertical-align: middle;
+    opacity: 0.7;
+}
 .type-popover:hover::after,
 .type-popover:focus-visible::after {
     opacity: 1;

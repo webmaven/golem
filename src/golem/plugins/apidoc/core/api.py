@@ -877,8 +877,12 @@ class AsciiDocApi:
                 title = f"{kind}: {type_name}" if kind else target
                 if desc:
                     title = f"{title}\n{desc}"
+                is_external = target.startswith("http://") or target.startswith("https://")
+                if is_external:
+                    title = f"{title}\nExternal link"
+                css_class = "type-popover external" if is_external else "type-popover"
                 return (
-                    '<a href="' + target + '" class="type-popover" role="type-popover" '
+                    '<a href="' + target + '" class="' + css_class + '" role="type-popover" '
                     'data-popover-title="' + _html.escape(title, quote=True) + '">'
                     '<span class="ast-token ast-token-link">' + type_name + "</span></a>"
                 )
@@ -1363,12 +1367,18 @@ class AsciiDocApi:
             title = f"{kind}: {type_name}" if kind else target
             if desc:
                 title = f"{title}\n{desc}"
+            is_external = target.startswith("http://") or target.startswith("https://")
+            if is_external:
+                title = f"{title}\nExternal link"
             ref = Ref(
                 variant="link",
                 target=target,
                 inlines=[Text(type_name)],
             )
-            ref.attributes = {"role": "type-popover", "popover_title": title}
+            ref.attributes = {
+                "role": "type-popover external" if is_external else "type-popover",
+                "popover_title": title,
+            }
             return [Paragraph(inlines=[ref])]
         return [Listing(inlines=[Text(type_name)], attributes={"style": "source", "language": "python"})]
 
@@ -1390,8 +1400,14 @@ class AsciiDocApi:
             title = f"{kind}: {type_name}" if kind else target
             if desc:
                 title = f"{title}\n{desc}"
+            is_external = target.startswith("http://") or target.startswith("https://")
+            if is_external:
+                title = f"{title}\nExternal link"
             ref = Ref(variant="link", target=target, inlines=[Text(type_name)])
-            ref.attributes = {"role": "type-popover", "popover_title": title}
+            ref.attributes = {
+                "role": "type-popover external" if is_external else "type-popover",
+                "popover_title": title,
+            }
             inlines: list[Node] = [ref]
             if kind:
                 inlines.append(Text(f" — {kind}"))
@@ -1422,8 +1438,14 @@ class AsciiDocApi:
                 title = f"{sym_kind}: {name}" if sym_kind else target
                 if sym_desc:
                     title = f"{title}\n{sym_desc}"
+                is_external = target.startswith("http://") or target.startswith("https://")
+                if is_external:
+                    title = f"{title}\nExternal link"
                 ref = Ref(variant="link", target=target, inlines=[Text(name)])
-                ref.attributes = {"role": "type-popover", "popover_title": title}
+                ref.attributes = {
+                    "role": "type-popover external" if is_external else "type-popover",
+                    "popover_title": title,
+                }
                 label_node = ref
             else:
                 label_node = Text(f"`{name}`" if name else "Exception")
