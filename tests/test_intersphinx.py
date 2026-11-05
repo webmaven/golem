@@ -114,8 +114,9 @@ def test_fetch_objects_inv_network_error(monkeypatch):
         raise OSError("connection refused")
 
     monkeypatch.setattr("urllib.request.urlopen", boom)
-    result = fetch_objects_inv("https://example.com/objects.inv")
+    result, error = fetch_objects_inv("https://example.com/objects.inv")
     assert result == {}
+    assert error is not None
 
 
 def test_build_link_map_includes_intersphinx():

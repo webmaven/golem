@@ -14,6 +14,44 @@ import asciidoctype
 import griffe
 from .core import ApiGenOptions, AsciiDocApi
 
+
+def _invsphinx_hint(url: str, error: str | None) -> str:
+    """Return a helpful suggestion for resolving an intersphinx inventory load failure."""
+    if error is None:
+        return "Check that the URL serves a valid Sphinx objects.inv file."
+    error_lower = error.lower()
+    if "http 404" in error_lower:
+        return (
+            f"The URL '{url}/objects.inv' returned 404. "
+            "Check the inventory URL in [api.intersphinx], or try appending '/objects.inv' manually "
+            "to confirm the path. You can also use a local path: [api.intersphinx] name = ['https://...', 'local/objects.inv']"
+        )
+    if "http 403" in error_lower:
+        return (
+            f"The URL '{url}/objects.inv' returned 403 (forbidden). "
+            "The site may block automated fetching. Try downloading objects.inv manually and "
+            "referencing it locally: [api.intersphinx] name = ['https://...', '/path/to/objects.inv']"
+        )
+    if "cannot reach" in error_lower or "connection" in error_lower or "dns" in error_lower:
+        return (
+            f"Cannot reach '{url}'. Check your network connection or the inventory URL. "
+            "Alternatively, download objects.inv and reference it locally: "
+            "[api.intersphinx] name = ['https://...', '/path/to/objects.inv']"
+        )
+    if "parse" in error_lower:
+        return (
+            f"The inventory at '{url}/objects.inv' could not be parsed. "
+            "It may not be a valid Sphinx objects.inv file. "
+            "Try a different URL or provide a local file: "
+            "[api.intersphinx] name = ['https://...', '/path/to/objects.inv']"
+        )
+    return (
+        f"Failed to load '{url}/objects.inv': {error}. "
+        "Check the inventory URL in [api.intersphinx], or use a local path: "
+        "[api.intersphinx] name = ['https://...', '/path/to/objects.inv']"
+    )
+
+
 _TEMPLATES_DIR: Path = Path(__file__).parent / "templates" / "html5"
 if _TEMPLATES_DIR.exists():
     asciidoctype.AsciiDoctypeRenderer.register_template_directory(_TEMPLATES_DIR)
@@ -145,20 +183,19 @@ def generate_api_docs(
 
         loaded = 0
         for name, (url, _local_path) in intersphinx_mapping.items():
-            try:
-                inventory = fetch_objects_inv(url)
-                if inventory:
-                    logger.info("Loaded intersphinx inventory '%s' from %s (%d symbols)", name, url, len(inventory))
-                    intersphinx_inventory.update(inventory)
-                else:
-                    logger.info("Intersphinx inventory '%s' from %s returned no symbols (offline or unreachable)", name, url)
+            inventory, error = fetch_objects_inv(url)
+            if inventory:
+                logger.info("Loaded intersphinx inventory '%s' from %s (%d symbols)", name, url, len(inventory))
+                intersphinx_inventory.update(inventory)
                 loaded += 1
-            except Exception as e:
-                logger.info(
-                    "Could not load intersphinx inventory '%s' from %s: %s (offline mode — type popovers for external symbols will not link)",
+            else:
+                hint = _invsphinx_hint(url, error)
+                logger.warning(
+                    "Intersphinx inventory '%s' from %s could not be loaded: %s\n  Suggestion: %s",
                     name,
                     url,
-                    e,
+                    error,
+                    hint,
                 )
         if loaded:
             logger.info("Loaded %d/%d intersphinx inventories", loaded, len(intersphinx_mapping))

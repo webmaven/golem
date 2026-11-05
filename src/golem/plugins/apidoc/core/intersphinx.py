@@ -90,7 +90,10 @@ def parse_objects_inv_file(path: str | Path) -> dict[str, dict[str, str]]:
     `path` (str | Path):: Path to the ``objects.inv`` file.
 
     [returns]
-    `dict[str, dict[str, str]]`:: Symbol → info mapping, or empty dict on error.
+    `tuple[dict[str, dict[str, str]], str | None]`:: A tuple of (symbol → info mapping, error message).
+        On success, the error message is None. On failure, the mapping is empty
+        and the error message describes what went wrong (HTTP status, connection
+        error, parse failure, etc.).
     """
     try:
         data = Path(path).read_bytes()
@@ -99,7 +102,7 @@ def parse_objects_inv_file(path: str | Path) -> dict[str, dict[str, str]]:
     return parse_objects_inv(data)
 
 
-def fetch_objects_inv(url: str, timeout: int = 30) -> dict[str, dict[str, str]]:
+def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, str]], str | None]:
     """Download and parse an ``objects.inv`` inventory from a URL.
 
     Appends ``/objects.inv`` to *url* if it does not already end with it.
@@ -109,7 +112,10 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> dict[str, dict[str, str]]:
     `timeout` (int):: HTTP request timeout in seconds.
 
     [returns]
-    `dict[str, dict[str, str]]`:: Symbol → info mapping, or empty dict on error.
+    `tuple[dict[str, dict[str, str]], str | None]`:: A tuple of (symbol → info mapping, error message).
+        On success, the error message is None. On failure, the mapping is empty
+        and the error message describes what went wrong (HTTP status, connection
+        error, parse failure, etc.).
     """
     import urllib.request
     import urllib.error
@@ -125,7 +131,14 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> dict[str, dict[str, str]]:
         )
         with urllib.request.urlopen(req, timeout=timeout) as response:
             data = response.read()
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError):
-        return {}
+    except urllib.error.HTTPError as e:
+        return {}, f"HTTP {e.code} {e.reason} fetching {inventory_url}"
+    except urllib.error.URLError as e:
+        return {}, f"cannot reach {inventory_url}: {e.reason}"
+    except (OSError, ValueError, TimeoutError) as e:
+        return {}, f"{type(e).__name__}: {e}"
 
-    return parse_objects_inv(data)
+    try:
+        return parse_objects_inv(data), None
+    except Exception as e:
+        return {}, f"failed to parse inventory from {inventory_url}: {e}"
