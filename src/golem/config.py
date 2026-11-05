@@ -281,7 +281,7 @@ def _extract_config_values(section: dict[str, Any], root: dict[str, Any]) -> dic
         "api_docstring_style": (
             api.get("docstring_style") or api.get("api_docstring_style") or section.get("api_docstring_style") or "auto"
         ),
-        "intersphinx_mapping": _parse_intersphinx_mapping(section.get("intersphinx") or section.get("api_intersphinx") or {}),
+        "intersphinx_mapping": _parse_intersphinx_mapping(api.get("intersphinx") or {}),
     }
 
 
