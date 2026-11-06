@@ -34,13 +34,17 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
     if not data.startswith(b"# Sphinx inventory version 2"):
         return {}
 
-    # Find the end of the header: the last line starting with "#" that mentions
-    # zlib compression. Everything after that line's newline is compressed data.
-    header_end_marker = b"# The remainder of this file is zlib-compressed.\n"
-    header_end_idx = data.find(header_end_marker)
-    if header_end_idx == -1:
-        return {}
-    compressed_data = data[header_end_idx + len(header_end_marker) :]
+    # Find the end of the header: the first line that does NOT start with "#".
+    # All header lines are comments starting with "#"; everything from the
+    # first non-comment line onward is zlib-compressed entry data.
+    lines = data.split(b"\n")
+    header_end_idx = 0
+    for i, line in enumerate(lines):
+        if line.startswith(b"#"):
+            header_end_idx = i + 1
+        else:
+            break
+    compressed_data = b"\n".join(lines[header_end_idx:])
 
     try:
         decompressed = zlib.decompress(compressed_data).decode("utf-8", errors="replace")
