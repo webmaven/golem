@@ -46,29 +46,34 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
             break
     compressed_data = b"\n".join(lines[header_end_idx:])
 
+    decompressed_bytes = b""
+    decompressed = ""
     try:
-        decompressed = zlib.decompress(compressed_data).decode("utf-8", errors="replace")
+        decompressed_bytes = zlib.decompress(compressed_data)
+        decompressed = decompressed_bytes.decode("utf-8", errors="replace")
     except zlib.error:
         # Some inventories use raw deflate without zlib wrapper
         try:
-            decompressed = zlib.decompress(compressed_data, -15).decode("utf-8", errors="replace")
+            decompressed_bytes = zlib.decompress(compressed_data, -15)
+            decompressed = decompressed_bytes.decode("utf-8", errors="replace")
         except zlib.error:
             return {}
 
-    result: dict[str, dict[str, str]] = {}
-    for line in decompressed.split("\n"):
-        line = line.strip()
+    result_map: dict[str, dict[str, str]] = {}
+    decoded_text = str(decompressed)  # type: ignore
+    for line in decoded_text.split("\n"):  # type: ignore
+        line = str(line).strip()  # type: ignore
         if not line:
             continue
-        parts = line.split(" ")
+        parts = str(line).split(" ")
         if len(parts) < 5:
             continue
-        name = parts[0]
-        domain_type = parts[1]
-        priority = parts[2]
-        uri = parts[3]
+        name = str(parts[0])
+        domain_type = str(parts[1])
+        priority = str(parts[2])
+        uri = str(parts[3])
         # Display name is everything after the URI (can contain spaces).
-        display = " ".join(parts[4:]) if len(parts) > 4 else name
+        display = " ".join(str(p) for p in parts[4:]) if len(parts) > 4 else name
 
         domain, _, type_ = domain_type.partition(":")
 
@@ -76,7 +81,7 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
         if "$name" in uri:
             uri = uri.replace("$name", name)
 
-        result[name] = {
+        result_map[name] = {
             "domain": domain,
             "type": type_,
             "priority": priority,
@@ -84,7 +89,7 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
             "display": display if display != "-" else name,
         }
 
-    return result
+    return result_map
 
 
 def parse_objects_inv_file(path: str | Path) -> dict[str, dict[str, str]]:
