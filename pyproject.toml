@@ -95,11 +95,11 @@ packages = ["golem"]
 output_dir = "api"
 
 [tool.golem.api.intersphinx]
-python = ["https://docs.python.org/3", ""]
-click = ["https://click.palletsprojects.com/", ""]
-pluggy = ["https://pluggy.palletsprojects.com/", ""]
-pygments = ["https://pygments.org/docs/", ""]
-griffe = ["https://griffe.readthedocs.io/", ""]
+python = ["https://docs.python.org/3/objects.inv", ""]
+click = ["https://click.palletsprojects.com/en/latest/objects.inv", ""]
+pluggy = ["https://pluggy.palletsprojects.com/en/latest/objects.inv", ""]
+pygments = ["https://pygments.org/docs/objects.inv", ""]
+griffe = ["https://griffe.readthedocs.io/en/latest/objects.inv", ""]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
