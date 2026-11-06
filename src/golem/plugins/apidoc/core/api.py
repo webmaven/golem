@@ -472,6 +472,7 @@ class AsciiDocApi:
                 inventory, error = fetch_objects_inv(url)
                 if inventory:
                     intersphinx_inventory.update(inventory)
+        self.intersphinx_inventory.update(intersphinx_inventory)
 
         docs: dict[str, str] = {}
         for pkg in packages:
@@ -971,9 +972,18 @@ class AsciiDocApi:
 
         # Merge intersphinx inventory entries for symbols not defined locally.
         # External URLs are used directly as link targets (they are full http(s):// URLs).
+        # Also add short-name keys (last component after the dot) so that type
+        # tokens like "Path" resolve to intersphinx entries like "pathlib.Path".
         for name, info in self.intersphinx_inventory.items():
             if name not in link_map:
                 link_map[name] = {
+                    "target": info["uri"],
+                    "kind": info.get("type", "").capitalize(),
+                    "description": info.get("display", name),
+                }
+            short_name = name.split(".")[-1]
+            if short_name != name and short_name not in link_map:
+                link_map[short_name] = {
                     "target": info["uri"],
                     "kind": info.get("type", "").capitalize(),
                     "description": info.get("display", name),
