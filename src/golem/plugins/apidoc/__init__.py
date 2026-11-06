@@ -13,6 +13,7 @@ from golem.plugins import hookimpl
 import asciidoctype
 import griffe
 from .core import ApiGenOptions, AsciiDocApi
+from golem.diagnostics import Diagnostic, format_diagnostic
 
 
 def _invsphinx_hint(url: str, error: str | None) -> str:
@@ -189,14 +190,14 @@ def generate_api_docs(
                 intersphinx_inventory.update(inventory)
                 loaded += 1
             else:
-                hint = _invsphinx_hint(url, error)
-                logger.warning(
-                    "Intersphinx inventory '%s' from %s could not be loaded: %s\n  Suggestion: %s",
-                    name,
-                    url,
-                    error,
-                    hint,
+                diag = Diagnostic(
+                    file=url,
+                    message=f"Intersphinx inventory '{name}' from {url} could not be loaded: {error or 'unknown error'}",
+                    error_type=error or "unknown",
+                    context=_invsphinx_hint(url, error),
+                    severity="warning",
                 )
+                logger.warning(format_diagnostic(diag))
         if loaded:
             logger.info("Loaded %d/%d intersphinx inventories", loaded, len(intersphinx_mapping))
 
