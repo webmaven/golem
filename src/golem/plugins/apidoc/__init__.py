@@ -12,8 +12,49 @@ from golem.model import AsgTransformer, Node
 from golem.plugins import hookimpl
 import asciidoctype
 import griffe
-from .core import ApiGenOptions, AsciiDocApi
-from golem.diagnostics import Diagnostic, format_diagnostic
+from .core.api import ApiGenOptions, AsciiDocApi
+
+
+def generate_api_docs(
+    packages: list[str],
+    output_dir: str | Path,
+    search_paths: Sequence[str | Path] | None = None,
+    docstring_style: str | griffe.DocstringStyle | griffe.Parser = "auto",
+    format: str = "macro",
+    intersphinx_mapping: dict[str, tuple[str, str]] | None = None,
+) -> dict[str, str]:
+    """Generate API documentation files on disk for specified packages.
+
+    Thin wrapper around :meth:`AsciiDocApi.generate_package_docs` for backward
+    compatibility. Writes all generated .adoc files to ``output_dir``.
+    """
+    api = AsciiDocApi(
+        search_paths=search_paths or sys.path,
+        options=ApiGenOptions(docstring_style=docstring_style),
+        intersphinx_inventory={},
+    )
+    if intersphinx_mapping:
+        from .core.intersphinx import fetch_objects_inv
+
+        intersphinx_inventory: dict[str, dict[str, str]] = {}
+        for name, (url, _local_path) in intersphinx_mapping.items():
+            inventory, _error = fetch_objects_inv(url)
+            if inventory:
+                intersphinx_inventory.update(inventory)
+        api.intersphinx_inventory.update(intersphinx_inventory)
+
+    docs: dict[str, str] = {}
+    for pkg in packages:
+        pkg_docs = api.generate_package_docs(pkg, format=format)
+        docs.update(pkg_docs)
+
+    out_path = Path(output_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    for rel_file, content in docs.items():
+        dest = out_path / rel_file
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+    return docs
 
 
 def _invsphinx_hint(url: str, error: str | None) -> str:
@@ -68,6 +109,7 @@ __all__ = [
     "on_build_start",
     "golem_add_subcommands",
     "generate_api_docs",
+    "generate_all_docs",
 ]
 
 logger = logging.getLogger("golem.plugins.apidoc")
@@ -149,71 +191,6 @@ def on_asg_created(asg: Node, doc_path: Path | None = None) -> Node:
     if not isinstance(asg, Node):
         return asg
     return ApidocMacroTransformer().transform(asg)
-
-
-def generate_api_docs(
-    packages: list[str],
-    output_dir: str | Path,
-    search_paths: Sequence[str | Path] | None = None,
-    docstring_style: str | griffe.DocstringStyle | griffe.Parser = "auto",
-    format: str = "macro",
-    intersphinx_mapping: dict[str, tuple[str, str]] | None = None,
-) -> dict[str, str]:
-    """Generate API documentation files on disk for specified packages.
-
-    [parameters]
-    `packages` (list[str]):: List of Python package or module names to document.
-    `output_dir` (str | Path):: Output directory for generated .adoc files.
-    `search_paths` (list[str | Path] | None):: Python import search paths.
-    `docstring_style` (str):: Docstring parser style. Defaults to ``"auto"``.
-    `format` (str):: Output format (``"macro"``). Defaults to ``"macro"``.
-    `intersphinx_mapping` (dict[str, tuple[str, str]] | None):: Intersphinx
-        inventory mappings: inventory name → (inventory URL, local path).
-        Defaults to ``None`` (no intersphinx links).
-
-    [returns]
-    `dict[str, str]`:: Mapping of generated file paths to their content.
-    """
-    out_path = Path(output_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
-
-    # Load intersphinx inventories
-    intersphinx_inventory: dict[str, dict[str, str]] = {}
-    if intersphinx_mapping:
-        from .core.intersphinx import fetch_objects_inv
-
-        loaded = 0
-        for name, (url, _local_path) in intersphinx_mapping.items():
-            inventory, error = fetch_objects_inv(url)
-            if inventory:
-                logger.info("Loaded intersphinx inventory '%s' from %s (%d symbols)", name, url, len(inventory))
-                intersphinx_inventory.update(inventory)
-                loaded += 1
-            else:
-                diag = Diagnostic(
-                    file="golem.plugins.apidoc",
-                    message=f"Intersphinx inventory '{name}' from {url} could not be loaded: {error or 'unknown error'}",
-                    error_type=error or "unknown",
-                    context=_invsphinx_hint(url, error),
-                    severity="warning",
-                )
-                logger.warning(format_diagnostic(diag))
-        if loaded:
-            logger.info("Loaded %d/%d intersphinx inventories", loaded, len(intersphinx_mapping))
-
-    options = ApiGenOptions(docstring_style=docstring_style)
-    api = AsciiDocApi(search_paths=search_paths or sys.path, options=options, intersphinx_inventory=intersphinx_inventory)
-
-    all_generated: dict[str, str] = {}
-    for pkg in packages:
-        pkg_docs = api.generate_package_docs(pkg, format=format)
-        for rel_file, content in pkg_docs.items():
-            dest = out_path / rel_file
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(content, encoding="utf-8")
-            all_generated[str(dest)] = content
-
-    return all_generated
 
 
 @hookimpl

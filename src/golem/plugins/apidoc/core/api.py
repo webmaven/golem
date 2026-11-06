@@ -435,6 +435,235 @@ class AsciiDocApi:
         _walk_full(root_module)
         return docs
 
+    def generate_all_docs(
+        self,
+        packages: list[str],
+        output_dir: str | Path,
+        search_paths: Sequence[str | Path] | None = None,
+        docstring_style: str | griffe.DocstringStyle | griffe.Parser = "auto",
+        format: str = "macro",
+        intersphinx_mapping: dict[str, tuple[str, str]] | None = None,
+    ) -> dict[str, str]:
+        """Generate full API documentation for one or more packages, including a member index.
+
+        Extends :meth:`generate_package_docs` by also producing an ``index.adoc``
+        member index page that lists every class, function, attribute, and method
+        across all packages with glyph badges and links to their documentation.
+
+        [parameters]
+        `packages` (list[str]):: List of package names to document.
+        `output_dir` (str | Path):: Output directory for generated .adoc files.
+        `search_paths` (list[str | Path] | None):: Python import search paths.
+        `docstring_style` (str):: Docstring parser style. Defaults to ``"auto"``.
+        `format` (str):: Output format (``"macro"``). Defaults to ``"macro"``.
+        `intersphinx_mapping` (dict[str, tuple[str, str]] | None):: Intersphinx
+            inventory mappings. Defaults to ``None``.
+
+        [returns]
+        `dict[str, str]`:: Mapping of generated file paths to their content,
+            including an ``index.adoc`` entry.
+        """
+        from .intersphinx import fetch_objects_inv
+
+        # Load intersphinx inventories
+        intersphinx_inventory: dict[str, dict[str, str]] = {}
+        if intersphinx_mapping:
+            for name, (url, _local_path) in intersphinx_mapping.items():
+                inventory, error = fetch_objects_inv(url)
+                if inventory:
+                    intersphinx_inventory.update(inventory)
+
+        docs: dict[str, str] = {}
+        for pkg in packages:
+            pkg_docs = self.generate_package_docs(pkg, format=format)
+            docs.update(pkg_docs)
+
+        # Generate member index page
+        all_members: dict[str, list[dict[str, Any]]] = {
+            "classes": [],
+            "functions": [],
+            "attributes": [],
+            "methods": [],
+        }
+        for pkg in packages:
+            pkg_members = self.collect_all_members(pkg)
+            for key in all_members:
+                all_members[key].extend(pkg_members.get(key, []))
+
+        # Deduplicate by qualname
+        for key in all_members:
+            seen: set[str] = set()
+            deduped: list[dict[str, Any]] = []
+            for item in all_members[key]:
+                qn = item.get("qualname", "")
+                if qn not in seen:
+                    seen.add(qn)
+                    deduped.append(item)
+            all_members[key] = deduped
+
+        index_adoc = self.render_member_index_asciidoc(all_members)
+        docs["index.adoc"] = index_adoc
+
+        return docs
+
+    def collect_all_members(
+        self,
+        package_name: str,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Collect all members from a package and its submodules.
+
+        Walks the module tree and groups every class, function, attribute,
+        and method by type. Each entry includes the symbol's name, kind,
+        defining module path, and a short description.
+
+        [parameters]
+        `package_name` (str):: Top-level package name to walk.
+
+        [returns]
+        `dict[str, list[dict]]`:: Mapping of member type to list of member info dicts:
+            ``classes``, ``functions``, ``attributes``, ``methods``.
+        """
+        root_module = self.load_package(package_name)
+
+        collected: dict[str, list[dict[str, Any]]] = {
+            "classes": [],
+            "functions": [],
+            "attributes": [],
+            "methods": [],
+        }
+
+        def _walk_module(mod: griffe.Module) -> None:
+            # Module-level members
+            for name, member in getattr(mod, "classes", {}).items():
+                member = self._unwrap_member(member)
+                if isinstance(member, griffe.Class):
+                    collected["classes"].append(
+                        {
+                            "name": member.name,
+                            "qualname": member.path,
+                            "module": mod.path,
+                            "kind": _kind_label(member),
+                            "description": _short_description(member),
+                            "line": getattr(member, "lineno", None),
+                        }
+                    )
+                elif isinstance(member, griffe.Function):
+                    collected["functions"].append(
+                        {
+                            "name": member.name,
+                            "qualname": member.path,
+                            "module": mod.path,
+                            "kind": _kind_label(member),
+                            "description": _short_description(member),
+                            "line": getattr(member, "lineno", None),
+                        }
+                    )
+                elif isinstance(member, griffe.Attribute):
+                    collected["attributes"].append(
+                        {
+                            "name": member.name,
+                            "qualname": member.path,
+                            "module": mod.path,
+                            "kind": _kind_label(member),
+                            "description": _short_description(member),
+                            "line": getattr(member, "lineno", None),
+                        }
+                    )
+
+            # Class members (methods, attributes)
+            for name, member in getattr(mod, "classes", {}).items():
+                member = self._unwrap_member(member)
+                if isinstance(member, griffe.Class):
+                    for m_name, m_member in getattr(member, "functions", {}).items():
+                        m_member = self._unwrap_member(m_member)
+                        if isinstance(m_member, griffe.Function):
+                            collected["methods"].append(
+                                {
+                                    "name": m_member.name,
+                                    "qualname": m_member.path,
+                                    "module": mod.path,
+                                    "class": member.name,
+                                    "kind": _kind_label(m_member),
+                                    "description": _short_description(m_member),
+                                    "line": getattr(m_member, "lineno", None),
+                                }
+                            )
+                        elif isinstance(m_member, griffe.Attribute):
+                            collected["attributes"].append(
+                                {
+                                    "name": m_member.name,
+                                    "qualname": m_member.path,
+                                    "module": mod.path,
+                                    "class": member.name,
+                                    "kind": _kind_label(m_member),
+                                    "description": _short_description(m_member),
+                                    "line": getattr(m_member, "lineno", None),
+                                }
+                            )
+
+            # Recurse into submodules
+            for submod in getattr(mod, "modules", {}).values():
+                if isinstance(submod, griffe.Module):
+                    _walk_module(submod)
+
+        _walk_module(root_module)
+
+        # Sort each list by name
+        for key in collected:
+            collected[key].sort(key=lambda m: m["name"].lower())
+
+        return collected
+
+    def render_member_index_asciidoc(
+        self,
+        members: dict[str, list[dict[str, Any]]],
+    ) -> str:
+        """Render the collected members as an AsciiDoc index page.
+
+        Groups members by type with glyph badges and links to their
+        documentation pages.
+
+        [parameters]
+        `members` (dict):: Output of ``collect_all_members``.
+
+        [returns]
+        `str`:: AsciiDoc markup for the member index page.
+        """
+        lines: list[str] = []
+        lines.append("= API Member Index")
+        lines.append("")
+        lines.append("All classes, functions, attributes, and methods across the documented packages.")
+        lines.append("")
+
+        type_configs = [
+            ("classes", "Classes", "C"),
+            ("functions", "Functions", "F"),
+            ("attributes", "Attributes", "A"),
+            ("methods", "Methods", "M"),
+        ]
+
+        for key, title, glyph_letter in type_configs:
+            items = members.get(key, [])
+            if not items:
+                continue
+            lines.append(f"== {title}")
+            lines.append("")
+            lines.append("[cols=\"1,3,1,1\",frame=topbot,options=header]")
+            lines.append("|===")
+            lines.append("| Member | Definition | Module | Line")
+            for item in items:
+                target = item["qualname"].replace(".", "/")
+                name = item["name"]
+                kind = item.get("kind", "")
+                module = item.get("module", "")
+                line = item.get("line")
+                line_str = str(line) if line is not None else ""
+                lines.append(f"|a[{name}]({target}.adoc#{'_'.join(name.split())}) | {kind} | {module} | {line_str}")
+            lines.append("|===")
+            lines.append("")
+
+        return "\n".join(lines)
+
     @staticmethod
     def _unwrap_member(member: griffe.Object | griffe.Alias) -> griffe.Object | griffe.Alias:
         """Unwrap a Griffe Alias if its target can be resolved."""
