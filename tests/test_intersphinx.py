@@ -178,9 +178,249 @@ def local_func():
             assert "ExternalClass" in link_map
             assert link_map["ExternalClass"]["target"] == "https://docs.example.com/external.html#externalclass"
             assert link_map["ExternalClass"]["kind"] == "Class"
+
+            # Short-name key should resolve to the same entry as the fully-qualified name
+            api.intersphinx_inventory = {
+                "pathlib.Path": {
+                    "domain": "py",
+                    "type": "class",
+                    "priority": "1",
+                    "uri": "https://docs.python.org/3/library/pathlib.html#pathlib.Path",
+                    "display": "Path",
+                },
+            }
+            link_map_short = api._build_link_map(pkg)
+            assert "Path" in link_map_short
+            assert link_map_short["Path"]["target"] == "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
+            assert link_map_short["Path"]["kind"] == "Class"
         finally:
             sys.path.remove(pkg_dir)
     finally:
         import shutil
 
         shutil.rmtree(pkg_dir)
+
+
+def test_build_link_map_intersphinx_full_qualified_and_short_name():
+    """Both fully-qualified and short names should resolve intersphinx entries."""
+    import sys
+    import tempfile
+    import os
+
+    from golem.plugins.apidoc import AsciiDocApi
+
+    pkg_dir = tempfile.mkdtemp()
+    try:
+        pkg_init = os.path.join(pkg_dir, "__init__.py")
+        pkg_content = '''"""Test package."""
+class LocalClass:
+    """A local class."""
+    pass
+'''
+        with open(pkg_init, "w") as f:
+            f.write(pkg_content)
+
+        sys.path.insert(0, pkg_dir)
+        try:
+            api = AsciiDocApi(search_paths=[pkg_dir])
+            api.intersphinx_inventory = {
+                "pathlib.Path": {
+                    "domain": "py",
+                    "type": "class",
+                    "priority": "1",
+                    "uri": "https://docs.python.org/3/library/pathlib.html#pathlib.Path",
+                    "display": "Path",
+                },
+                "os.path.join": {
+                    "domain": "py",
+                    "type": "function",
+                    "priority": "1",
+                    "uri": "https://docs.python.org/3/library/os.path.html#os.path.join",
+                    "display": "join",
+                },
+            }
+
+            pkg = api.load_package("__init__")
+            link_map = api._build_link_map(pkg)
+
+            # Short name "Path" should resolve to pathlib.Path entry
+            assert "Path" in link_map
+            assert link_map["Path"]["target"] == "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
+
+            # Short name "join" should resolve to os.path.join entry
+            assert "join" in link_map
+            assert link_map["join"]["target"] == "https://docs.python.org/3/library/os.path.html#os.path.join"
+            assert link_map["join"]["kind"] == "Function"
+
+            # Fully-qualified names should also be present
+            assert "pathlib.Path" in link_map
+            assert "os.path.join" in link_map
+        finally:
+            sys.path.remove(pkg_dir)
+    finally:
+        import shutil
+
+        shutil.rmtree(pkg_dir)
+
+
+def test_collect_all_members():
+    """collect_all_members should collect classes, functions, attributes, and methods."""
+    import sys
+    import tempfile
+    import os
+
+    from golem.plugins.apidoc import AsciiDocApi
+
+    pkg_dir = tempfile.mkdtemp()
+    try:
+        pkg_init = os.path.join(pkg_dir, "__init__.py")
+        pkg_content = '''"""Test package."""
+class MyClass:
+    """A test class."""
+
+    def my_method(self):
+        """A method."""
+
+        pass
+
+    my_attr: int = 0
+    """An attribute."""
+
+def module_func():
+    """A module function."""
+
+    pass
+
+module_attr: str = "hello"
+"""A module attribute."""
+'''
+        with open(pkg_init, "w") as f:
+            f.write(pkg_content)
+
+        sys.path.insert(0, pkg_dir)
+        try:
+            api = AsciiDocApi(search_paths=[pkg_dir])
+            members = api.collect_all_members("__init__")
+
+            # Classes
+            class_names = [m["name"] for m in members["classes"]]
+            assert "MyClass" in class_names
+
+            # Functions (module-level)
+            func_names = [m["name"] for m in members["functions"]]
+            assert "module_func" in func_names
+
+            # Attributes (module-level)
+            attr_names = [m["name"] for m in members["attributes"]]
+            assert "module_attr" in attr_names
+
+            # Methods
+            method_names = [m["name"] for m in members["methods"]]
+            assert "my_method" in method_names
+
+            # Check qualname format
+            my_class = next(m for m in members["classes"] if m["name"] == "MyClass")
+            assert my_class["qualname"] == "__init__.MyClass"
+
+            # Check module field
+            assert my_class["module"] == "__init__"
+
+            # Check kind
+            assert my_class["kind"] == "Class"
+        finally:
+            sys.path.remove(pkg_dir)
+    finally:
+        import shutil
+
+        shutil.rmtree(pkg_dir)
+
+
+def test_render_member_index_asciidoc():
+    """render_member_index_asciidoc should render all member types."""
+    from golem.plugins.apidoc import AsciiDocApi
+
+    api = AsciiDocApi(search_paths=[])
+    members = {
+        "classes": [
+            {
+                "name": "MyClass",
+                "qualname": "mypkg.MyClass",
+                "module": "mypkg",
+                "kind": "Class",
+                "description": "A test class.",
+                "line": 10,
+            },
+        ],
+        "functions": [
+            {
+                "name": "my_func",
+                "qualname": "mypkg.my_func",
+                "module": "mypkg",
+                "kind": "Function",
+                "description": "A test function.",
+                "line": 20,
+            },
+        ],
+        "attributes": [
+            {
+                "name": "my_attr",
+                "qualname": "mypkg.my_attr",
+                "module": "mypkg",
+                "kind": "Attribute",
+                "description": "A test attribute.",
+                "line": 30,
+            },
+        ],
+        "methods": [
+            {
+                "name": "my_method",
+                "qualname": "mypkg.MyClass.my_method",
+                "module": "mypkg",
+                "class": "MyClass",
+                "kind": "Method",
+                "description": "A test method.",
+                "line": 40,
+            },
+        ],
+    }
+
+    result = api.render_member_index_asciidoc(members)
+
+    # Check structure
+    assert "= API Member Index" in result
+    assert "== Classes" in result
+    assert "== Functions" in result
+    assert "== Attributes" in result
+    assert "== Methods" in result
+
+    # Check member names appear
+    assert "MyClass" in result
+    assert "my_func" in result
+    assert "my_attr" in result
+    assert "my_method" in result
+
+    # Check descriptions appear
+    assert "A test class." in result
+    assert "A test function." in result
+    assert "A test attribute." in result
+    assert "A test method." in result
+
+
+def test_render_member_index_asciidoc_empty():
+    """render_member_index_asciidoc with empty members should render empty sections."""
+    from golem.plugins.apidoc import AsciiDocApi
+
+    api = AsciiDocApi(search_paths=[])
+    members = {
+        "classes": [],
+        "functions": [],
+        "attributes": [],
+        "methods": [],
+    }
+
+    result = api.render_member_index_asciidoc(members)
+
+    assert "= API Member Index" in result
+    # No type sections should appear for empty lists
+    assert "== Classes" not in result
+    assert "== Functions" not in result

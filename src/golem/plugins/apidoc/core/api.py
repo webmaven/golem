@@ -535,41 +535,48 @@ class AsciiDocApi:
 
         def _walk_module(mod: griffe.Module) -> None:
             # Module-level members
-            for name, member in getattr(mod, "classes", {}).items():
-                member = self._unwrap_member(member)
-                if isinstance(member, griffe.Class):
-                    collected["classes"].append(
-                        {
-                            "name": member.name,
-                            "qualname": member.path,
-                            "module": mod.path,
-                            "kind": _kind_label(member),
-                            "description": _short_description(member),
-                            "line": getattr(member, "lineno", None),
-                        }
-                    )
-                elif isinstance(member, griffe.Function):
-                    collected["functions"].append(
-                        {
-                            "name": member.name,
-                            "qualname": member.path,
-                            "module": mod.path,
-                            "kind": _kind_label(member),
-                            "description": _short_description(member),
-                            "line": getattr(member, "lineno", None),
-                        }
-                    )
-                elif isinstance(member, griffe.Attribute):
-                    collected["attributes"].append(
-                        {
-                            "name": member.name,
-                            "qualname": member.path,
-                            "module": mod.path,
-                            "kind": _kind_label(member),
-                            "description": _short_description(member),
-                            "line": getattr(member, "lineno", None),
-                        }
-                    )
+            for collection in (
+                getattr(mod, "classes", {}),
+                getattr(mod, "functions", {}),
+                getattr(mod, "attributes", {}),
+            ):
+                if not isinstance(collection, dict):
+                    continue
+                for name, member in collection.items():
+                    member = self._unwrap_member(member)
+                    if isinstance(member, griffe.Class):
+                        collected["classes"].append(
+                            {
+                                "name": member.name,
+                                "qualname": member.path,
+                                "module": mod.path,
+                                "kind": _kind_label(member),
+                                "description": _short_description(member),
+                                "line": getattr(member, "lineno", None),
+                            }
+                        )
+                    elif isinstance(member, griffe.Function):
+                        collected["functions"].append(
+                            {
+                                "name": member.name,
+                                "qualname": member.path,
+                                "module": mod.path,
+                                "kind": _kind_label(member),
+                                "description": _short_description(member),
+                                "line": getattr(member, "lineno", None),
+                            }
+                        )
+                    elif isinstance(member, griffe.Attribute):
+                        collected["attributes"].append(
+                            {
+                                "name": member.name,
+                                "qualname": member.path,
+                                "module": mod.path,
+                                "kind": _kind_label(member),
+                                "description": _short_description(member),
+                                "line": getattr(member, "lineno", None),
+                            }
+                        )
 
             # Class members (methods, attributes)
             for name, member in getattr(mod, "classes", {}).items():
@@ -649,17 +656,19 @@ class AsciiDocApi:
                 continue
             lines.append(f"== {title}")
             lines.append("")
-            lines.append("[cols=\"1,3,1,1\",frame=topbot,options=header]")
+            lines.append("[cols=\"1,2,1,1,1\",frame=topbot,options=header]")
             lines.append("|===")
-            lines.append("| Member | Definition | Module | Line")
+            lines.append("| Member | Definition | Kind | Module | Line")
             for item in items:
                 target = item["qualname"].replace(".", "/")
                 name = item["name"]
                 kind = item.get("kind", "")
+                desc = item.get("description", "")
                 module = item.get("module", "")
                 line = item.get("line")
                 line_str = str(line) if line is not None else ""
-                lines.append(f"|a[{name}]({target}.adoc#{'_'.join(name.split())}) | {kind} | {module} | {line_str}")
+                desc_short = (desc[:60] + "...") if desc and len(desc) > 60 else desc
+                lines.append(f"|a[{name}]({target}.adoc#{'_'.join(name.split())}) | {desc_short} | {kind} | {module} | {line_str}")
             lines.append("|===")
             lines.append("")
 
