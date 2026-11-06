@@ -276,7 +276,6 @@ class TemplateContext(
     site_author: str
     site_url: str | None
     generator_version: str
-    root_path: str
     custom_css: list[str]
     custom_js: list[str]
     pygments_css: str | None
