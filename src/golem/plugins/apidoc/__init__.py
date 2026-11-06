@@ -191,7 +191,7 @@ def generate_api_docs(
                 loaded += 1
             else:
                 diag = Diagnostic(
-                    file=url,
+                    file="golem.plugins.apidoc",
                     message=f"Intersphinx inventory '{name}' from {url} could not be loaded: {error or 'unknown error'}",
                     error_type=error or "unknown",
                     context=_invsphinx_hint(url, error),

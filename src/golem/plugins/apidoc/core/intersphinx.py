@@ -122,7 +122,7 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, 
 
     inventory_url = url.rstrip("/")
     if not inventory_url.endswith("/objects.inv"):
-        inventory_url += "/objects.inv"
+        inventory_url = inventory_url.rstrip("/") + "/objects.inv"
 
     try:
         req = urllib.request.Request(
