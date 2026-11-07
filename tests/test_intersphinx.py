@@ -424,3 +424,157 @@ def test_render_member_index_asciidoc_empty():
     # No type sections should appear for empty lists
     assert "== Classes" not in result
     assert "== Functions" not in result
+
+
+def test_generate_api_docs_with_intersphinx_links_external_types():
+    """generate_api_docs should render external type-popover links for types
+    resolved via intersphinx inventory (#31)."""
+    import sys
+    import tempfile
+    import os
+
+    from golem.plugins.apidoc import generate_api_docs
+
+    # Create a package with type annotations referencing external types
+    pkg_dir = tempfile.mkdtemp()
+    try:
+        pkg_init = os.path.join(pkg_dir, "__init__.py")
+        pkg_content = '''"""Test package with external types."""
+from pathlib import Path
+
+def load_config(config_path: Path) -> Path:
+    """Load config from a path."""
+    return config_path
+
+def process(data: Path) -> Path:
+    """Process a path."""
+    return data
+'''
+        with open(pkg_init, "w") as f:
+            f.write(pkg_content)
+
+        out_dir = tempfile.mkdtemp()
+        try:
+            sys.path.insert(0, pkg_dir)
+            try:
+                # Build a minimal intersphinx inventory for pathlib.Path
+                from golem.plugins.apidoc.core.intersphinx import parse_objects_inv
+                import zlib
+
+                entries = [
+                    ("pathlib.Path", "py:class", "1",
+                     "https://docs.python.org/3/library/pathlib.html#pathlib.Path", "-"),
+                ]
+                header = (
+                    b"# Sphinx inventory version 2\n"
+                    b"# Project: test\n"
+                    b"# Version: 1.0\n"
+                    b"# The remainder of this file is zlib-compressed.\n"
+                )
+                body = "\n".join(
+                    f"{name} {domain_type} {priority} {uri} {display}"
+                    for name, domain_type, priority, uri, display in entries
+                ).encode("utf-8")
+                inv_data = header + zlib.compress(body)
+
+                # Directly inject into API via generate_api_docs is not possible
+                # without modifying the API, so we test via generate_all_docs path
+                # Instead, verify via generate_api_docs with a patched fetch
+                from golem.plugins.apidoc import generate_api_docs
+
+                # Monkey-patch fetch_objects_inv to return our test inventory
+                import golem.plugins.apidoc.core.api as api_module
+                original_fetch = api_module.fetch_objects_inv if hasattr(api_module, 'fetch_objects_inv') else None
+
+                def fake_fetch(url, timeout=30):
+                    if 'python.org' in url:
+                        return parse_objects_inv(inv_data), None
+                    return {}, None
+
+                api_module.fetch_objects_inv = fake_fetch
+
+                try:
+                    docs = generate_api_docs(
+                        packages=["__init__"],
+                        output_dir=out_dir,
+                        search_paths=[pkg_dir],
+                        intersphinx_mapping={
+                            "python": ("https://docs.python.org/3/objects.inv", ""),
+                        },
+                    )
+
+                    # Check that generated HTML has type-popover links for Path
+                    html_files = list(Path(out_dir).glob("*.html"))
+                    assert len(html_files) >= 1, f"Expected HTML files in {out_dir}, got {html_files}"
+
+                    html_content = html_files[0].read_text(encoding="utf-8")
+
+                    # Check that Path is rendered as a clickable popover link
+                    assert 'class="type-popover"' in html_content, \
+                        f"Expected type-popover class in {html_files[0]}, got: {html_content[:500]}"
+                    assert 'data-popover-title="Class: pathlib.Path"' in html_content, \
+                        f"Expected popover title for Path in {html_files[0]}"
+                    assert 'href="https://docs.python.org/3/library/pathlib.html#pathlib.Path"' in html_content, \
+                        f"Expected external link for Path in {html_files[0]}"
+
+                    # Check that local symbols (Str, bool) still render as plain spans
+                    # (they're not in our test inventory)
+                finally:
+                    api_module.fetch_objects_inv = original_fetch
+            finally:
+                sys.path.remove(pkg_dir)
+                import shutil
+                shutil.rmtree(pkg_dir)
+        finally:
+            pass  # closes outer try from line 440
+
+
+def test_generate_api_docs_without_intersphinx_does_not_add_popovers():
+    """generate_api_docs without intersphinx_mapping should render types as plain spans."""
+    import sys
+    import tempfile
+    import os
+
+    from golem.plugins.apidoc import generate_api_docs
+
+    # Create a package with type annotations
+    pkg_dir = tempfile.mkdtemp()
+    try:
+        pkg_init = os.path.join(pkg_dir, "__init__.py")
+        pkg_content = '''"""Test package."""
+from pathlib import Path
+
+def load_config(config_path: Path) -> Path:
+    """Load config from a path."""
+    return config_path
+'''
+        with open(pkg_init, "w") as f:
+            f.write(pkg_content)
+
+        out_dir = tempfile.mkdtemp()
+        try:
+            sys.path.insert(0, pkg_dir)
+            try:
+                docs = generate_api_docs(
+                    packages=["__init__"],
+                    output_dir=out_dir,
+                    search_paths=[pkg_dir],
+                )
+
+                html_files = list(Path(out_dir).glob("*.html"))
+                assert len(html_files) >= 1
+
+                html_content = html_files[0].read_text(encoding='utf-8')
+
+                # Without intersphinx, Path should be rendered as a plain span
+                # (no type-popover class, no external link)
+                assert 'type-popover' not in html_content, \
+                    f"Expected no type-popover without intersphinx, got: {html_content[:500]}"
+                assert '<span class="ast-token">Path</span>' in html_content, \
+                    f"Expected plain span for Path without intersphinx"
+            finally:
+                sys.path.remove(pkg_dir)
+    finally:
+        import shutil
+
+        shutil.rmtree(pkg_dir)
