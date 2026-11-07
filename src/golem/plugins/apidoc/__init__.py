@@ -171,6 +171,10 @@ class ApidocMacroTransformer(AsgTransformer):
 
         options = ApiGenOptions(docstring_style=style, depth=depth)
         api = AsciiDocApi(search_paths=self.search_paths, options=options)
+        # Load intersphinx inventory loaded by generate_all_docs
+        from .core.api import _intersphinx_inventory
+        if _intersphinx_inventory:
+            api.intersphinx_inventory.update(_intersphinx_inventory)
         try:
             nodes = api.get_asg_nodes(target, depth=depth, heading_level_offset=heading_offset)
             AsciiDocApi.ensure_absolute_levels(nodes, base_level=2 + heading_offset)

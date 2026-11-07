@@ -9,6 +9,12 @@ from typing import Any, ClassVar, Literal, Sequence, cast
 
 import asciidocstring
 import asciidoctrine
+
+# Module-level intersphinx inventory shared between generate_all_docs and
+# _expand_macro_node (called from on_asg_created hook). The inventory is loaded
+# by generate_all_docs and read by _expand_macro_node so that type popovers
+# render correctly even when the macro transformer creates a new ApiDocApi.
+_intersphinx_inventory: dict[str, dict[str, str]] = {}
 from asciidoctrine.nodes import (
     Admonition,
     Collapsible,
@@ -473,6 +479,9 @@ class AsciiDocApi:
                 if inventory:
                     intersphinx_inventory.update(inventory)
         self.intersphinx_inventory.update(intersphinx_inventory)
+        # Store module-level so _expand_macro_node can access it
+        global _intersphinx_inventory
+        _intersphinx_inventory.update(intersphinx_inventory)
 
         docs: dict[str, str] = {}
         for pkg in packages:
