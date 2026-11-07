@@ -12,7 +12,7 @@ from golem.model import AsgTransformer, Node
 from golem.plugins import hookimpl
 import asciidoctype
 import griffe
-from .core.api import ApiGenOptions, AsciiDocApi
+from .core.api import ApiGenOptions, AsciiDocApi, _intersphinx_inventory
 
 
 def generate_api_docs(
@@ -42,6 +42,7 @@ def generate_api_docs(
             if inventory:
                 intersphinx_inventory.update(inventory)
         api.intersphinx_inventory.update(intersphinx_inventory)
+        _intersphinx_inventory.update(intersphinx_inventory)
 
     docs: dict[str, str] = {}
     for pkg in packages:
