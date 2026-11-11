@@ -19,7 +19,7 @@
   issue comments, `git` provenance, and the installed upstreams.
 - **Execution resumed** on branch `reconstruction-plan` on 2026-10-12.
 - **Consolidated** on 2026-10-22; branch HEAD at consolidation was `1a1e2df` (`Fix CSS layout for API doc
-  pages`, 2026-10-21). Current HEAD is `4df89d3` (`fix(apidoc): type-popover tooltip stacks above description paragraph`).
+  pages`, 2026-10-21). Current HEAD is `87c6a74` (`fix(apidoc): fix intersphinx popovers not appearing in built docs`).
 
 | Pre-consolidation file | Role |
 |---|---|
@@ -35,16 +35,13 @@
 ### 1.1 Branch & HEAD
 
 - Branch: `reconstruction-plan`
-- HEAD: `4df89d3` — `fix(apidoc): type-popover tooltip stacks above description paragraph`
+- HEAD: `87c6a74` — `fix(apidoc): fix intersphinx popovers not appearing in built docs`
 - Merge base with `main`: `4ebfb5b` (`fix(paths): validate page paths for stylesheet URLs`)
 - 21 commits ahead of `main`; `main` has no commits this branch lacks.
 
 ### 1.2 Working-tree delta (uncommitted)
 
-- `src/golem/templates/default/static/css/golem.css` — type-popover z-index / tooltip stacking tweaks:
-  - removed `z-index: 1` from `i.conum b`;
-  - raised `.conum::after` z-index from 50 → 100;
-  - changed `.returns-card p:first-child` to `.returns-card > p:first-of-type`, dropping its `position: relative` / `z-index: 1`.
+None — working tree is clean. Two untracked dev scripts remain (`check_api.py`, `check_rebuilt.py`).
 
 ### 1.3 Execution status by wave
 
@@ -53,8 +50,8 @@
 - **Wave 3 — #16 design tokens:** ✅ DONE (`1189335`).
 - **Wave 4 — leaf autodoc features:** ✅ DONE (#19 `d4381d4`; #20 `7d09334`; #23 `2fd0886`; #24 `79fe020`; #27 `2f8470a`; #28 verified; #30 `d8b596f`).
 - **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (`7422d0a`, plus follow-through `6da4014`, `0a913e5`, `85f1cd1`).
-- **Wave 6 — interlinking (#22 → #18/#25 → #31):** ✅ SUBSTANTIALLY DONE (#22 `8f50695`; #18 Returns/Raises + #25 type popovers `b8a04b4` through `c7ea556`); final z-index/tooltip polish in progress on working tree (`4df89d3` HEAD).
-- **Wave 7 — composites:** ⏳ NOT STARTED (#26 split-screen → #29 member index).
+- **Wave 6 — interlinking (#22 → #18/#25 → #31):** ✅ COMPLETE (#22 `8f50695`; #18 Returns/Raises + #25 type popovers `b8a04b4` through `c7ea556`; #31 intersphinx `9c1da71`; intersphinx URI-prefixing bug fix in `87c6a74` plus new integration tests in `tests/test_intersphinx.py`).
+- **Wave 7 — composites:** ⏳ IN PROGRESS (#29 member index done via `07e46f4`/`db42d90`; #26 split-screen pending).
 - **Wave 8 — housekeeping:** ⏳ NOT STARTED (#2, #6, #8, #15, #34, #35, #36, #38, `release.yml`).
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)

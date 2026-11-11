@@ -1900,3 +1900,60 @@ def test_engine_does_not_import_apidoc():
     src = inspect.getsource(golem.engine)
     assert "from golem.plugins.apidoc" not in src
     assert "import golem.plugins.apidoc" not in src
+
+
+def test_api_module_name_from_doc_path_uses_module_name(tmp_path: Path) -> None:
+    """Regression: API-generated pages derive their page title from the module name."""
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config)
+
+    assert engine._api_module_name_from_doc_path(content_dir / "api" / "golem" / "engine.adoc") == "engine"
+    nested = content_dir / "api" / "golem" / "plugins" / "apidoc" / "core" / "api.adoc"
+    assert engine._api_module_name_from_doc_path(nested) == "api"
+    assert engine._api_module_name_from_doc_path(content_dir / "guides" / "custom-page.adoc") == ""
+
+
+def test_extract_page_title_prefers_module_name_for_api_pages(tmp_path: Path) -> None:
+    """Regression: API module pages use the module name (not the first heading) as the page title."""
+
+    class _EmptyHeader:
+        title = None
+
+    class _HeaderlessAsg:
+        header = _EmptyHeader()
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config)
+
+    title = engine._extract_page_title(_HeaderlessAsg(), content_dir / "api" / "golem" / "engine.adoc")
+    assert title == "engine"
+
+
+def test_extract_page_title_falls_back_to_first_heading_for_handauthored_docs(tmp_path: Path) -> None:
+    """Hand-authored pages fall back to the first section heading when no header/module title exists."""
+
+    class _Inline:
+        value = "Hand Authored Heading"
+
+    class _HeadingTitle:
+        inlines = [_Inline()]
+
+    class _HeadingBlock:
+        name = "section"
+        title = _HeadingTitle()
+
+    class _Asg:
+        header = None
+        blocks = [_HeadingBlock()]
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config)
+
+    title = engine._extract_page_title(_Asg(), content_dir / "guides" / "custom-page.adoc")
+    assert title == "Hand Authored Heading"

@@ -340,3 +340,215 @@ def test_render_member_index_asciidoc_empty():
     # No type sections should appear for empty lists
     assert "== Classes" not in result
     assert "== Functions" not in result
+
+
+# ---------------------------------------------------------------------------
+# fetch_objects_inv — successful fetch with URI prefixing
+# ---------------------------------------------------------------------------
+
+
+def test_fetch_objects_inv_success_prefixes_relative_uris(monkeypatch):
+    """fetch_objects_inv prefixes relative inventory URIs with the base URL."""
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    import zlib
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n"
+        b"# The remainder of this file is zlib-compressed.\n"
+    )
+    body = (
+        b"pathlib.Path py:class 1 library/pathlib.html#pathlib.Path -\n"
+        b"os.path py:module 1 lib/os.html -\n"
+    )
+    data = header + zlib.compress(body)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return data
+
+    def fake_urlopen(req, timeout=30):
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+
+    assert error is None
+    assert "pathlib.Path" in inventory
+    assert inventory["pathlib.Path"]["uri"] == (
+        "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
+    )
+    assert "os.path" in inventory
+    assert inventory["os.path"]["uri"] == "https://docs.python.org/3/lib/os.html"
+
+
+def test_fetch_objects_inv_success_absolute_uris_unchanged(monkeypatch):
+    """fetch_objects_inv leaves already-absolute URIs untouched."""
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    import zlib
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n"
+        b"# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"SomeClass py:class 1 https://example.com/someclass.html -\n"
+    data = header + zlib.compress(body)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return data
+
+    def fake_urlopen(req, timeout=30):
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+
+    assert error is None
+    assert "SomeClass" in inventory
+    assert inventory["SomeClass"]["uri"] == "https://example.com/someclass.html"
+
+
+def test_fetch_objects_inv_strips_objects_inv_from_base_url(monkeypatch):
+    """fetch_objects_inv strips a trailing /objects.inv from the base URL so
+    that relative inventory URIs do not end up with objects.inv in the path."""
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    import zlib
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n"
+        b"# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"TypedDict py:class 1 library/typing.html#$ -\n"
+    data = header + zlib.compress(body)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return data
+
+    def fake_urlopen(req, timeout=30):
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+
+    assert error is None
+    assert "TypedDict" in inventory
+    # $ placeholder should be substituted to TypedDict
+    assert inventory["TypedDict"]["uri"].endswith("#TypedDict")
+    # Base URL should NOT contain objects.inv
+    assert "/objects.inv" not in inventory["TypedDict"]["uri"]
+
+
+# ---------------------------------------------------------------------------
+# _build_link_map — intersphinx entries use absolute external URLs
+# ---------------------------------------------------------------------------
+
+
+def test_build_link_map_intersphinx_entries_are_external(tmp_path):
+    """Intersphinx inventory entries produce absolute external link targets
+    (not broken relative local paths)."""
+    from golem.plugins.apidoc import AsciiDocApi
+
+    # Create a minimal package to render.
+    pkg_dir = tmp_path / "mypkg"
+    pkg_dir.mkdir()
+    pkg_init = pkg_dir / "__init__.py"
+    pkg_init.write_text("class MyClass:\n    def my_method(self, path: str) -> None: ...\n")
+
+    sys_path = [str(tmp_path)]
+    api = AsciiDocApi(search_paths=sys_path)
+    api.intersphinx_inventory = {
+        "pathlib.Path": {
+            "domain": "py",
+            "type": "class",
+            "priority": "1",
+            "uri": "https://docs.python.org/3/library/pathlib.html#pathlib.Path",
+            "display": "Path",
+        },
+        "os.path": {
+            "domain": "py",
+            "type": "module",
+            "priority": "1",
+            "uri": "https://docs.python.org/3/lib/os.html",
+            "display": "os.path",
+        },
+    }
+
+    obj = api.load_package("mypkg")
+    link_map = api._build_link_map(obj)
+
+    # Local symbols should still be local fragment anchors.
+    assert "MyClass" in link_map
+    assert link_map["MyClass"]["target"].startswith("#")
+
+    # Intersphinx symbols should have absolute external URLs as targets.
+    assert "pathlib.Path" in link_map
+    assert link_map["pathlib.Path"]["target"].startswith("https://")
+    assert link_map["pathlib.Path"]["target"] == (
+        "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
+    )
+    assert link_map["pathlib.Path"]["kind"] == "Class"
+
+    # Short-name keys should also point to external URLs.
+    assert "Path" in link_map
+    assert link_map["Path"]["target"].startswith("https://")
+
+
+# ---------------------------------------------------------------------------
+# _tokenize_signature — external intersphinx tokens render as external links
+# ---------------------------------------------------------------------------
+
+
+def test_tokenize_signature_external_intersphinx_token():
+    """Type tokens resolving to intersphinx entries render with external class
+    and full URL href (not a broken local relative link)."""
+    from golem.plugins.apidoc import AsciiDocApi
+
+    link_map = {
+        "Path": {
+            "target": "https://docs.python.org/3/library/pathlib.html#pathlib.Path",
+            "kind": "Class",
+            "description": "Path object",
+        },
+        "os.path": {
+            "target": "https://docs.python.org/3/lib/os.html",
+            "kind": "Module",
+            "description": "OS path utilities",
+        },
+    }
+
+    html = AsciiDocApi._tokenize_signature(
+        "def load(path: Path) -> None:", link_map=link_map
+    )
+
+    # External intersphinx link should have full URL and external class.
+    assert "https://docs.python.org/3/library/pathlib.html#pathlib.Path" in html
+    assert 'class="type-popover external"' in html
+    assert 'data-popover-title' in html
+
+    # Local unresolved token should remain a plain span.
+    assert '<span class="ast-token">None</span>' in html

@@ -147,6 +147,18 @@ class BuildEngine:
     ----
     """
 
+    config: GolemConfig
+    content_dir: Path
+    config_path: Path
+    cache_file: Path
+    cache: BuildCache
+    pm: Any
+    staleness_tracker: StalenessTracker
+    compiler: PageCompiler
+    nav_builder: NavigationBuilder
+    diagnostics: list[Diagnostic]
+    _nav_tree_cache: list[dict[str, Any]] | None
+
     def __init__(self, config: GolemConfig, cache_file: Path | None = None) -> None:
         """Initialize the build engine with configuration and cache storage.
 
@@ -269,6 +281,81 @@ class BuildEngine:
             self._nav_tree_cache = self.nav_builder.discover_navigation()
         return self._nav_tree_cache
 
+    def _extract_page_title(self, asg: Node, doc_path: Path) -> str:
+        """Extract the page title used for layout framing (``<title>`` and ``<h1>``).
+
+        Resolution order:
+
+        1. The typed Document ``header`` title (explicit ``= Title`` in AsciiDoc).
+        2. The module name for API-generated pages (documents emitted under the
+           configured API output directory by the ``apidoc`` plugin).
+        3. The first section heading found in the ASG body (hand-authored docs).
+        4. The Document-level ``title`` attribute.
+        5. A generic fallback string.
+
+        API-generated module pages intentionally prefer the module name over the first
+        content heading: the module name is the page title and its docstring/member
+        headings render as the page title's children (H2+), so falling back to the first
+        section would duplicate or mis-frame the page.
+        """
+        title_str = ""
+        header = getattr(asg, "header", None)
+        if header and getattr(header, "title", None):
+            t = header.title
+            if hasattr(t, "inlines") and t.inlines:
+                title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
+            elif isinstance(t, list) and t:
+                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
+            elif isinstance(t, str):
+                title_str = t
+        if not title_str:
+            module_name = self._api_module_name_from_doc_path(doc_path)
+            if module_name:
+                title_str = module_name
+        if not title_str and hasattr(asg, "blocks"):
+            # Fall back to first section title
+            for block in getattr(asg, "blocks", None) or []:
+                if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None):
+                    t = block.title
+                    if hasattr(t, "inlines"):
+                        title_str = "".join(
+                            getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines
+                        )
+                    elif isinstance(t, list) and t:
+                        title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
+                    elif isinstance(t, str):
+                        title_str = t
+                    break
+        if not title_str and getattr(asg, "title", None):
+            t = asg.title
+            if hasattr(t, "inlines"):
+                title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
+            elif isinstance(t, list) and t:
+                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
+            elif isinstance(t, str):
+                title_str = t
+        if not title_str:
+            title_str = "Golem Doc"
+        return title_str
+
+    def _api_module_name_from_doc_path(self, doc_path: Path) -> str:
+        """Return the Python module name for API-generated pages, else an empty string.
+
+        API reference pages are emitted by the ``apidoc`` plugin under the configured API
+        output directory (``<content_dir>/<api_output_dir>/<module path>.adoc``). The final
+        path component is the module name (e.g. ``engine`` for ``golem/engine.adoc``).
+        """
+        api_output_dir = Path(str(getattr(self.config, "api_output_dir", None) or "api"))
+        api_root = (self.content_dir / api_output_dir).resolve()
+        try:
+            rel = doc_path.resolve().relative_to(api_root)
+        except (ValueError, OSError):
+            return ""
+        parts = rel.parts
+        if not parts:
+            return ""
+        return Path(*parts).stem
+
     def build_site(self, partial_targets: Sequence[Path | str] | None = None) -> list[Path]:
         """Orchestrate the incremental compilation pipeline for outdated AsciiDoc documents.
 
@@ -290,7 +377,8 @@ class BuildEngine:
 
         [raises]
         `GolemBuildAbortError`:: If any `on_build_start` hookimpl raises `GolemBuildAbortError`.
-            All pre-flight hooks run before the build halts; individual messages are aggregated.
+        +
+        All pre-flight hooks run before the build halts; individual messages are aggregated.
         `FileNotFoundError`:: If any `partial_targets` is provided but does not exist or is outside `content_dir`.
         `Exception`:: Any document compilation error when `config.strict` is `True`.
 
@@ -505,35 +593,7 @@ class BuildEngine:
                 body_content = render_body(asg, search_paths=search_paths)
 
                 # Extract title for layout framing from typed Document node
-                title_str = ""
-                header = getattr(asg, "header", None)
-                if header and getattr(header, "title", None):
-                    t = header.title
-                    if hasattr(t, "inlines") and t.inlines:
-                        title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
-                    elif isinstance(t, list) and t:
-                        title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
-                    elif isinstance(t, str):
-                        title_str = t
-                if not title_str and hasattr(asg, "blocks"):
-                    # Fall back to first section title
-                    for block in getattr(asg, "blocks", None) or []:
-                        if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None):
-                            t = block.title
-                            if hasattr(t, "inlines"):
-                                title_str = "".join(
-                                    getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines
-                                )
-                            elif isinstance(t, list) and t:
-                                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
-                            elif isinstance(t, str):
-                                title_str = t
-                            break
-
-                if not title_str:
-                    title_str = getattr(asg, "title", "") if not isinstance(getattr(asg, "title", None), (dict, list)) else ""
-                if not title_str:
-                    title_str = "Golem Doc"
+                title_str = self._extract_page_title(asg, doc_path)
 
                 # 4. Compile layout via Chameleon templates
                 toc_html = generate_toc_html(asg)

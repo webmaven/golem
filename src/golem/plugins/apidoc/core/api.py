@@ -42,16 +42,6 @@ from .extractor import (
     set_griffe_context,
     clear_griffe_context,
 )
-from .formatter import (
-    _safe_attr_value,
-    format_attribute,
-    format_attribute_signature,
-    format_class,
-    format_class_signature,
-    format_function,
-    format_function_signature,
-    format_module,
-)
 
 _HEADING_RE = re.compile(r"^(=+)( )", re.MULTILINE)
 
@@ -327,20 +317,13 @@ class AsciiDocApi:
         module: griffe.Module,
         depth: str | None = None,
         heading_level: int = 1,
-    ) -> str:
-        """Render a Griffe Module object to AsciiDoc markup."""
+    ) -> Section:
+        """Render a Griffe Module object to an ASG Section node."""
         target_depth = depth if depth is not None else self.options.depth
         level = heading_level + self.options.heading_level_offset
         set_griffe_context(module_path=getattr(module, "path", None), object_name=module.name)
         try:
-            return format_module(
-                module=module,
-                depth=target_depth,
-                heading_level=level,
-                docstring_style=self.options.docstring_style,
-                include_private=self.options.include_private,
-                include_special=self.options.include_special,
-            )
+            return self._module_nodes(module, depth=target_depth, level=level)
         finally:
             clear_griffe_context()
 
@@ -349,20 +332,13 @@ class AsciiDocApi:
         cls: griffe.Class,
         depth: str | None = None,
         heading_level: int = 2,
-    ) -> str:
-        """Render a Griffe Class object to AsciiDoc markup."""
+    ) -> Section:
+        """Render a Griffe Class object to an ASG Section node."""
         target_depth = depth if depth is not None else self.options.depth
         level = heading_level + self.options.heading_level_offset
         set_griffe_context(module_path=getattr(cls, "path", None), object_name=cls.name)
         try:
-            return format_class(
-                cls=cls,
-                depth=target_depth,
-                heading_level=level,
-                docstring_style=self.options.docstring_style,
-                include_private=self.options.include_private,
-                include_special=self.options.include_special,
-            )
+            return self._class_node(cls, depth=target_depth, level=level)
         finally:
             clear_griffe_context()
 
@@ -370,16 +346,12 @@ class AsciiDocApi:
         self,
         func: griffe.Function,
         heading_level: int = 2,
-    ) -> str:
-        """Render a Griffe Function object to AsciiDoc markup."""
+    ) -> Section:
+        """Render a Griffe Function object to an ASG Section node."""
         level = heading_level + self.options.heading_level_offset
         set_griffe_context(module_path=getattr(func, "path", None), object_name=func.name)
         try:
-            return format_function(
-                func=func,
-                heading_level=level,
-                docstring_style=self.options.docstring_style,
-            )
+            return self._function_node(func, depth="full", level=level)
         finally:
             clear_griffe_context()
 
@@ -387,16 +359,12 @@ class AsciiDocApi:
         self,
         attr: griffe.Attribute,
         heading_level: int = 2,
-    ) -> str:
-        """Render a Griffe Attribute object to AsciiDoc markup."""
+    ) -> Section:
+        """Render a Griffe Attribute object to an ASG Section node."""
         level = heading_level + self.options.heading_level_offset
         set_griffe_context(module_path=getattr(attr, "path", None), object_name=attr.name)
         try:
-            return format_attribute(
-                attr=attr,
-                heading_level=level,
-                docstring_style=self.options.docstring_style,
-            )
+            return self._attribute_node(attr, depth="full", level=level)
         finally:
             clear_griffe_context()
 
@@ -1102,6 +1070,38 @@ class AsciiDocApi:
         node.attributes["aria-label"] = aria_label
         return node
 
+    @classmethod
+    def _build_signature_listing(cls, obj: Any) -> str:
+        """Build a signature string from a Griffe object (Function, Class, or Attribute).
+
+        Returns a raw text signature suitable for passing to ``_signature_listing``.
+        """
+        if isinstance(obj, griffe.Function):
+            params: list[str] = []
+            for p in obj.parameters:
+                parts: list[str] = []
+                if p.kind == griffe.ParameterKind.positional_only:
+                    parts.append("/")
+                elif p.kind == griffe.ParameterKind.var_positional:
+                    parts.append("*")
+                elif p.kind == griffe.ParameterKind.var_keyword:
+                    parts.append("**")
+                if p.name:
+                    parts.append(p.name)
+                if p.annotation:
+                    parts.append(f": {p.annotation}")
+                params.append(" ".join(parts))
+            args = ", ".join(params)
+            ret = f" -> {obj.returns}" if obj.returns else ""
+            return f"{obj.name}({args}){ret}"
+        elif isinstance(obj, griffe.Class):
+            return f"class {obj.name}"
+        elif isinstance(obj, griffe.Attribute):
+            if obj.annotation:
+                return f"{obj.name} ({obj.annotation})"
+            return obj.name
+        return str(obj)
+
     @staticmethod
     def _tokenize_signature(signature: str, link_map: dict[str, dict[str, str]] | None = None) -> str:
         """Wrap Python type annotation tokens with <span class="ast-token"> markup.
@@ -1520,6 +1520,28 @@ class AsciiDocApi:
         return [table]
 
     @classmethod
+    def _build_description_item(
+        cls,
+        item: Node,
+        entry: Any | None,
+        heading_offset: int,
+    ) -> DescriptionListItem:
+        """Build a single DescriptionListItem from an item and its matching entry.
+
+        If *entry* is None, preserves the item verbatim via `_plain_description_item`.
+        Otherwise builds a term with name + type label and description blocks.
+        """
+        if entry is None:
+            return cls._plain_description_item(item, heading_offset)
+
+        name = str(getattr(entry, "name", "") or "")
+        type_name = getattr(entry, "type_name", None)
+        label = f"{name} ({type_name})" if type_name and name else name or _node_text(item)
+        term = DescriptionListTerm(inlines=[Text(label)])
+        blocks = cls._description_blocks(item, entry, heading_offset)
+        return DescriptionListItem(terms=[term], blocks=blocks)
+
+    @classmethod
     def _description_list_from_items(
         cls,
         dlist: Node,
@@ -1533,14 +1555,10 @@ class AsciiDocApi:
         item/entry subsets rather than the full dlist. Used for tiered
         parameter disclosure (#17).
         """
-        dlist_items: list[DescriptionListItem] = []
-        for item, entry in zip(items, entries):
-            name = str(getattr(entry, "name", "") or "")
-            type_name = getattr(entry, "type_name", None)
-            label = f"{name} ({type_name})" if type_name and name else name or _node_text(item)
-            term = DescriptionListTerm(inlines=[Text(label)])
-            blocks = cls._description_blocks(item, entry, heading_offset)
-            dlist_items.append(DescriptionListItem(terms=[term], blocks=blocks))
+        dlist_items: list[DescriptionListItem] = [
+            cls._build_description_item(item, entry, heading_offset)
+            for item, entry in zip(items, entries)
+        ]
         if not dlist_items:
             return []
         return [DescriptionList(items=dlist_items)]
@@ -1565,7 +1583,6 @@ class AsciiDocApi:
         """
         kind = _semantic_role(block)
         entries = list(getattr(doc, kind, None) or [])
-        warn_like = kind in ("raises", "warns")
         nodes: list[Node] = []
         index = 0
         for dlist in cls._description_lists(block):
@@ -1577,32 +1594,13 @@ class AsciiDocApi:
                     description = cls._build_paragraph_nodes(
                         str(getattr(entry, "description", "") or "").strip(), heading_offset
                     )
-                if warn_like:
-                    nodes.extend(cls._raises_nodes(kind, entry, item, description, link_map=link_map))
-                else:
-                    type_name = cls._type_name(entry, item)
-                    card_blocks: list[Node] = []
-                    if type_name:
-                        card_blocks.append(Paragraph(inlines=cls._type_info_inlines(type_name, link_map=link_map)))
-                    card_blocks.extend(description)
-                    card = Open(blocks=card_blocks)
-                    card.name = "returns-card"
-                    card.attributes = {"label": kind.upper()}
-                    nodes.append(card)
+                nodes.extend(cls._make_value_node(kind, entry, item, description, link_map=link_map))
         return nodes
 
     @staticmethod
     def _description_lists(block: Node) -> list[Node]:
         """Return every description list inside *block*, including *block* itself."""
         return [n for n in _iter_nodes(block) if getattr(n, "name", "").lower() == "descriptionlist"]
-
-    @staticmethod
-    def _type_name(entry: Any, item: Node) -> str:
-        """Return the entry's type name, falling back to the item's own term text."""
-        type_name = str(getattr(entry, "type_name", None) or "").strip()
-        if type_name:
-            return type_name
-        return _node_text(getattr(item, "terms", [None])[0] if getattr(item, "terms", None) else None).strip()
 
     @classmethod
     def _type_listings(cls, type_name: str, link_map: dict[str, dict[str, str]] | None = None) -> list[Node]:
@@ -1671,46 +1669,48 @@ class AsciiDocApi:
             return inlines
         return [Text(type_name)]
 
-    @staticmethod
-    def _raises_nodes(
+    @classmethod
+    def _make_value_node(
+        cls,
         kind: str,
         entry: Any,
         item: Node,
         description: list[Node],
         link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
-        """Return a labelled exception/warning whose description keeps its markup."""
+        """Build a labelled value node (card or admonition) for a value section.
+
+        Creates either a returns-card (Open) for raises/returns/yields/receives,
+        or a caution admonition for warns.
+        """
+        # Resolve the name used for label and card title
         name = (
             str(getattr(entry, "type_name", None) or getattr(entry, "name", "") or "").strip()
             if entry is not None
-            else _node_text(getattr(item, "terms", [None])[0] if getattr(item, "terms", None) else None).strip()
+            else _node_text(
+                getattr(item, "terms", [None])[0]
+                if getattr(item, "terms", None)
+                else None
+            ).strip()
         )
-        label_node: Node
-        if link_map and name:
-            info = link_map.get(name, {})
-            target = info.get("target")
-            if target:
-                sym_kind = info.get("kind", "")
-                sym_desc = info.get("description", "")
-                title = f"{sym_kind}: {name}" if sym_kind else target
-                if sym_desc:
-                    title = f"{title}\n{sym_desc}"
-                is_external = target.startswith("http://") or target.startswith("https://")
-                if is_external:
-                    title = f"{title}\nExternal link"
-                ref = Ref(variant="link", target=target, inlines=[Text(name)])
-                ref.attributes = {
-                    "role": "type-popover external" if is_external else "type-popover",
-                    "popover_title": title,
-                }
-                label_node = ref
-            else:
-                label_node = Text(f"`{name}`" if name else "Exception")
-        else:
-            label_node = Text(f"`{name}`" if name else "Exception")
-        blocks: list[Node] = [Paragraph(inlines=[label_node])]
+
+        # Build label inlines using _type_info_inlines logic
+        label_inlines = cls._type_info_inlines(name, link_map=link_map)
+        # Ensure we always have meaningful content
+        if not label_inlines or (len(label_inlines) == 1 and isinstance(label_inlines[0], Text) and not label_inlines[0].value):
+            label_inlines = [Text(f"`{name}`" if name else "Exception")]
+
+        blocks: list[Node] = [Paragraph(inlines=label_inlines)]
         blocks.extend(description)
-        return [Admonition(variant="warning" if kind == "raises" else "caution", blocks=blocks)]
+
+        if kind == "warns":
+            admon = Admonition(variant="caution", blocks=blocks)
+            admon.name = "admonition"
+            return [admon]
+        card = Open(blocks=blocks)
+        card.name = "returns-card"
+        card.attributes = {"label": kind.upper()}
+        return [card]
 
     @classmethod
     def _deprecated_block_nodes(
@@ -1887,7 +1887,7 @@ class AsciiDocApi:
     def _function_node(self, func: griffe.Function, depth: str, level: int, *, is_member: bool = False) -> Section:
         parsed = self._parse_docstring(self._raw_docstring(func.docstring))
         link_map = self._build_link_map(func)
-        blocks: list[Node] = [self._signature_listing(format_function_signature(func), link_map=link_map)]
+        blocks: list[Node] = [self._signature_listing(self._build_signature_listing(func), link_map=link_map)]
         blocks.extend(self._docstring_nodes(func.docstring, level, parsed=parsed, link_map=link_map))
         drawer = self._source_drawer(func)
         if drawer is not None:
@@ -1907,15 +1907,16 @@ class AsciiDocApi:
         link_map = self._build_link_map(attr)
         blocks: list[Node] = [
             self._signature_listing(
-                format_attribute_signature(attr),
+                self._build_signature_listing(attr),
                 aria_label="Attribute signature",
                 link_map=link_map,
             )
         ]
         blocks.extend(self._docstring_nodes(attr.docstring, level, link_map=link_map))
         if attr.value is not None:
-            blocks.append(Paragraph(inlines=[Text(f"Default value: {_safe_attr_value(attr)}")]))
+            blocks.append(Paragraph(inlines=[Text(f"Default value: {str(attr.value)}")]))
         section = self._section(attr.name, level, blocks)
+        section.attributes["role"] = "member-card"
         glyph = self._symbol_glyph(attr)
         if glyph is not None:
             section.attributes["glyph"] = glyph
@@ -1926,7 +1927,7 @@ class AsciiDocApi:
         link_map = self._build_link_map(cls)
         blocks: list[Node] = [
             self._signature_listing(
-                format_class_signature(cls),
+                self._build_signature_listing(cls),
                 aria_label="Class signature",
                 link_map=link_map,
             )
@@ -1948,7 +1949,7 @@ class AsciiDocApi:
                 term = DescriptionListTerm(inlines=[Text(f"{attr.name}{annotation}")])
                 description = self._docstring_nodes(attr.docstring, child_level, link_map=link_map)
                 if attr.value is not None:
-                    value = _safe_attr_value(attr)
+                    value = str(attr.value)
                     description.append(Paragraph(inlines=[Text(f"Default value: {value}")]))
                 elif not description:
                     description = [Paragraph(inlines=[Text("(no description)")])]

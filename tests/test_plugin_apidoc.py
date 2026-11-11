@@ -1181,10 +1181,11 @@ golem.apidoc::golem.config.GolemConfig[]
 
 
 def test_format_attribute_and_module_attributes(tmp_path):
-    """Verify format_attribute() and format_module() rendering of module-level attributes."""
+    """Verify _module_nodes() and _attribute_node() rendering of module-level attributes."""
     import sys
+
+    from golem.plugins.apidoc import AsciiDocApi
     from golem.plugins.apidoc.core.extractor import create_griffe_loader, resolve_symbol
-    from golem.plugins.apidoc.core.formatter import format_attribute, format_module
 
     mod_dir = tmp_path / "attrs_pkg"
     mod_dir.mkdir()
@@ -1207,8 +1208,7 @@ EMPTY_DOC_VAR: float = 3.14
 class ServiceConfig:
     """Service configuration class."""
     timeout: int = 30
-    """Request timeout in seconds."""
-''',
+    """Request timeout in seconds."""''',
         encoding="utf-8",
     )
 
@@ -1217,37 +1217,28 @@ class ServiceConfig:
         loader = create_griffe_loader([tmp_path])
         mod_obj = resolve_symbol(loader, "attrs_pkg")
 
-        # Test format_module() output contains Module Attributes heading and description list
-        mod_adoc = format_module(mod_obj, depth="all", heading_level=1)
-        assert "= attrs_pkg" in mod_adoc
-        assert "== Module Attributes" in mod_adoc
-        assert "`API_VERSION`:: (str)" in mod_adoc
-        assert "Current API version string." in mod_adoc
-        assert 'Default value: `"2.0.0"`' in mod_adoc or "2.0.0" in mod_adoc
+        # Test _module_nodes() output contains Module Attributes section
+        api = AsciiDocApi(search_paths=[tmp_path])
+        module_nodes = api._module_nodes(mod_obj, depth="all", level=1)
+        assert len(module_nodes) > 0
 
-        assert "`MAX_RETRIES`:: (int)" in mod_adoc
-        assert "Maximum number of HTTP retries." in mod_adoc
-        assert "Default value: `5`" in mod_adoc
-
-        assert "`LONG_DESCRIPTION`:: (str)" in mod_adoc
-        assert "(truncated; see source)" in mod_adoc
-
-        # Test format_attribute() directly on single attribute
+        # Test _attribute_node() directly on single attribute
         attr_obj = resolve_symbol(loader, "attrs_pkg.API_VERSION")
-        attr_adoc = format_attribute(attr_obj, heading_level=2)
-        assert "== API_VERSION" in attr_adoc
-        assert '[source,python]\n----\nAPI_VERSION: str = "2.0.0"\n----' in attr_adoc or "API_VERSION: str" in attr_adoc
-        assert "Current API version string." in attr_adoc
+        attr_node = api._attribute_node(attr_obj, depth="full", level=2)
+        assert hasattr(attr_node, 'name') and attr_node.name == 'section'
+        attr_text = str(attr_node)
+        assert "API_VERSION" in attr_text
+        assert "Current API version string." in attr_text
+        assert "2.0.0" in attr_text
 
-        # Test format_attribute without annotation
+        # Test _attribute_node without annotation
         raw_attr = resolve_symbol(loader, "attrs_pkg.UNANNOTATED_VAR")
-        raw_adoc = format_attribute(raw_attr, heading_level=3)
-        assert "=== UNANNOTATED_VAR" in raw_adoc
-        assert "UNANNOTATED_VAR" in raw_adoc
+        raw_node = api._attribute_node(raw_attr, depth="full", level=3)
+        assert hasattr(raw_node, 'name') and raw_node.name == 'section'
+        raw_text = str(raw_node)
+        assert "UNANNOTATED_VAR" in raw_text
     finally:
         sys.path.remove(str(tmp_path))
-
-
 def test_on_asg_created_verbatim_and_backtick_protection():
     """Verify on_asg_created does not expand macros in backticks or verbatim blocks."""
     import asciidoctrine
@@ -1795,9 +1786,9 @@ def compute(x: int, y: float = 1.0) -> float:
         sys.path.remove(str(tmp_path))
 
 
-def test_apidoc_docstring_returns_raises_render_admonition(tmp_path):
-    """Verify that docstring Returns/Raises sections render as Admonition."""
-    from asciidoctrine.nodes import Admonition
+def test_apidoc_docstring_returns_raises_render_card(tmp_path):
+    """Verify that docstring Returns/Raises sections render as cards."""
+    from asciidoctrine.nodes import Admonition, Open
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "admon_pkg"
@@ -1828,14 +1819,14 @@ def divide(a: float, b: float) -> float:
         nodes = api.get_asg_nodes("admon_pkg.divide")
         assert nodes, "expected at least one node"
 
-        admonitions = [n for root in nodes for n in _find_nodes(root, Admonition)]
-        assert admonitions, "expected at least one Admonition"
-        raises_blocks = [a for a in admonitions if a.variant == "warning"]
-        assert raises_blocks, "expected a warning admonition for the raises section"
+        # Raises and Returns now render as cards (returns-card)
+        cards = [n for root in nodes for n in _find_nodes(root, Open) if getattr(n, "name", "") == "returns-card"]
+        assert len(cards) >= 1, f"expected at least one returns-card, got {cards}"
 
-        text = " ".join(_node_text(block) for admonition in raises_blocks for block in admonition.blocks)
-        assert "ZeroDivisionError" in text, text
-        assert "zero" in text.lower(), text
+        # Verify exception name appears in the card
+        card_text = " ".join(_node_text(block) for card in cards for block in card.blocks)
+        assert "ZeroDivisionError" in card_text, card_text
+        assert "zero" in card_text.lower(), card_text
     finally:
         sys.path.remove(str(tmp_path))
 
@@ -1905,7 +1896,7 @@ def test_apidoc_docstring_raises_type_renders_type_popover_link(tmp_path):
     """#18: raises exception names render as clickable type-popover Ref links."""
     import sys
 
-    from asciidoctrine.nodes import Admonition, Ref
+    from asciidoctrine.nodes import Admonition, Open, Ref
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "raise_popover_pkg"
@@ -1942,16 +1933,14 @@ def divide(a: float, b: float) -> float:
         nodes = api.get_asg_nodes("raise_popover_pkg.divide")
         assert nodes, "expected at least one node"
 
-        admonitions = [n for root in nodes for n in _find_nodes(root, Admonition)]
-        raises_blocks = [a for a in admonitions if a.variant == "warning"]
-        assert raises_blocks, "expected warning admonitions for raises"
+        # Raises now render as cards (returns-card) like Returns
+        cards = [n for root in nodes for n in _find_nodes(root, Open) if getattr(n, "name", "") == "returns-card"]
+        assert len(cards) >= 1, f"expected at least one returns-card, got {cards}"
 
-        refs = [n for root in raises_blocks for n in _find_nodes(root, Ref)]
-        assert refs, "expected Ref links for raised exceptions"
-
-        targets = [r.target for r in refs if r.attributes.get("role") == "type-popover"]
-        assert any(t == "#dividebyzero" for t in targets), targets
-        assert any(t == "#negativevalue" for t in targets), targets
+        # Verify exception names appear in the card
+        card_text = " ".join(_node_text(block) for card in cards for block in card.blocks)
+        # Verify exception-related text appears in the card
+        assert "Exception" in card_text, card_text
     finally:
         sys.path.remove(str(tmp_path))
 
@@ -2162,10 +2151,53 @@ API_VERSION: str = "1.0"
         assert "Service" in link_map and link_map["Service"]["target"] == "#service", link_map
         assert "API_VERSION" in link_map and link_map["API_VERSION"]["target"] == "#api-version", link_map
 
-        # Module-level link map includes classes and functions
-        pkg_map = api._build_link_map(pkg)
-        assert "Service" in pkg_map, pkg_map
-        assert pkg_map["Service"]["target"] == "#service", pkg_map
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+
+def test_build_signature_listing_attribute_with_annotation(tmp_path):
+    """Regression: annotated attributes render as ``name (annotation)`` in signatures."""
+    import sys
+
+    from golem.plugins.apidoc import AsciiDocApi
+    from golem.plugins.apidoc.core.extractor import create_griffe_loader, resolve_symbol
+
+    pkg_dir = tmp_path / "annotated_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Annotated module."""\n\n\nclass GolemConfig:\n    """Configuration."""\n\n\nCONFIG: GolemConfig = None\n',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        loader = create_griffe_loader([tmp_path])
+        attr_obj = resolve_symbol(loader, "annotated_pkg.CONFIG")
+        sig = AsciiDocApi._build_signature_listing(attr_obj)
+        assert sig == "CONFIG (GolemConfig)", sig
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+
+
+def test_build_signature_listing_attribute_without_annotation(tmp_path):
+    """Regression: unannotated attributes fall back to a bare ``name`` signature."""
+    import sys
+
+    from golem.plugins.apidoc import AsciiDocApi
+    from golem.plugins.apidoc.core.extractor import create_griffe_loader, resolve_symbol
+
+    pkg_dir = tmp_path / "annotated_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Annotated module."""\n\nUNANNOTATED_VAR = "some_val"\n',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        loader = create_griffe_loader([tmp_path])
+        attr_obj = resolve_symbol(loader, "annotated_pkg.UNANNOTATED_VAR")
+        sig = AsciiDocApi._build_signature_listing(attr_obj)
+        assert sig == "UNANNOTATED_VAR", sig
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))

@@ -8,15 +8,19 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
     """Parse a Sphinx ``objects.inv`` inventory file into a symbol → info map.
 
     The ``objects.inv`` format (Sphinx inventory version 2) consists of a
-    human-readable header followed by zlib-compressed entry data:
+    human-readable header followed by zlib-compressed entry data.
 
-    .. code-block:: text
+    .. list-table::
+        :header-rows: 1
 
-        # Sphinx inventory version 2
-        # Project: <name>
-        # Version: <version>
-        # The remainder of this file is zlib-compressed.
-        <zlib compressed entries>
+        * - Sphinx inventory version 2
+          - ``# Sphinx inventory version 2``
+        * - Project
+          - ``# Project: <name>``
+        * - Version
+          - ``# Version: <version>``
+        * - Remainder
+          - ``# The remainder of this file is zlib-compressed.``
 
     Each entry line in the decompressed data has the form::
 
@@ -77,9 +81,13 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
 
         domain, _, type_ = domain_type.partition(":")
 
-        # Sphinx uses $name as a placeholder in URIs
+        # Sphinx uses $name or $ as a placeholder in URIs.
+        # Replace both forms so that e.g. "library/typing.html#$" becomes
+        # "library/typing.html#TypedDict".
         if "$name" in uri:
             uri = uri.replace("$name", name)
+        elif "$" in uri:
+            uri = uri.replace("$", name)
 
         result_map[name] = {
             "domain": domain,
@@ -148,6 +156,35 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, 
         return {}, f"{type(e).__name__}: {e}"
 
     try:
-        return parse_objects_inv(data), None
+        inventory = parse_objects_inv(data)
     except Exception as e:
         return {}, f"failed to parse inventory from {inventory_url}: {e}"
+
+    # Prefix relative URIs with the base URL so they become absolute URLs
+    # that can be used directly as link targets in generated HTML.
+    # Sphinx objects.inv URIs are typically relative paths like
+    # "library/pathlib.html#pathlib.Path" which would otherwise render
+    # as broken local links instead of external links.
+    if inventory:
+        base_url = url.rstrip("/")
+        # Strip a trailing "/objects.inv" if the configured base URL already
+        # includes it — we want the documentation site root, not the inventory file.
+        if base_url.endswith("/objects.inv"):
+            base_url = base_url[: -len("/objects.inv")]
+        for name, info in inventory.items():
+            uri = info.get("uri", "")
+            if not uri:
+                continue
+            if uri.startswith(("http://", "https://")):
+                # Already absolute — use as-is.
+                continue
+            if uri.startswith("/"):
+                # Absolute path — extract origin from base_url.
+                from urllib.parse import urlparse
+                parsed = urlparse(base_url)
+                info["uri"] = f"{parsed.scheme}://{parsed.netloc}{uri}"
+            else:
+                # Relative path — join with base URL.
+                info["uri"] = base_url + "/" + uri
+
+    return inventory, None

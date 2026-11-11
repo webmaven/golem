@@ -26,11 +26,12 @@ def test_set_clear_griffe_context_roundtrip():
     """set_griffe_context / clear_griffe_context roundtrips the ContextVar."""
     assert _griffe_context.get() is None
 
-    set_griffe_context(module_path="golem.plugins.apidoc.core.formatter", object_name="format_docstring")
+    # Use api module as context target (formatter module removed)
+    set_griffe_context(module_path="golem.plugins.apidoc.core.api", object_name="get_asg_nodes")
     ctx = _griffe_context.get()
     assert ctx is not None
-    assert ctx["module_path"] == "golem.plugins.apidoc.core.formatter"
-    assert ctx["object_name"] == "format_docstring"
+    assert ctx["module_path"] == "golem.plugins.apidoc.core.api"
+    assert ctx["object_name"] == "get_asg_nodes"
 
     clear_griffe_context()
     assert _griffe_context.get() is None
