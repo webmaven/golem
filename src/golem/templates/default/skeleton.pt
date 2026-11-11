@@ -360,6 +360,27 @@
                     wideNav.addListener(syncNav);
                 }
             }
+
+            // Source-drawer docstring fold (#24 follow-up): clicking the collapsed
+            // `[+ N line docstring]` marker line expands the docstring in place within
+            // the source listing; clicking the expanded `[-]` affordance folds it back.
+            // The source drawer itself keeps its native <details>/<summary> behaviour.
+            document.addEventListener("click", function (event) {
+                var target = event.target;
+                if (!target || typeof target.closest !== "function") { return; }
+                if (target.closest("summary")) { return; }
+                var drawer = target.closest("details.source-drawer");
+                if (!drawer) { return; }
+                if (drawer.classList.contains("docstring-collapsed")) {
+                    drawer.classList.remove("docstring-collapsed");
+                    drawer.classList.add("docstring");
+                } else if (drawer.classList.contains("docstring")) {
+                    var marker = drawer.querySelector("#docstring-marker");
+                    if (!marker) { return; }
+                    drawer.classList.remove("docstring");
+                    drawer.classList.add("docstring-collapsed");
+                }
+            });
         })();
     </script>
     <tal:block tal:repeat="js_file custom_js">

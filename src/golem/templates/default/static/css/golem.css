@@ -1878,6 +1878,72 @@ details.source-drawer .listingblock pre {
     border-top: none;
 }
 
+/* ── Collapsed Docstring in Source Listings ──────── */
+/* Docstrings longer than the collapse threshold are swapped for a one-line
+   `[+ N line docstring]` marker inside the source listing (see
+   `AsciiDocApi._source_drawer`). The collapsed box is a single line tall and is
+   tinted via the surface tokens so the docstring region reads as a collapsed
+   affordance; the hairline left border reinforces the collapsed extent. When the
+   listing is not collapsed the docstring source keeps the expanded treatment. */
+details.source-drawer.docstring-collapsed pre {
+    min-height: 1.5em;
+    background: var(--bg-surface-subtle);
+    border: none;
+    border-left: 2px solid var(--border-subtle);
+    border-top: none;
+    cursor: pointer;
+}
+details.source-drawer.docstring-collapsed pre code {
+    font-family: var(--font-mono, ui-monospace, monospace);
+}
+details.source-drawer.docstring-collapsed pre:hover {
+    background: var(--bg-surface-muted);
+}
+
+/* ── Expanded Docstring in Source Listings ──────── */
+/* When the docstring is rendered in full it keeps its original line extent and
+   carries the reverse affordance: a subtle background tint, a `[-]` re-collapse
+   icon hanging in the left margin and a contrasting hairline left border that
+   marks the docstring extent within the listing. */
+details.source-drawer.docstring pre {
+    position: relative;
+    background: var(--bg-surface-subtle);
+    border: none;
+    border-left: 2px solid var(--border-subtle);
+    cursor: pointer;
+}
+details.source-drawer.docstring pre::before {
+    content: "[-]";
+    position: absolute;
+    top: 0;
+    left: 0;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 0.7em;
+    line-height: 1;
+    color: var(--color-text-muted);
+}
+details.source-drawer.docstring pre code {
+    font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+/* In-place docstring folding: the collapsed marker listing and the full-source
+   listing are toggled through the drawer state classes (the delegated click
+   handler in skeleton.pt flips ``docstring-collapsed`` / ``docstring``). The
+   full-source listing ships hidden and is revealed when the reader expands the
+   docstring in place. */
+details.source-drawer #docstring-marker {
+    display: none;
+}
+details.source-drawer.docstring-collapsed #docstring-marker {
+    display: block;
+}
+details.source-drawer #docstring-full {
+    display: none;
+}
+details.source-drawer.docstring #docstring-full {
+    display: block;
+}
+
 /* ── Code Highlighting Semantic Token Mappings ───── */
 .highlight .k, .highlight .kc, .highlight .kd, .highlight .kn, .highlight .kp, .highlight .kr { color: var(--code-keyword); font-weight: bold; }
 .highlight .nf, .highlight .fm { color: var(--code-function); font-weight: bold; }

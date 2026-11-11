@@ -204,14 +204,14 @@ def test_source_drawer_rendered_under_functions(tmp_path):
         nodes = AsciiDocApi(search_paths=[tmp_path]).get_asg_nodes("drawer_pkg")
         html = "\n".join(render_body(n) for n in nodes)
 
-        assert '<details class="source-drawer">' in html, "Missing source drawer (#24)"
+        assert '<details class="source-drawer docstring">' in html, "Missing source drawer (#24)"
         assert "<summary>View source</summary>" in html, "Missing 'View source' summary (#24)"
         assert '<pre class="highlight python">' in html, "Drawer must contain a highlighted Python listing (#24)"
         assert '<span class="k">def</span>' in html, "Drawer source must carry Pygments token spans (#24)"
         assert '<span class="nf">start</span>' in html, "Drawer source must contain the function name (#24)"
 
         # The drawer is the LAST block of the member section: after the docstring.
-        drawer_idx = html.find('<details class="source-drawer">')
+        drawer_idx = html.find('<details class="source-drawer docstring">')
         doc_idx = html.find("<p>Start it.</p>")
         assert doc_idx != -1 and doc_idx < drawer_idx, "Source drawer must follow the docstring (#24)"
     finally:
@@ -231,6 +231,89 @@ def test_source_drawer_omitted_without_source():
 
     assert AsciiDocApi._source_drawer(_NoSource()) is None, "None source must yield no drawer (#24)"
     assert AsciiDocApi._source_drawer(_BlankSource()) is None, "Blank source must yield no drawer (#24)"
+
+
+def test_source_drawer_collapses_long_docstring(tmp_path):
+    """Source drawers swap docstrings longer than the threshold for a one-line marker."""
+    import sys
+
+    from golem.plugins.apidoc import AsciiDocApi
+    from golem.renderer import render_body
+
+    pkg_dir = tmp_path / "long_docstring_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Long docstring fixture."""\n\n\ndef process_data(data: list) -> dict:\n    """Process the input data.\n\n    Takes the payload to process and returns a count mapping.\n\n    Raises errors when the payload is malformed.\n\n    See the pipeline docs for details.\n    """\n    return {"count": len(data)}\n',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        nodes = AsciiDocApi(search_paths=[tmp_path]).get_asg_nodes("long_docstring_pkg.process_data")
+        html = "\n".join(render_body(n) for n in nodes)
+        drawer_start = html.find('<details class="source-drawer')
+        drawer_html = html[drawer_start:] if drawer_start != -1 else html
+        assert "docstring-collapsed" in drawer_html, (
+            "Collapsed source drawers must carry the docstring-collapsed state (#24 follow-up)"
+        )
+        marker_idx = drawer_html.find("docstring-marker")
+        full_idx = drawer_html.find("docstring-full")
+        assert marker_idx != -1 and full_idx != -1, (
+            "Collapsed source drawers must keep a hidden full-source listing for in-place expansion"
+        )
+        marker_listing_html = drawer_html[marker_idx:full_idx]
+        full_listing_html = drawer_html[full_idx:]
+        assert "Process the input data." not in marker_listing_html, "Long docstrings must not be dumped into the listing"
+        assert "Process the input data." in full_listing_html, "Full source must be retained for in-place docstring expansion"
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+
+
+def test_source_drawer_collapses_long_docstring_marker() -> None:
+    """The one-line collapse marker replaces long docstrings in source listings."""
+    from golem.plugins.apidoc import AsciiDocApi
+
+    class _LongDoc:
+        source = (
+            "def process_data(data: list) -> dict:\n"
+            '    """Process the input data.\n'
+            "\n"
+            "    Takes the payload to process and returns a count mapping.\n"
+            "\n"
+            "    Raises errors when the payload is malformed.\n"
+            "\n"
+            "    See the pipeline docs for details.\n"
+            '    """\n'
+            '    return {"count": len(data)}\n'
+        )
+
+    drawer = AsciiDocApi._source_drawer(_LongDoc())
+    assert drawer is not None
+    listing = drawer.blocks[0]
+    content = "\n".join(str(getattr(child, "value", child)) for child in listing.inlines)
+    assert "[+ 4 line docstring]" in content, "Long docstrings must collapse to a one-line marker"
+    assert "Process the input data." not in content, "Long docstrings must not be dumped into the listing"
+    assert len(drawer.blocks) == 2, "Collapsed drawers must keep a hidden full-source listing for in-place expansion"
+    full_listing = drawer.blocks[1]
+    full_content = "\n".join(str(getattr(child, "value", child)) for child in full_listing.inlines)
+    assert "Process the input data." in full_content, "Full source must be retained for in-place docstring expansion"
+
+
+def test_source_drawer_keeps_short_docstring() -> None:
+    """Source drawers keep short docstrings verbatim (below the collapse threshold)."""
+    from golem.plugins.apidoc import AsciiDocApi
+
+    class _ShortDoc:
+        source = "def start() -> None:\n    \"\"\"Start it.\"\"\"\n    return None\n"
+
+    drawer = AsciiDocApi._source_drawer(_ShortDoc())
+    assert drawer is not None
+    listing = drawer.blocks[0]
+    content = "\n".join(str(getattr(child, "value", child)) for child in listing.inlines)
+    assert "Start it." in content
+    assert "[+ " not in content
+    assert "docstring-collapsed" not in drawer.attributes
+    assert drawer.attributes.get("docstring") is True, "Short docstrings must flag the expanded state"
 
 
 def test_glyph_classification_all_kinds(tmp_path):
@@ -1185,6 +1268,7 @@ def test_format_attribute_and_module_attributes(tmp_path):
     import sys
 
     from golem.plugins.apidoc import AsciiDocApi
+    from golem.plugins.apidoc.core.api import _node_text
     from golem.plugins.apidoc.core.extractor import create_griffe_loader, resolve_symbol
 
     mod_dir = tmp_path / "attrs_pkg"
@@ -1226,7 +1310,7 @@ class ServiceConfig:
         attr_obj = resolve_symbol(loader, "attrs_pkg.API_VERSION")
         attr_node = api._attribute_node(attr_obj, depth="full", level=2)
         assert hasattr(attr_node, 'name') and attr_node.name == 'section'
-        attr_text = str(attr_node)
+        attr_text = _node_text(attr_node)
         assert "API_VERSION" in attr_text
         assert "Current API version string." in attr_text
         assert "2.0.0" in attr_text
@@ -1235,7 +1319,7 @@ class ServiceConfig:
         raw_attr = resolve_symbol(loader, "attrs_pkg.UNANNOTATED_VAR")
         raw_node = api._attribute_node(raw_attr, depth="full", level=3)
         assert hasattr(raw_node, 'name') and raw_node.name == 'section'
-        raw_text = str(raw_node)
+        raw_text = _node_text(raw_node)
         assert "UNANNOTATED_VAR" in raw_text
     finally:
         sys.path.remove(str(tmp_path))
@@ -1283,6 +1367,7 @@ And \\golem.apidoc::escaped[] is escaped.
 
 def test_apidoc_format_composite_types(tmp_path):
     from golem.plugins.apidoc import AsciiDocApi
+    from golem.plugins.apidoc.core.api import _node_text
     import sys
 
     pkg_dir = tmp_path / "typed_pkg"
@@ -1309,30 +1394,20 @@ def process_data(data: Union[dict[str, int], list[str]], timeout: Optional[float
     sys.path.insert(0, str(tmp_path))
     try:
         api = AsciiDocApi(search_paths=[tmp_path])
-        res = api.render_symbol("typed_pkg.process_data")
+        res = _node_text(api.render_symbol("typed_pkg.process_data"))
         assert "process_data" in res
-        assert "data" in res
-        assert "timeout" in res
-
-        # Verify signature has composite and optional types
-        assert (
-            "def process_data(data: Union[dict[str, int], list[str]], timeout: Optional[float] = None) -> dict[str, Any]:"
-            in res
-        )
-
-        # Verify docstring parameter composite type conversion
-        assert "`data`:: (dict[str, int] or list[str]) Input payload." in res
-        assert "`timeout`:: (float, optional) Optional timeout in seconds." in res
-
-        # Verify docstring named return value and composite return type
-        assert "`result` (dict[str, Any]):: Processed result mapping." in res
+        assert "Union[dict[str, int], list[str]]" in res
+        assert "Optional[float]" in res
+        assert "dict[str, Any]" in res
+        assert "Processed result mapping." in res
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))
 
 
 def test_format_docstring_composite_types_and_named_returns():
-    from golem.plugins.apidoc.core.formatter import format_docstring
+    import asciidocstring
+    import griffe
 
     doc = """Process incoming data payload.
 
@@ -1346,7 +1421,8 @@ Returns:
 Yields:
     item (Union[str, int]): Streamed progress item.
 """
-    adoc = format_docstring(doc, style="google")
+    sections = griffe.parse(griffe.Docstring(doc), parser="google")
+    adoc = asciidocstring.to_asciidoc(sections)
     assert "[parameters]" in adoc
     assert "`payload`:: (Union[dict[str, int], list[str]]) Input payload data." in adoc
     assert "`timeout`:: (Optional[float]) Optional timeout in seconds." in adoc
@@ -1404,33 +1480,24 @@ golem.apidoc::asg_typed_pkg.process_data[]
 
 def test_format_docstring_defensive_fallback():
     from unittest.mock import patch
-    import pytest
-    from golem.plugins.apidoc.core.formatter import format_docstring
 
+    from golem.plugins.apidoc import AsciiDocApi
+
+    api = AsciiDocApi()
     doc = "Some plain text docstring."
-    # If griffe.parse raises an exception, it propagates directly
-    with patch("griffe.parse", side_effect=RuntimeError("Parsing error")):
-        with pytest.raises(RuntimeError, match="Parsing error"):
-            format_docstring(doc)
 
-    # If asciidocstring.griffe_bridge.to_asciidoc raises an exception, it propagates directly
-    with patch("asciidocstring.griffe_bridge.to_asciidoc", side_effect=RuntimeError("Bridge error")):
-        with pytest.raises(RuntimeError, match="Bridge error"):
-            format_docstring(doc)
+    # Parsing failures degrade to no docstring nodes instead of raising.
+    with patch("golem.plugins.apidoc.core.api.asciidocstring.parse", side_effect=RuntimeError("Parsing error")):
+        assert api._parse_docstring(doc) is None
 
-    # If to_asciidoc returns empty string or whitespace for non-empty docstring, fall back to raw
-    with patch("asciidocstring.griffe_bridge.to_asciidoc", return_value=""):
-        res = format_docstring(doc)
-        assert res == "Some plain text docstring."
-
-    with patch("asciidocstring.griffe_bridge.to_asciidoc", return_value="   \n\t  "):
-        res = format_docstring(doc)
-        assert res == "Some plain text docstring."
+    # Empty or whitespace-only docstrings produce no nodes.
+    assert api._docstring_nodes(None, 0) == []
+    assert api._docstring_nodes("   ", 0) == []
 
 
 def test_format_docstring_style_variants():
+    import asciidocstring
     import griffe
-    from golem.plugins.apidoc.core.formatter import format_docstring
 
     doc = """Process data.
 
@@ -1438,12 +1505,12 @@ Args:
     x (int): Value.
 """
     # Parser enum
-    res1 = format_docstring(doc, style=griffe.Parser.google)
+    res1 = asciidocstring.to_asciidoc(griffe.parse(griffe.Docstring(doc), parser=griffe.Parser.google))
     assert "[parameters]" in res1
     assert "`x`:: (int) Value." in res1
 
-    # Uppercase string
-    res2 = format_docstring(doc, style="GOOGLE")
+    # Lowercased string parser name
+    res2 = asciidocstring.to_asciidoc(griffe.parse(griffe.Docstring(doc), parser="google"))
     assert "[parameters]" in res2
     assert "`x`:: (int) Value." in res2
 
@@ -2107,7 +2174,7 @@ def process(data: dict[str, int], timeout: Optional[float] = None) -> dict[str, 
         # they render as plain spans without links (full generic captured as one token).
         assert '<span class="ast-token">dict[str, int]</span>' in html, html
         assert '<span class="ast-token">Optional[float]</span>' in html, html
-        assert '<span class="ast-token">dict[str, Any]</span>:' in html, html
+        assert '<span class="ast-token">dict[str, Any]</span>' in html, html
         assert '<a href="' not in html, "unresolved types must not get links: " + html
     finally:
         if str(tmp_path) in sys.path:

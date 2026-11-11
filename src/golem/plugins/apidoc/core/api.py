@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import textwrap
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ from typing import Any, ClassVar, Literal, Sequence, cast
 
 import asciidocstring
 import asciidoctrine
+from asciidoctrine.serializer import serialize_to_asciidoc
 
 # Module-level intersphinx inventory shared between generate_all_docs and
 # _expand_macro_node (called from on_asg_created hook). The inventory is loaded
@@ -43,6 +45,8 @@ from .extractor import (
     clear_griffe_context,
 )
 
+logger = logging.getLogger("golem.plugins.apidoc")
+
 _HEADING_RE = re.compile(r"^(=+)( )", re.MULTILINE)
 
 # Block types that always carry an example, regardless of any role.
@@ -73,6 +77,14 @@ BridgeStyle = Literal["auto", "google", "numpy", "sphinx"]
 _BRIDGE_STYLES: frozenset[str] = frozenset({"auto", "google", "numpy", "sphinx"})
 # Block names that carry a deprecation's own text rather than its version label.
 _DEPRECATED_LABELS: frozenset[str] = frozenset({"admonition"})
+
+# Docstrings whose cleaned content spans more than this many rows are auto-collapsed
+# into a collapsible <details> element when emitted as object documentation.
+_MAX_COLLAPSED_DOCSTRING_ROWS = 3
+# One-line marker substituted for docstrings longer than the collapse threshold inside
+# source listings (source drawers). The marker carries the collapsed affordance: an
+# expanding `+` glyph, the collapsed line count and the word "docstring".
+_COLLAPSED_DOCSTRING_MARKER_TEMPLATE = "[+ {count} line docstring]"
 
 # The aliases golem accepts for each semantic docstring section. Mirrors the set
 # asciidocstring recognises, so golem can classify a block the same way it does.
@@ -184,6 +196,30 @@ def _iter_nodes(node: Any) -> Iterator[Any]:
     for collection in getattr(node, "get_child_collections")().values():
         for child in collection:
             yield from _iter_nodes(child)
+
+
+def _nodes_to_adoc(nodes: Sequence[Any] | Any) -> str:
+    """Serialize rendered ASG nodes back into an AsciiDoc source string.
+
+    The ``render_*`` entry points return structured ASG nodes — a ``Section`` for
+    single symbols, a sequence of blocks for modules — rather than AsciiDoc text. Text
+    consumers (``.adoc`` file writers, doctest tooling, callers asserting on rendered
+    markup) need plain AsciiDoc source, so the nodes are serialized back through the
+    asciidoctrine AST.
+
+    `nodes`:: A sequence of rendered nodes, or a single rendered node.
+    """
+    items: list[Any] = (
+        [cast(Node, node) for node in nodes if node is not None]
+        if isinstance(nodes, Sequence) and not isinstance(nodes, Node)
+        else [nodes]
+    )
+    parts: list[str] = []
+    for item in items:
+        text = serialize_to_asciidoc(item).strip()
+        if text:
+            parts.append(text)
+    return "\n\n".join(part.strip("\n") for part in parts if part.strip())
 
 
 def _semantic_role(node: Any) -> str:
@@ -401,7 +437,7 @@ class AsciiDocApi:
         def _walk_full(mod: griffe.Module) -> None:
             rel_name = mod.path.replace(".", "/")
             adoc_path = f"{rel_name}.adoc"
-            docs[adoc_path] = self.render_module(mod, heading_level=1)
+            docs[adoc_path] = _nodes_to_adoc(self.render_module(mod, heading_level=1))
             for submod in mod.modules.values():
                 if isinstance(submod, griffe.Module):
                     _walk_full(submod)
@@ -1022,12 +1058,48 @@ class AsciiDocApi:
         return "#" + _slugify_name(name)
 
     @staticmethod
+    def _source_docstring_span(source: str) -> re.Match[str] | None:
+        """Return the raw source span of the docstring embedded in *source*, if any."""
+        return re.search(r'"""[\s\S]*?"""|\'\'\'[\s\S]*\'\'\'', source)
+
+    @staticmethod
+    def _source_docstring_rows(source: str) -> int:
+        """Count the non-empty content rows of the docstring embedded in *source*."""
+        span = AsciiDocApi._source_docstring_span(source)
+        if span is None:
+            return 0
+        text = span.group(0)
+        quote = '"""' if text.startswith('"""') else "'''"
+        inner = text[len(quote) : -len(quote)].strip()
+        return len([line for line in inner.splitlines() if line.strip()])
+
+    @staticmethod
+    def _source_with_collapsed_docstring(source: str, rows: int) -> str:
+        """Replace the docstring region of *source* with a one-line collapse marker."""
+        span = AsciiDocApi._source_docstring_span(source)
+        if span is None:
+            return source
+        prefix = source[: span.start()]
+        suffix = source[span.end() :]
+        marker = _COLLAPSED_DOCSTRING_MARKER_TEMPLATE.format(count=rows)
+        return f"{prefix}{marker}{suffix}"
+
+    @staticmethod
     def _source_drawer(func: Any) -> Open | None:
         """Represent a member's raw source as a collapsed-by-default drawer (#24).
 
         Emits a renamed Open node wrapping a syntax-highlighted Python listing; the
         `source-drawer.html` template supplies the ``<details>``/``<summary>``
         chrome. Returns None when there is no source to show.
+
+        Docstrings longer than `_MAX_COLLAPSED_DOCSTRING_ROWS` content rows are
+        redundant with the richly rendered member documentation, so the raw source
+        handed to the listing swaps the docstring for a one-line collapse marker
+        (``[+ N line docstring]``) instead of dumping the full text into the listing.
+
+        When collapsed, the drawer additionally carries a second, hidden listing with
+        the full source so the docstring can later be expanded in place by the reader
+        (click the collapsed marker line) without leaving the source listing.
         """
         try:
             source = str(getattr(func, "source", "") or "").strip()
@@ -1036,9 +1108,40 @@ class AsciiDocApi:
         if not source:
             return None
         try:
-            listing = Listing(inlines=[Text(source)], attributes={"style": "source", "language": "python"})
-            drawer = Open(blocks=[listing])
-            drawer.name = "source-drawer"
+            rows = AsciiDocApi._source_docstring_rows(source)
+            content = source
+            collapsed = rows > _MAX_COLLAPSED_DOCSTRING_ROWS
+            if collapsed:
+                content = AsciiDocApi._source_with_collapsed_docstring(source, rows)
+            listing_attributes: dict[str, Any] = {"style": "source", "language": "python"}
+            if collapsed:
+                # Long docstrings are replaced by a one-line `[+ N line docstring]`
+                # marker inside the listing; the drawer flags the collapsed state so
+                # the listing renders as a single-line box. A second, hidden listing
+                # carries the full source so the docstring can later be expanded in
+                # place (click the marker line) without re-fetching anything.
+                marker_listing = Listing(
+                    inlines=[Text(content)],
+                    attributes={**listing_attributes, "id": "docstring-marker"},
+                )
+                full_listing = Listing(
+                    inlines=[Text(source)],
+                    attributes={**listing_attributes, "id": "docstring-full"},
+                )
+                drawer = Open(blocks=[marker_listing, full_listing])
+                drawer.name = "source-drawer"
+                drawer.attributes["docstring-collapsed"] = True
+            else:
+                listing = Listing(
+                    inlines=[Text(content)],
+                    attributes={**listing_attributes, "id": "docstring-full"},
+                )
+                drawer = Open(blocks=[listing])
+                drawer.name = "source-drawer"
+                if rows > 0:
+                    # Docstrings within the threshold render in full; flag the expanded
+                    # state so the listing can mark the docstring extent.
+                    drawer.attributes["docstring"] = True
             return drawer
         except Exception:
             return None
@@ -1075,32 +1178,63 @@ class AsciiDocApi:
         """Build a signature string from a Griffe object (Function, Class, or Attribute).
 
         Returns a raw text signature suitable for passing to ``_signature_listing``.
+
+        Functions render as source-like declarations — decorators, the ``async`` flag
+        and the full parameter list (annotations, defaults, positional-only markers,
+        ``*args``/``**kwargs``) plus the return annotation all appear verbatim, e.g.
+        ``def add(self, a: float, b: float) -> float:`` or
+        ``@staticmethod async def fetch_data(url: str) -> str:``.
         """
         if isinstance(obj, griffe.Function):
-            params: list[str] = []
-            for p in obj.parameters:
-                parts: list[str] = []
-                if p.kind == griffe.ParameterKind.positional_only:
-                    parts.append("/")
-                elif p.kind == griffe.ParameterKind.var_positional:
-                    parts.append("*")
-                elif p.kind == griffe.ParameterKind.var_keyword:
-                    parts.append("**")
-                if p.name:
-                    parts.append(p.name)
-                if p.annotation:
-                    parts.append(f": {p.annotation}")
-                params.append(" ".join(parts))
-            args = ", ".join(params)
-            ret = f" -> {obj.returns}" if obj.returns else ""
-            return f"{obj.name}({args}){ret}"
-        elif isinstance(obj, griffe.Class):
+            return cls._function_signature(obj)
+        if isinstance(obj, griffe.Class):
             return f"class {obj.name}"
-        elif isinstance(obj, griffe.Attribute):
+        if isinstance(obj, griffe.Attribute):
             if obj.annotation:
                 return f"{obj.name} ({obj.annotation})"
             return obj.name
         return str(obj)
+
+    @classmethod
+    def _function_signature(cls, func: griffe.Function) -> str:
+        """Return the source-like signature line for *func*, decorators included."""
+        source = str(getattr(func, "source", "") or "").strip()
+        if source:
+            lines = source.splitlines()
+            def_index = 0
+            for index, line in enumerate(lines):
+                if re.match(r"\s*(async\s+def|def)\b", line):
+                    def_index = index
+                    break
+            if def_index < len(lines):
+                decorators = [line.strip() for line in lines[:def_index] if line.strip()]
+                signature = " ".join([*decorators, lines[def_index].strip()]).strip()
+                if signature:
+                    return signature
+        # Fallback: synthesise a source-like signature from the inspected parameters.
+        parts: list[str] = []
+        for p in func.parameters:
+            if p.name is None:
+                continue
+            if p.kind == griffe.ParameterKind.positional_only:
+                parts.append(f"{p.name}: {p.annotation}" if p.annotation else str(p.name))
+                parts.append("/")
+            elif p.kind == griffe.ParameterKind.var_positional:
+                parts.append(f"*{p.name}: {p.annotation}" if p.annotation else f"*{p.name}")
+            elif p.kind == griffe.ParameterKind.var_keyword:
+                parts.append(f"**{p.name}: {p.annotation}" if p.annotation else f"**{p.name}")
+            else:
+                token = f"{p.name}: {p.annotation}" if p.annotation else str(p.name)
+                default = getattr(p, "default", None)
+                if default is not None and p.kind not in (griffe.ParameterKind.var_positional, griffe.ParameterKind.var_keyword):
+                    token = f"{token} = {default}"
+                parts.append(token)
+        args = ", ".join(parts)
+        ret = f" -> {func.returns}:" if func.returns else ""
+        prefix = "async " if cls._is_async(func) else ""
+        for decorator in sorted(cls._decorator_names(func)):
+            prefix = f"{prefix}@{decorator} ".rstrip()
+        return f"{prefix}def {func.name}({args}){ret}"
 
     @staticmethod
     def _tokenize_signature(signature: str, link_map: dict[str, dict[str, str]] | None = None) -> str:
@@ -1286,7 +1420,92 @@ class AsciiDocApi:
         for block in blocks:
             nodes.extend(self._docstring_block_nodes(block, doc, heading_offset, link_map=link_map))
         nodes.extend(self._docstring_attribute_nodes(doc, heading_offset))
-        return nodes
+        return self._collapse_long_docstring_blocks(nodes, raw)
+
+    @staticmethod
+    def _docstring_content_rows(raw: str) -> int:
+        """Count the non-empty content rows of a cleaned docstring."""
+        if not raw:
+            return 0
+        cleaned = textwrap.dedent(str(raw)).strip()
+        return len([line for line in cleaned.splitlines() if line.strip()])
+
+    @classmethod
+    def _collapse_long_docstring_blocks(cls, blocks: Sequence[Node], raw: str) -> list[Node]:
+        """Collapse docstrings longer than the row threshold into a details element.
+
+        Docstrings whose cleaned content spans more than ``_MAX_COLLAPSED_DOCSTRING_ROWS``
+        rows are wrapped in a ``Collapsible`` node (rendered as a ``<details>`` element with
+        a summary) so long-form documentation collapses behind progressive disclosure. Docstrings
+        authored with heading structure are returned untouched.
+
+        [parameters]
+        `blocks` (list[Node]):: Typed ASG blocks emitted for the docstring.
+
+        `raw` (str):: Cleaned raw docstring text.
+
+        [returns]
+        `list[Node]`:: Blocks, optionally wrapped in a collapsible details element.
+        """
+        if not blocks:
+            return list(blocks)
+        if cls._docstring_content_rows(raw) <= _MAX_COLLAPSED_DOCSTRING_ROWS:
+            return list(blocks)
+        if any(getattr(block, "name", "") == "section" for block in blocks):
+            # Authored heading structure takes precedence over auto-collapse.
+            return list(blocks)
+        if any(not isinstance(block, Paragraph) for block in blocks):
+            # Structured content (parameters, returns cards, example sidebars, admonitions)
+            # keeps its top-level placement so progressive disclosure layouts stay intact.
+            return list(blocks)
+        title_text = next((line.strip() for line in str(raw).splitlines() if line.strip()), "Description")
+        if len(title_text) > 80:
+            title_text = title_text[:77].rstrip() + "..."
+        collapsible = Collapsible(title=Title(inlines=[Text(title_text)]), blocks=list(blocks))
+        collapsible.name = "collapsible"
+        return [collapsible]
+
+    def _docstring_rot_warnings(
+        self,
+        func: Any,
+        parsed: asciidocstring.AsciiDocStringDocument | None,
+    ) -> list[str]:
+        """Detect documentation rot between a docstring and the extracted signature.
+
+        Compares parameter names declared in the docstring's semantic model against the
+        parameter names present in the Griffe-extracted signature. A declaration the code
+        no longer carries is documentation rot: the docstring documents an API that the
+        implementation has since changed or removed.
+
+        [parameters]
+        `func` (Any):: Griffe function/attribute object being rendered.
+
+        `parsed` (asciidocstring.AsciiDocStringDocument | None):: Pre-parsed docstring semantic model.
+
+        [returns]
+        `list[str]`:: Human-readable drift messages; empty when no rot is detected.
+        """
+        warnings: list[str] = []
+        doc = parsed
+        if doc is None:
+            return warnings
+
+        actual_names: list[str] = []
+        for param in getattr(func, "parameters", None) or []:
+            name = getattr(param, "name", None)
+            if name:
+                actual_names.append(str(name))
+
+        declared_names: list[str] = []
+        for entry in list(getattr(doc, "parameters", None) or []):
+            name = str(getattr(entry, "name", "") or "").strip()
+            if name and name not in declared_names:
+                declared_names.append(name)
+
+        for name in declared_names:
+            if name not in actual_names:
+                warnings.append(f"Docstring declares parameter '{name}' but the signature has no such parameter.")
+        return warnings
 
     # ---- docstring parsing -------------------------------------------------
 
@@ -1404,6 +1623,7 @@ class AsciiDocApi:
                 content=content,
                 language=language,
                 is_interactive=content.lstrip().startswith(">>> "),
+                attributes=dict(attributes or {}),
             )
             sidebars.extend(cls._build_example_sidebars([example], heading_offset))
         return sidebars
@@ -1817,8 +2037,11 @@ class AsciiDocApi:
         if not code:
             return []
         language = str(getattr(example, "language", None) or "python")
-        listing = Listing(inlines=[Text(code)], attributes={"style": "source", "language": language})
-        if getattr(example, "is_interactive", False):
+        attributes: dict[str, Any] = {"style": "source", "language": language}
+        for key, value in (getattr(example, "attributes", None) or {}).items():
+            attributes[str(key)] = value
+        listing = Listing(inlines=[Text(code)], attributes=attributes)
+        if getattr(example, "is_interactive", False) and not attributes.get("role"):
             listing.attributes["role"] = "interactive"
         return [listing]
 
@@ -1889,6 +2112,12 @@ class AsciiDocApi:
         link_map = self._build_link_map(func)
         blocks: list[Node] = [self._signature_listing(self._build_signature_listing(func), link_map=link_map)]
         blocks.extend(self._docstring_nodes(func.docstring, level, parsed=parsed, link_map=link_map))
+        for warning in self._docstring_rot_warnings(func, parsed):
+            logger.warning(
+                "Documentation drift detected for %s: %s",
+                str(getattr(func, "name", None) or "unknown"),
+                warning,
+            )
         drawer = self._source_drawer(func)
         if drawer is not None:
             blocks.append(drawer)

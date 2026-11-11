@@ -549,6 +549,17 @@ def test_signature_container_and_source_drawer_rules():
     assert "max-height: 400px" in open_drawer_rule, "details.source-drawer[open] must cap its height (B7)"
     assert "overflow-y: auto" in open_drawer_rule, "details.source-drawer[open] must scroll its overflow (B7)"
 
+    collapsed_doc_rule = rules_by_selector.get("details.source-drawer.docstring-collapsed pre")
+    assert collapsed_doc_rule is not None, "Missing collapsed-docstring source listing rule (#24 follow-up)"
+    assert "min-height: 1.5em" in collapsed_doc_rule, "Collapsed docstring box must be a single line tall (#24 follow-up)"
+    assert "var(--bg-surface-subtle)" in collapsed_doc_rule, "Collapsed docstring box must use the surface tint (#24 follow-up)"
+    assert "var(--border-subtle)" in collapsed_doc_rule, "Collapsed docstring box must use the hairline border (#24 follow-up)"
+
+    expanded_doc_rule = rules_by_selector.get("details.source-drawer.docstring pre")
+    assert expanded_doc_rule is not None, "Missing expanded-docstring source listing rule (#24 follow-up)"
+    assert "var(--bg-surface-subtle)" in expanded_doc_rule, "Expanded docstring must use the surface tint (#24 follow-up)"
+    assert "var(--border-subtle)" in expanded_doc_rule, "Expanded docstring must use the hairline border (#24 follow-up)"
+
     assert ".theme-toggle" in rules_by_selector, "Missing .theme-toggle rule"
     toggle_rule = rules_by_selector[".theme-toggle"]
     assert "var(--border-color)" in toggle_rule, ".theme-toggle must use var(--border-color)"
@@ -844,6 +855,36 @@ def test_source_drawer_rotating_chevron_css():
     assert "rotate(45deg)" in open_rule, "Open-drawer chevron must rotate 90 degrees (#24)"
     closed_rule = rules_by_selector.get("details.source-drawer > summary::before")
     assert closed_rule is not None and "rotate(-45deg)" in closed_rule, "Closed-drawer chevron must exist (#24)"
+
+
+def test_source_docstring_fold_toggle_css() -> None:
+    """#24 follow-up: the in-place docstring fold is CSS-state driven (marker + hidden full listing)."""
+    css = _read_css()
+    rules = _extract_css_rules(css)
+    rules_by_selector = {sel: body for sel, body in rules}
+
+    collapsed_marker = rules_by_selector.get("details.source-drawer.docstring-collapsed #docstring-marker")
+    assert collapsed_marker is not None, "Missing collapsed marker-listing visibility rule (#24 follow-up)"
+    assert "display: block" in collapsed_marker, "Collapsed docstring must reveal the marker listing"
+
+    full_listing = rules_by_selector.get("details.source-drawer #docstring-full")
+    assert full_listing is not None, "Missing full-source listing visibility rule (#24 follow-up)"
+    assert "display: none" in full_listing, "Full source listing must ship hidden until expanded"
+
+    expanded_full = rules_by_selector.get("details.source-drawer.docstring #docstring-full")
+    assert expanded_full is not None, "Expanded docstring must reveal the full-source listing (#24 follow-up)"
+    assert "display: block" in expanded_full, "Expanded docstring must show the full-source listing"
+
+    collapsed_pre = rules_by_selector.get("details.source-drawer.docstring-collapsed pre")
+    assert collapsed_pre is not None, "Missing collapsed-docstring source listing rule (#24 follow-up)"
+    assert "cursor: pointer" in collapsed_pre, "Collapsed docstring line must be a pointer affordance"
+
+
+def test_source_docstring_fold_script() -> None:
+    """#24 follow-up: the in-place docstring fold is driven by a delegated click handler."""
+    content = SKELETON_PATH.read_text(encoding="utf-8")
+    assert "details.source-drawer" in content, "Skeleton must support source-drawer docstring folding"
+    assert "docstring-collapsed" in content, "Skeleton fold handler must toggle the docstring-collapsed state"
 
 
 def test_semantic_modifier_pill_rules():
