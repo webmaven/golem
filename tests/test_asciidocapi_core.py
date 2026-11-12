@@ -112,8 +112,10 @@ def root_func(val: int) -> str:
     mod = api.load_package("sample_pkg")
     assert mod.name == "sample_pkg"
 
-    doc = api.render_module(mod)
-    assert "= sample_pkg" in doc
+    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+
+    mod_blocks = api.render_module(mod)
+    doc = _nodes_to_adoc(mod_blocks)
     assert "Sample package root docstring." in doc
     assert "== root_func" in doc or "=== root_func" in doc
     assert "def root_func(val: int) -> str:" in doc
@@ -164,7 +166,9 @@ class Calculator:
     cls_obj = api.resolve_symbol("class_pkg.Calculator")
     assert cls_obj is not None
 
-    rendered = api.render_class(cls_obj)
+    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+
+    rendered = _nodes_to_adoc(api.render_class(cls_obj))
     assert "class Calculator" in rendered
     assert "A simple arithmetic calculator." in rendered
     assert "def add(self, a: float, b: float) -> float:" in rendered
@@ -190,7 +194,9 @@ class Greeter:
 
     api = AsciiDocApi(search_paths=[str(tmp_path)])
     # Render with summary depth
-    summary_doc = api.render_symbol("depth_pkg.Greeter", depth="summary")
+    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+
+    summary_doc = _nodes_to_adoc(api.render_symbol("depth_pkg.Greeter", depth="summary"))
     assert "class Greeter" in summary_doc
     assert "Greeting class." in summary_doc
 
@@ -244,7 +250,9 @@ def complex_fn(pos1: int, /, normal: str, default_val: float = 3.14, *args: int,
 
     api = AsciiDocApi(search_paths=[str(tmp_path)])
     func_obj = api.resolve_symbol("sig_pkg.complex_fn")
-    rendered = api.render_function(func_obj)
+    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+
+    rendered = _nodes_to_adoc(api.render_function(func_obj))
     assert "pos1: int, /, normal: str" in rendered
     assert "*args: int" in rendered
     assert "kw_only: bool = True" in rendered
@@ -275,7 +283,9 @@ class AsyncWorker:
 
     api = AsciiDocApi(search_paths=[str(tmp_path)])
     cls_obj = api.resolve_symbol("async_pkg.AsyncWorker")
-    rendered = api.render_class(cls_obj)
+    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+
+    rendered = _nodes_to_adoc(api.render_class(cls_obj))
     assert "is_running" in rendered
     assert "@staticmethod" in rendered
     assert "async def fetch_data" in rendered
@@ -323,12 +333,14 @@ def numpy_style(y: float) -> float:
     )
 
     api = AsciiDocApi(search_paths=[str(tmp_path)], options=ApiGenOptions(docstring_style="auto"))
-    g_rendered = api.render_symbol("doc_pkg.google_style")
-    assert "Google style function." in g_rendered
-    assert "[parameters]" in g_rendered or "`x`::" in g_rendered
-    assert "[returns]" in g_rendered or "`int`::" in g_rendered or "incremented value" in g_rendered
+    from golem.plugins.apidoc.core.api import _nodes_to_adoc
 
-    n_rendered = api.render_symbol("doc_pkg.numpy_style")
+    g_rendered = _nodes_to_adoc(api.render_symbol("doc_pkg.google_style"))
+    assert "Google style function." in g_rendered
+    assert "An integer input." in g_rendered
+    assert "incremented value" in g_rendered
+
+    n_rendered = _nodes_to_adoc(api.render_symbol("doc_pkg.numpy_style"))
     assert "NumPy style function." in n_rendered
 
 
@@ -429,3 +441,118 @@ def compute() -> None:
     offset_section = next((n for n in offset_nodes if n.name == "section"), None)
     if base_section and offset_section:
         assert getattr(offset_section, "level", 0) == getattr(base_section, "level", 0) + 1
+
+
+def test_get_asg_nodes_collapses_long_docstring_into_details(tmp_path):
+    """Long docstrings (>3 content rows) are wrapped in a collapsible details element."""
+    from asciidoctrine.nodes import Collapsible
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    pkg_dir = tmp_path / "collapse_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Collapse fixture."""\n\ndef long_description() -> None:\n'
+        '    """First row.\n\n'
+        "    Second row.\n\n"
+        "    Third row.\n\n"
+        "    Fourth row.\n"
+        '    """\n'
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    nodes = api.get_asg_nodes("collapse_pkg.long_description")
+    section = next((n for n in nodes if getattr(n, "name", "") == "section"), None)
+    assert section is not None, "Expected a typed Section node for the function"
+    blocks = list(getattr(section, "blocks", None) or [])
+    doc_blocks = blocks[1:]  # Skip the leading signature listing block.
+    assert doc_blocks, "Expected docstring blocks after the signature listing"
+    assert any(getattr(b, "name", "") == "collapsible" for b in doc_blocks), "Long docstring should collapse into a details element"
+
+    collapsible = next((b for b in doc_blocks if getattr(b, "name", "") == "collapsible"), None)
+    assert isinstance(collapsible, Collapsible)
+
+
+def test_get_asg_nodes_does_not_collapse_short_docstring(tmp_path):
+    """Docstrings within the row threshold pass through uncollapsed."""
+    from asciidoctrine.nodes import Paragraph
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    pkg_dir = tmp_path / "short_doc_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Short fixture."""\n\ndef brief() -> None:\n    """One row only."""\n    return None\n',
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    nodes = api.get_asg_nodes("short_doc_pkg.brief")
+    section = next((n for n in nodes if getattr(n, "name", "") == "section"), None)
+    assert section is not None
+    blocks = list(getattr(section, "blocks", None) or [])
+    doc_blocks = blocks[1:]
+    assert doc_blocks
+    assert all(getattr(b, "name", "") != "collapsible" for b in doc_blocks)
+    assert any(getattr(b, "name", "") == "paragraph" for b in doc_blocks)
+
+
+def test_docstring_rot_detected_against_signature(tmp_path):
+    """Docstrings declaring parameters absent from the code signature raise drift warnings."""
+    from golem.plugins.apidoc.core import ApiGenOptions, AsciiDocApi
+
+    pkg_dir = tmp_path / "rot_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Rot fixture."""\n\ndef compute(x: int) -> int:\n'
+        '    """Compute x.\n\n'
+        "    Args:\n"
+        "        x: The input.\n"
+        "        ghost: Phantom parameter.\n\n"
+        "    Returns:\n"
+        "        The result.\n"
+        '    """\n'
+        "    return int(x)\n",
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)], options=ApiGenOptions(docstring_style="google"))
+    fn = api.load_package("rot_pkg").functions["compute"]
+    parsed = api._parse_docstring(api._raw_docstring(fn.docstring))
+    warnings = api._docstring_rot_warnings(fn, parsed)
+    assert any("ghost" in warning for warning in warnings), warnings
+
+
+def test_function_node_warns_on_docstring_rot(tmp_path, caplog):
+    """The function node pipeline emits a documentation drift warning for stale docstrings."""
+    import logging
+
+    from asciidoctrine.nodes import Section
+    from golem.model import Node
+    from golem.plugins.apidoc.core import ApiGenOptions, AsciiDocApi
+
+    pkg_dir = tmp_path / "rot_warn_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Rot warn fixture."""\n\ndef compute(x: int) -> int:\n'
+        '    """Compute x.\n\n'
+        "    Args:\n"
+        "        x: The input.\n"
+        "        ghost: Phantom parameter.\n\n"
+        "    Returns:\n"
+        "        The result.\n"
+        '    """\n'
+        "    return int(x)\n",
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)], options=ApiGenOptions(docstring_style="google"))
+    fn = api.load_package("rot_warn_pkg").functions["compute"]
+    with caplog.at_level(logging.WARNING, logger="golem.plugins.apidoc"):
+        section = api._function_node(fn, "all", 2)
+    assert isinstance(section, Section)
+    assert isinstance(section, Node)
+    messages = [record.message for record in caplog.records if "Documentation drift detected" in record.message]
+    assert any("ghost" in message for message in messages), messages

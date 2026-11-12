@@ -204,14 +204,14 @@ def test_source_drawer_rendered_under_functions(tmp_path):
         nodes = AsciiDocApi(search_paths=[tmp_path]).get_asg_nodes("drawer_pkg")
         html = "\n".join(render_body(n) for n in nodes)
 
-        assert '<details class="source-drawer docstring">' in html, "Missing source drawer (#24)"
+        assert '<details class="source-drawer">' in html, "Missing source drawer (#24)"
         assert "<summary>View source</summary>" in html, "Missing 'View source' summary (#24)"
         assert '<pre class="highlight python">' in html, "Drawer must contain a highlighted Python listing (#24)"
         assert '<span class="k">def</span>' in html, "Drawer source must carry Pygments token spans (#24)"
         assert '<span class="nf">start</span>' in html, "Drawer source must contain the function name (#24)"
 
         # The drawer is the LAST block of the member section: after the docstring.
-        drawer_idx = html.find('<details class="source-drawer docstring">')
+        drawer_idx = html.find('<details class="source-drawer">')
         doc_idx = html.find("<p>Start it.</p>")
         assert doc_idx != -1 and doc_idx < drawer_idx, "Source drawer must follow the docstring (#24)"
     finally:
@@ -252,25 +252,25 @@ def test_source_drawer_collapses_long_docstring(tmp_path):
         html = "\n".join(render_body(n) for n in nodes)
         drawer_start = html.find('<details class="source-drawer')
         drawer_html = html[drawer_start:] if drawer_start != -1 else html
-        assert "docstring-collapsed" in drawer_html, (
-            "Collapsed source drawers must carry the docstring-collapsed state (#24 follow-up)"
-        )
-        marker_idx = drawer_html.find("docstring-marker")
-        full_idx = drawer_html.find("docstring-full")
-        assert marker_idx != -1 and full_idx != -1, (
-            "Collapsed source drawers must keep a hidden full-source listing for in-place expansion"
-        )
-        marker_listing_html = drawer_html[marker_idx:full_idx]
-        full_listing_html = drawer_html[full_idx:]
-        assert "Process the input data." not in marker_listing_html, "Long docstrings must not be dumped into the listing"
-        assert "Process the input data." in full_listing_html, "Full source must be retained for in-place docstring expansion"
+        fold_idx = drawer_html.find('<details class="docstring-fold">')
+        assert fold_idx != -1, "Collapsed source drawers must render the nested docstring fold (#24 follow-up)"
+        fold_end = drawer_html.find("</details>", fold_idx)
+        assert fold_end != -1, "Collapsed source drawers must close the docstring fold (#24 follow-up)"
+        fold_html = drawer_html[fold_idx:fold_end]
+        assert "[+ 4 line docstring]" in fold_html, "Collapsed source drawers must carry the collapse marker summary (#24 follow-up)"
+        assert "Process the input data." in fold_html, "Full docstring must be retained inside the fold for in-place expansion"
+        before_html = drawer_html[:fold_idx]
+        assert '<span class="nf">process_data</span>' in before_html, "Source code before the docstring must stay visible outside the fold"
+        after_html = drawer_html[fold_end:]
+        assert '<span class="k">return</span>' in after_html, "Source code after the docstring must stay visible outside the fold"
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))
 
 
 def test_source_drawer_collapses_long_docstring_marker() -> None:
-    """The one-line collapse marker replaces long docstrings in source listings."""
+    """The one-line collapse marker rides on the nested docstring fold summary."""
+
     from golem.plugins.apidoc import AsciiDocApi
 
     class _LongDoc:
@@ -289,14 +289,20 @@ def test_source_drawer_collapses_long_docstring_marker() -> None:
 
     drawer = AsciiDocApi._source_drawer(_LongDoc())
     assert drawer is not None
-    listing = drawer.blocks[0]
-    content = "\n".join(str(getattr(child, "value", child)) for child in listing.inlines)
-    assert "[+ 4 line docstring]" in content, "Long docstrings must collapse to a one-line marker"
-    assert "Process the input data." not in content, "Long docstrings must not be dumped into the listing"
-    assert len(drawer.blocks) == 2, "Collapsed drawers must keep a hidden full-source listing for in-place expansion"
-    full_listing = drawer.blocks[1]
-    full_content = "\n".join(str(getattr(child, "value", child)) for child in full_listing.inlines)
-    assert "Process the input data." in full_content, "Full source must be retained for in-place docstring expansion"
+    assert len(drawer.blocks) == 3, "Long-docstring drawers must emit code listing, docstring fold, and code listing"
+    code_before = drawer.blocks[0]
+    content_before = "\n".join(str(getattr(child, "value", child)) for child in code_before.inlines)
+    assert "def process_data" in content_before, "Code before the docstring must be retained outside the fold"
+    docstring_fold = drawer.blocks[1]
+    assert docstring_fold.name == "docstring-fold", "Long docstrings must nest a docstring fold"
+    assert docstring_fold.attributes.get("docstring-marker") == "[+ 4 line docstring]", "Long docstrings must carry the one-line collapse marker"
+    docstring_listing = docstring_fold.blocks[0]
+    content_docstring = "\n".join(str(getattr(child, "value", child)) for child in docstring_listing.inlines)
+    assert "Process the input data." in content_docstring, "Full docstring must be retained inside the fold for in-place expansion"
+    assert "[+ " not in content_docstring, "Collapse marker must ride on the fold summary, not the docstring"
+    code_after = drawer.blocks[2]
+    content_after = "\n".join(str(getattr(child, "value", child)) for child in code_after.inlines)
+    assert 'return {"count": len(data)}' in content_after, "Code after the docstring must be retained outside the fold"
 
 
 def test_source_drawer_keeps_short_docstring() -> None:
@@ -313,7 +319,7 @@ def test_source_drawer_keeps_short_docstring() -> None:
     assert "Start it." in content
     assert "[+ " not in content
     assert "docstring-collapsed" not in drawer.attributes
-    assert drawer.attributes.get("docstring") is True, "Short docstrings must flag the expanded state"
+    assert "docstring" not in drawer.attributes, "Short docstrings must not carry docstring state flags"
 
 
 def test_glyph_classification_all_kinds(tmp_path):

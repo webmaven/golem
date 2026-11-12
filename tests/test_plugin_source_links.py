@@ -261,3 +261,42 @@ provider = "github"
     assert plugin.branch == "staging"
     assert plugin.docs_dir == "documentation"
     assert plugin.provider == "github"
+
+
+def test_source_links_plugin_generated_apidoc_page_targets_module_source(tmp_path):
+    """Generated API pages edit/view the Python module that carries the docstrings."""
+    source_module = tmp_path / "src" / "golem" / "model" / "__init__.py"
+    source_module.parent.mkdir(parents=True)
+    source_module.write_text('"""Golem model."""\n', encoding="utf-8")
+
+    plugin = SourceLinksPlugin(
+        repo_url="https://github.com/webmaven/golem",
+        branch="main",
+        docs_dir="content",
+        api_output_dir="api",
+        root_dir=tmp_path,
+    )
+
+    context = {"current_path": "content/api/golem/model.adoc"}
+    result = plugin.on_template_context(context, tmp_path / "content" / "api" / "golem" / "model.adoc")
+
+    assert result["source_edit_url"] == "https://github.com/webmaven/golem/edit/main/src/golem/model/__init__.py"
+    assert result["source_view_url"] == "https://github.com/webmaven/golem/blob/main/src/golem/model/__init__.py"
+    assert result["source_url"] == "https://github.com/webmaven/golem/blob/main/src/golem/model/__init__.py"
+    assert "content/api/golem" not in str(result["source_edit_url"])
+
+
+def test_source_links_plugin_generated_apidoc_member_index_unchanged(tmp_path):
+    """The generated member index is not a module page and keeps its default source link."""
+    plugin = SourceLinksPlugin(
+        repo_url="https://github.com/webmaven/golem",
+        branch="main",
+        docs_dir="content",
+        api_output_dir="api",
+        root_dir=tmp_path,
+    )
+
+    context = {"current_path": "content/api/index.adoc"}
+    result = plugin.on_template_context(context, tmp_path / "content" / "api" / "index.adoc")
+
+    assert result["source_edit_url"] == "https://github.com/webmaven/golem/edit/main/content/api/index.adoc"

@@ -228,6 +228,57 @@ def _resolve_relative_doc_path(
     return rel_str
 
 
+def _generated_api_source_module(
+    rel_path: str,
+    *,
+    api_output_dir: str | None = None,
+    root_dir: Path | None = None,
+) -> str | None:
+    """Map a generated API documentation page path to its source module file.
+
+    Generated API pages are written as ``<api_output_dir>/<dotted module path>.adoc``
+    (for example ``api/golem/model.adoc`` for module ``golem.model``). Such files only
+    exist at build time; the canonical source of truth for the docstrings they embed is
+    the Python module itself. This helper resolves the repository-relative source module
+    path so source links can point readers at the code that actually carries the docs.
+
+    Returns ``None`` when *rel_path* does not look like a generated API page (for example
+    authored content pages or the member index), leaving source links untouched.
+
+    [parameters]
+    `rel_path` (str):: Repository-relative documentation path (POSIX separators).
+
+    [returns]
+    `str | None`:: Repository-relative source module path, or None when unmapped.
+    """
+    api_out = (api_output_dir or "api").strip("/")
+    parts = [p for p in (rel_path or "").split("/") if p not in ("", ".")]
+    if not api_out or api_out not in parts:
+        return None
+    api_index = parts.index(api_out)
+    remainder = parts[api_index + 1 :]
+    if not remainder:
+        return None
+    filename = remainder[-1]
+    if not filename.endswith(".adoc") or filename == "index.adoc":
+        return None
+    module_path = "/".join(remainder[:-1])
+    module_name = f"{module_path}.{filename[: -len('.adoc')]}" if module_path else filename[: -len(".adoc")]
+
+    package_path = module_name.replace(".", "/")
+    candidates = [
+        f"src/{package_path}.py",
+        f"src/{package_path}/__init__.py",
+        f"{package_path}.py",
+        f"{package_path}/__init__.py",
+    ]
+    base = root_dir if root_dir is not None else Path.cwd()
+    for candidate in candidates:
+        if (base / candidate).exists():
+            return candidate
+    return candidates[0]
+
+
 class SourceLinksPlugin(GolemPlugin):
     """Golem plugin providing canonical repository view and edit links in page template contexts.
 
@@ -255,6 +306,7 @@ class SourceLinksPlugin(GolemPlugin):
         edit_url_template: str | None = None,
         view_url_template: str | None = None,
         root_dir: Path | None = None,
+        api_output_dir: str = "api",
         **extra: Any,
     ) -> None:
         super().__init__(
@@ -267,6 +319,7 @@ class SourceLinksPlugin(GolemPlugin):
             **extra,
         )
         self.root_dir = root_dir.resolve() if root_dir else Path.cwd().resolve()
+        self.api_output_dir = (api_output_dir or "api").strip("/")
 
         # 1. Resolve repo_url
         if repo_url:
@@ -339,6 +392,7 @@ class SourceLinksPlugin(GolemPlugin):
             edit_url_template=edit_url_template,
             view_url_template=view_url_template,
             root_dir=root_dir,
+            api_output_dir=(source_links_cfg.get("api_output_dir") or getattr(config, "api_output_dir", None) or "api"),
         )
 
     def _format_url(self, template: str | None, default_pattern: str, file_path: str) -> str:
@@ -383,6 +437,18 @@ class SourceLinksPlugin(GolemPlugin):
             root_dir=self.root_dir,
             current_path=current_path,
         )
+
+        # Generated API pages (written under the API output dir) only exist at build
+        # time; their "edit this page" / "view source" links should target the Python
+        # module that actually carries the embedded docstrings instead of the generated
+        # AsciiDoc file.
+        generated_source = _generated_api_source_module(
+            file_path,
+            api_output_dir=self.api_output_dir,
+            root_dir=self.root_dir,
+        )
+        if generated_source:
+            file_path = generated_source
 
         if self.provider == "gitlab":
             default_edit = "{repo_url}/-/edit/{branch}/{doc_path}"

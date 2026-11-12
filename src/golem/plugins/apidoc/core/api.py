@@ -1074,32 +1074,23 @@ class AsciiDocApi:
         return len([line for line in inner.splitlines() if line.strip()])
 
     @staticmethod
-    def _source_with_collapsed_docstring(source: str, rows: int) -> str:
-        """Replace the docstring region of *source* with a one-line collapse marker."""
-        span = AsciiDocApi._source_docstring_span(source)
-        if span is None:
-            return source
-        prefix = source[: span.start()]
-        suffix = source[span.end() :]
-        marker = _COLLAPSED_DOCSTRING_MARKER_TEMPLATE.format(count=rows)
-        return f"{prefix}{marker}{suffix}"
-
-    @staticmethod
     def _source_drawer(func: Any) -> Open | None:
-        """Represent a member's raw source as a collapsed-by-default drawer (#24).
+        """Represent a member's raw source as a closed-by-default source drawer (#24).
 
-        Emits a renamed Open node wrapping a syntax-highlighted Python listing; the
-        `source-drawer.html` template supplies the ``<details>``/``<summary>``
-        chrome. Returns None when there is no source to show.
+        Emits a renamed ``Open`` node (``source-drawer``) that the ``source-drawer.html``
+        template renders as a ``<details>``/``<summary>`` drawer which is closed by default
+        and opens to reveal the source listing.
 
-        Docstrings longer than `_MAX_COLLAPSED_DOCSTRING_ROWS` content rows are
-        redundant with the richly rendered member documentation, so the raw source
-        handed to the listing swaps the docstring for a one-line collapse marker
-        (``[+ N line docstring]``) instead of dumping the full text into the listing.
+        Docstrings longer than ``_MAX_COLLAPSED_DOCSTRING_ROWS`` content rows are
+        redundant with the richly rendered member documentation, so the docstring is
+        wrapped in a nested ``docstring-fold`` ``<details>`` whose summary carries the
+        one-line collapse marker (``[+ N line docstring]``) and whose content holds the
+        full docstring. The code surrounding the docstring stays outside the fold, so the
+        rest of the source is always visible once the source drawer is open and only the
+        docstring toggles (click the marker summary to reveal it in place).
 
-        When collapsed, the drawer additionally carries a second, hidden listing with
-        the full source so the docstring can later be expanded in place by the reader
-        (click the collapsed marker line) without leaving the source listing.
+        Docstrings within the threshold, and sources without a docstring, render the full
+        source listing with no fold at all.
         """
         try:
             source = str(getattr(func, "source", "") or "").strip()
@@ -1109,39 +1100,47 @@ class AsciiDocApi:
             return None
         try:
             rows = AsciiDocApi._source_docstring_rows(source)
-            content = source
-            collapsed = rows > _MAX_COLLAPSED_DOCSTRING_ROWS
-            if collapsed:
-                content = AsciiDocApi._source_with_collapsed_docstring(source, rows)
-            listing_attributes: dict[str, Any] = {"style": "source", "language": "python"}
-            if collapsed:
-                # Long docstrings are replaced by a one-line `[+ N line docstring]`
-                # marker inside the listing; the drawer flags the collapsed state so
-                # the listing renders as a single-line box. A second, hidden listing
-                # carries the full source so the docstring can later be expanded in
-                # place (click the marker line) without re-fetching anything.
-                marker_listing = Listing(
-                    inlines=[Text(content)],
-                    attributes={**listing_attributes, "id": "docstring-marker"},
+            source_listing_attributes: dict[str, Any] = {"style": "source", "language": "python"}
+            if rows > _MAX_COLLAPSED_DOCSTRING_ROWS:
+                span = AsciiDocApi._source_docstring_span(source)
+                before = source[: span.start()] if span is not None else source
+                docstring = source[span.start() : span.end()] if span is not None else source
+                after = source[span.end() :] if span is not None else source
+                blocks: list[Node] = []
+                if before.strip():
+                    blocks.append(
+                        Listing(
+                            inlines=[Text(before)],
+                            attributes={**source_listing_attributes, "id": "source-before"},
+                        )
+                    )
+                docstring_listing = Listing(
+                    inlines=[Text(docstring)],
+                    attributes={**source_listing_attributes, "id": "docstring-full"},
                 )
-                full_listing = Listing(
-                    inlines=[Text(source)],
-                    attributes={**listing_attributes, "id": "docstring-full"},
-                )
-                drawer = Open(blocks=[marker_listing, full_listing])
+                docstring_fold = Open(blocks=[docstring_listing])
+                docstring_fold.name = "docstring-fold"
+                docstring_fold.attributes["docstring-marker"] = _COLLAPSED_DOCSTRING_MARKER_TEMPLATE.format(count=rows)
+                blocks.append(docstring_fold)
+                if after.strip():
+                    blocks.append(
+                        Listing(
+                            inlines=[Text(after)],
+                            attributes={**source_listing_attributes, "id": "source-after"},
+                        )
+                    )
+                drawer = Open(blocks=blocks)
                 drawer.name = "source-drawer"
-                drawer.attributes["docstring-collapsed"] = True
-            else:
-                listing = Listing(
-                    inlines=[Text(content)],
-                    attributes={**listing_attributes, "id": "docstring-full"},
-                )
-                drawer = Open(blocks=[listing])
-                drawer.name = "source-drawer"
-                if rows > 0:
-                    # Docstrings within the threshold render in full; flag the expanded
-                    # state so the listing can mark the docstring extent.
-                    drawer.attributes["docstring"] = True
+                return drawer
+            drawer = Open(
+                blocks=[
+                    Listing(
+                        inlines=[Text(source)],
+                        attributes={**source_listing_attributes, "id": "docstring-full"},
+                    ),
+                ],
+            )
+            drawer.name = "source-drawer"
             return drawer
         except Exception:
             return None
