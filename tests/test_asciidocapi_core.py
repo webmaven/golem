@@ -755,3 +755,30 @@ def test_base_names_ignores_unresolvable_bases():
             raise RuntimeError("boom")
 
     assert AsciiDocApi._base_names(_RaisingBases()) == set()
+
+
+def test_docstring_pills_none_returns_empty():
+    """_docstring_pills returns no pills when there is no parsed document."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._docstring_pills(None) == []
+
+
+def test_symbol_glyph_module_kind_returns_none():
+    """_symbol_glyph returns no glyph for module-like objects."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._symbol_glyph(SimpleNamespace(kind="module")) is None
+
+
+def test_symbol_glyph_typeddict_class_uses_type_glyph():
+    """_symbol_glyph maps a TypedDict subclass to the 'Type' glyph."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    class _TypedDict:
+        kind = "class"
+        bases = ("TypedDict",)
+
+    assert AsciiDocApi._symbol_glyph(_TypedDict())["label"] == "Type"
