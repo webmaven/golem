@@ -552,3 +552,158 @@ def test_tokenize_signature_external_intersphinx_token():
 
     # Local unresolved token should remain a plain span.
     assert '<span class="ast-token">None</span>' in html
+
+
+def test_parse_objects_inv_malformed_line_is_skipped():
+    """Lines with fewer than five fields are ignored during parsing."""
+    from golem.plugins.apidoc.core.intersphinx import parse_objects_inv
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = (
+        b"Good py:class 1 page.html#good -\n"
+        b"shortline\n"
+        b"AnotherThing py:class 1 page2.html#another -"
+    )
+    data = header + zlib.compress(body)
+    result = parse_objects_inv(data)
+
+    assert "Good" in result
+    assert "AnotherThing" in result
+    assert "shortline" not in result
+
+
+def test_parse_objects_inv_raw_deflate_fallback():
+    """Inventories using raw deflate (no zlib wrapper) are decompressed."""
+    from golem.plugins.apidoc.core.intersphinx import parse_objects_inv
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"RawDeflateClass py:class 1 page.html#raw -"
+    compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+    data = header + compressor.compress(body) + compressor.flush()
+    result = parse_objects_inv(data)
+
+    assert "RawDeflateClass" in result
+    assert result["RawDeflateClass"]["uri"] == "page.html#raw"
+
+
+def test_fetch_objects_inv_http_error_returns_message(monkeypatch):
+    """HTTP errors from the inventory fetch produce a descriptive error."""
+    import urllib.error
+
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    def boom(req, timeout=30):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", None, None)
+
+    monkeypatch.setattr("urllib.request.urlopen", boom)
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+
+    assert inventory == {}
+    assert error is not None
+    assert "HTTP 404" in error
+
+
+def test_fetch_objects_inv_url_error_returns_message(monkeypatch):
+    """URLError from the inventory fetch produces a descriptive error."""
+    import urllib.error
+
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    def boom(req, timeout=30):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr("urllib.request.urlopen", boom)
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+
+    assert inventory == {}
+    assert error is not None
+    assert "cannot reach" in error
+
+
+def test_fetch_objects_inv_parse_failure_returns_error(monkeypatch):
+    """A parse failure while fetching the inventory produces a descriptive error."""
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    def boom(*args, **kwargs):
+        raise ValueError("bad inventory")
+
+    monkeypatch.setattr("golem.plugins.apidoc.core.intersphinx.parse_objects_inv", boom)
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+
+    assert inventory == {}
+    assert error is not None
+    assert "failed to parse" in error
+
+
+def test_fetch_objects_inv_absolute_path_uri_prefixes_base(monkeypatch):
+    """Absolute-path inventory URIs are prefixed with the base URL origin."""
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    import zlib
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"SomeClass py:class 1 /library/someclass.html#someclass -\n"
+    data = header + zlib.compress(body)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return data
+
+    def fake_urlopen(req, timeout=30):
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+
+    assert error is None
+    assert "SomeClass" in inventory
+    assert inventory["SomeClass"]["uri"] == "https://docs.python.org/library/someclass.html#someclass"
+
+
+def test_fetch_objects_inv_skips_entries_with_empty_uri(monkeypatch):
+    """Inventory entries whose URI is empty are skipped."""
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    import zlib
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"SomeClass py:class 1 page.html#someclass -\nEmptyThing py:class 1  -\n"
+    data = header + zlib.compress(body)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return data
+
+    def fake_urlopen(req, timeout=30):
+        return FakeResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+
+    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+
+    assert error is None
+    assert "SomeClass" in inventory
+    assert inventory["SomeClass"]["uri"] == "https://docs.python.org/3/page.html#someclass"
+    # Entries with an empty URI are skipped during prefixing.
+    assert inventory["EmptyThing"]["uri"] == ""

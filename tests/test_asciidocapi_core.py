@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def test_zero_golem_dependencies_in_core_static():
     """Verify statically via AST that src/golem/plugins/apidoc/core/ has NO imports
@@ -556,3 +558,177 @@ def test_function_node_warns_on_docstring_rot(tmp_path, caplog):
     assert isinstance(section, Node)
     messages = [record.message for record in caplog.records if "Documentation drift detected" in record.message]
     assert any("ghost" in message for message in messages), messages
+
+
+def test_generate_all_docs_loads_intersphinx_inventory(monkeypatch, tmp_path):
+    """generate_all_docs merges fetched intersphinx inventories into the link map."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+    from golem.plugins.apidoc.core import intersphinx as intersphinx_module
+
+    pkg_dir = tmp_path / "all_docs_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""All docs fixture."""\n', encoding="utf-8")
+
+    inventory = {
+        "pathlib.Path": {
+            "domain": "py",
+            "type": "class",
+            "priority": "1",
+            "uri": "https://docs.python.org/3/library/pathlib.html#pathlib.Path",
+            "display": "Path",
+        },
+    }
+
+    def fake_fetch(url, timeout=30):
+        return inventory, None
+
+    monkeypatch.setattr(intersphinx_module, "fetch_objects_inv", fake_fetch)
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    docs = api.generate_all_docs(
+        packages=["all_docs_pkg"],
+        output_dir=tmp_path / "out",
+        search_paths=[str(tmp_path)],
+        intersphinx_mapping={"python": ("https://docs.python.org/3", "")},
+    )
+
+    assert docs["index.adoc"]
+    assert "pathlib.Path" in api.intersphinx_inventory
+
+
+def test_load_package_raises_when_loaded_object_is_not_a_module(monkeypatch, tmp_path):
+    """load_package raises a TypeError when the loader resolves a non-module."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    monkeypatch.setattr(api._loader, "load", lambda name: "not-a-module")
+
+    with pytest.raises(TypeError):
+        api.load_package("whatever_module")
+
+
+def test_render_symbol_unsupported_type_raises():
+    """render_symbol raises a TypeError for unsupported symbol kinds."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    api = AsciiDocApi(search_paths=["src"])
+    api.resolve_symbol = lambda symbol_path: object()
+
+    with pytest.raises(TypeError):
+        api.render_symbol("whatever.Symbol")
+
+
+def test_generate_package_docs_full_format_renders_submodules(tmp_path):
+    """generate_package_docs with format="full" emits one adoc per submodule."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    subpkg_dir = tmp_path / "subpkg"
+    subpkg_dir.mkdir()
+    (subpkg_dir / "__init__.py").write_text('"""Sub package."""\n', encoding="utf-8")
+    (subpkg_dir / "child.py").write_text(
+        '"""Child module."""\n\n\ndef child_func() -> None:\n    """Child func."""\n',
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    docs = api.generate_package_docs("subpkg", format="full")
+
+    assert "subpkg.adoc" in docs
+    assert "subpkg/child.adoc" in docs
+
+
+def test_generate_package_docs_macro_format_renders_submodules(tmp_path):
+    """generate_package_docs with format="macro" emits one macro call per module."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    subpkg_dir = tmp_path / "subpkg"
+    subpkg_dir.mkdir()
+    (subpkg_dir / "__init__.py").write_text('"""Sub package."""\n', encoding="utf-8")
+    (subpkg_dir / "child.py").write_text('"""Child module."""\n', encoding="utf-8")
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    docs = api.generate_package_docs("subpkg")
+
+    assert docs == {
+        "subpkg.adoc": "golem.apidoc::subpkg[depth=all]\n",
+        "subpkg/child.adoc": "golem.apidoc::subpkg.child[depth=all]\n",
+    }
+
+
+def test_decorator_names_fall_back_to_source():
+    """_decorator_names falls back to source parsing when decorators are absent."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    source = "@dataclass\n@some.module.thing\nclass Foo:\n    pass\n"
+    obj = SimpleNamespace(source=source)
+    names = AsciiDocApi._decorator_names(obj)
+    assert "dataclass" in names
+    assert "thing" in names
+
+
+def test_is_async_falls_back_to_source():
+    """_is_async falls back to source parsing when labels are unavailable."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    class _RaisingLabels:
+        @property
+        def labels(self):
+            raise RuntimeError("boom")
+
+    obj = SimpleNamespace(labels=_RaisingLabels(), source="async def fetch() -> None:\n    ...")
+    assert AsciiDocApi._is_async(obj) is True
+
+    plain = SimpleNamespace(source="def fetch() -> None:\n    ...")
+    assert AsciiDocApi._is_async(plain) is False
+
+
+def test_generate_all_docs_includes_member_index(tmp_path):
+    """generate_all_docs emits module docs plus a member index page."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    pkg_dir = tmp_path / "all_docs_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""All docs fixture."""\n\n\nclass Widget:\n    """A widget."""\n',
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    docs = api.generate_all_docs(
+        packages=["all_docs_pkg"],
+        output_dir=tmp_path / "out",
+        search_paths=[str(tmp_path)],
+    )
+
+    assert "all_docs_pkg.adoc" in docs
+    assert "index.adoc" in docs
+    assert isinstance(docs["index.adoc"], str)
+    assert "= API Member Index" in docs["index.adoc"]
+
+
+def test_generate_all_docs_full_format_emits_hand_rolled_docs(tmp_path):
+    """generate_all_docs with format="full" emits hand-rolled AsciiDoc source."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    pkg_dir = tmp_path / "all_docs_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""All docs fixture."""\n\n\nclass Widget:\n    """A widget."""\n',
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)])
+    docs = api.generate_all_docs(
+        packages=["all_docs_pkg"],
+        output_dir=tmp_path / "out",
+        search_paths=[str(tmp_path)],
+        format="full",
+    )
+
+    assert "all_docs_pkg.adoc" in docs
+    assert "index.adoc" in docs
+    assert "Widget" in docs["all_docs_pkg.adoc"]
