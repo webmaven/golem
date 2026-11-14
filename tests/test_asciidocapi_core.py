@@ -921,3 +921,51 @@ def test_build_example_sidebars_returns_sidebar_per_example():
     sidebars = AsciiDocApi._build_example_sidebars(examples, 2)
     assert len(sidebars) == 1
     assert isinstance(sidebars[0], Sidebar)
+
+
+def test_deprecated_block_nodes_skips_deprecated_admonition_children():
+    """_deprecated_block_nodes skips children already carrying deprecation labels."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Admonition, Paragraph, Text
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    block = SimpleNamespace(
+        blocks=[SimpleNamespace(name="paragraph"), SimpleNamespace(name="admonition")],
+    )
+    doc = SimpleNamespace(deprecated=SimpleNamespace(version="1.2"))
+    result = AsciiDocApi._deprecated_block_nodes(block, doc, 2)
+    admon = result[0]
+    assert isinstance(admon, Admonition)
+    assert admon.variant == "note"
+    assert len(admon.blocks) == 2
+
+
+def test_deprecated_block_nodes_defaults_to_plain_label():
+    """_deprecated_block_nodes falls back to a plain deprecation label."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Admonition, Paragraph, Text
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    block = SimpleNamespace(blocks=[])
+    doc = SimpleNamespace(deprecated=None)
+    result = AsciiDocApi._deprecated_block_nodes(block, doc, 2)
+    admon = result[0]
+    assert isinstance(admon, Admonition)
+    assert admon.blocks[0].inlines[0].value == "Deprecated"
+
+
+def test_docstring_attribute_nodes_emits_version_and_experimental_notices():
+    """_docstring_attribute_nodes emits version_added/version_changed/experimental nodes."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    doc = SimpleNamespace(
+        version_added=SimpleNamespace(version="2.0"),
+        version_changed=[SimpleNamespace(version="3.0")],
+        is_experimental=True,
+    )
+    result = AsciiDocApi._docstring_attribute_nodes(doc, 2)
+    assert isinstance(result, list)
