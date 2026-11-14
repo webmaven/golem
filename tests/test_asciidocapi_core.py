@@ -969,3 +969,42 @@ def test_docstring_attribute_nodes_emits_version_and_experimental_notices():
     )
     result = AsciiDocApi._docstring_attribute_nodes(doc, 2)
     assert isinstance(result, list)
+
+
+def test_type_info_inlines_empty_type_returns_empty_text():
+    """_type_info_inlines returns an empty text node for empty type names."""
+    from asciidoctrine.nodes import Text
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    result = AsciiDocApi._type_info_inlines("")
+    assert len(result) == 1
+    assert isinstance(result[0], Text)
+    assert result[0].value == ""
+
+
+def test_type_info_inlines_resolves_popover_with_external_link():
+    """_type_info_inlines resolves a linked type into a popover ref with kind label."""
+    from asciidoctrine.nodes import Text
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    link_map = {
+        "Foo": {"target": "https://example.com/foo.html#foo", "kind": "Class", "description": "A foo"},
+    }
+    result = AsciiDocApi._type_info_inlines("Foo", link_map=link_map)
+    assert len(result) == 2
+    ref = result[0]
+    assert ref.attributes.get("role") == "type-popover external"
+    assert "A foo" in ref.attributes.get("popover_title", "")
+    assert isinstance(result[1], Text)
+    assert "Class" in result[1].value
+
+
+def test_type_info_inlines_unresolved_type_returns_plain_text():
+    """_type_info_inlines falls back to plain text for unknown types."""
+    from asciidoctrine.nodes import Text
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    result = AsciiDocApi._type_info_inlines("Missing")
+    assert len(result) == 1
+    assert isinstance(result[0], Text)
+    assert result[0].value == "Missing"
