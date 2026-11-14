@@ -859,3 +859,65 @@ def test_description_blocks_uses_entry_default():
     result = AsciiDocApi._description_blocks(item, entry, 2)
     assert isinstance(result, list) and len(result) == 1
     assert isinstance(result[0], Paragraph)
+
+
+def test_build_source_nodes_empty_code_returns_empty():
+    """_build_source_nodes returns no nodes for empty source."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._build_source_nodes("", SimpleNamespace()) == []
+
+
+def test_build_source_nodes_flags_interactive():
+    """_build_source_nodes flags interactive example listings with a role."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Listing
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    example = SimpleNamespace(language="python", attributes={}, is_interactive=True)
+    result = AsciiDocApi._build_source_nodes("print()", example)
+    assert len(result) == 1
+    assert isinstance(result[0], Listing)
+    assert result[0].attributes.get("role") == "interactive"
+
+
+def test_build_source_nodes_merges_example_attributes():
+    """_build_source_nodes merges example attributes into the listing."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    example = SimpleNamespace(language="bash", attributes={"id": "ex-1"}, is_interactive=False)
+    result = AsciiDocApi._build_source_nodes("echo hi", example)
+    assert len(result) == 1
+    assert result[0].attributes.get("id") == "ex-1"
+    assert result[0].attributes.get("language") == "bash"
+
+
+def test_build_example_sidebars_skips_empty_examples():
+    """_build_example_sidebars skips examples that produce no blocks."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    sidebars = AsciiDocApi._build_example_sidebars([SimpleNamespace(content="")], 2)
+    assert sidebars == []
+
+
+def test_build_example_sidebars_returns_sidebar_per_example():
+    """_build_example_sidebars builds one sidebar per non-empty example."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Sidebar
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    examples = [
+        SimpleNamespace(content="print()", language="python", attributes={}, is_interactive=False),
+        SimpleNamespace(content="", language="python", attributes={}, is_interactive=False),
+    ]
+    sidebars = AsciiDocApi._build_example_sidebars(examples, 2)
+    assert len(sidebars) == 1
+    assert isinstance(sidebars[0], Sidebar)
