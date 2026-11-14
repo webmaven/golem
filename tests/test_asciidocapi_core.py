@@ -814,3 +814,48 @@ def test_link_target_imported_without_resolvable_target():
     member = SimpleNamespace(is_imported=True, name="Foo", path="pkg.Foo")
     result = AsciiDocApi._link_target(member, "golem.plugins")
     assert "#foo" in result
+
+
+def test_description_list_without_items_returns_empty():
+    """_description_list returns no nodes when the list has no items."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._description_list(SimpleNamespace(items=[]), [], 2) == []
+
+
+def test_description_list_uses_plain_item_without_entry():
+    """_description_list keeps items that no semantic entry claims verbatim."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    item = SimpleNamespace(terms=[], blocks=[])
+    result = AsciiDocApi._description_list(SimpleNamespace(items=[item]), [], 2)
+    assert len(result) == 1
+
+
+def test_description_blocks_uses_item_blocks():
+    """_description_blocks prefers the item's own parsed blocks."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    item = SimpleNamespace(blocks=["block"])
+    entry = SimpleNamespace(description="ignored", default=None)
+    assert AsciiDocApi._description_blocks(item, entry, 2) == ["block"]
+
+
+def test_description_blocks_uses_entry_default():
+    """_description_blocks falls back to the entry default when description is empty."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+    from asciidoctrine.nodes import Paragraph
+
+    item = SimpleNamespace(blocks=None)
+    entry = SimpleNamespace(description="", default=3)
+    result = AsciiDocApi._description_blocks(item, entry, 2)
+    assert isinstance(result, list) and len(result) == 1
+    assert isinstance(result[0], Paragraph)
