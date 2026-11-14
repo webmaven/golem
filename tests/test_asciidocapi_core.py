@@ -782,3 +782,35 @@ def test_symbol_glyph_typeddict_class_uses_type_glyph():
         bases = ("TypedDict",)
 
     assert AsciiDocApi._symbol_glyph(_TypedDict())["label"] == "Type"
+
+
+def test_relative_html_path_same_directory():
+    """_relative_html_path returns a same-directory relative html path."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._relative_html_path("golem.plugins.Foo", "golem.plugins.bar.Baz") == "bar/Baz.html"
+
+
+def test_relative_html_path_up_one_level():
+    """_relative_html_path walks up when the target lives in another package."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._relative_html_path("golem.plugins.Foo", "golem.other.Bar") == "../other/Bar.html"
+
+
+def test_relative_html_path_module_page_target():
+    """_relative_html_path returns just the module filename for module pages."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._relative_html_path("golem.mod.Foo", "golem.mod") == "mod.html"
+
+
+def test_link_target_imported_without_resolvable_target():
+    """_link_target falls back to the member path when no alias target resolves."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    member = SimpleNamespace(is_imported=True, name="Foo", path="pkg.Foo")
+    result = AsciiDocApi._link_target(member, "golem.plugins")
+    assert "#foo" in result
