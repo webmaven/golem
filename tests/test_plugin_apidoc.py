@@ -257,7 +257,7 @@ def test_source_drawer_collapses_long_docstring(tmp_path):
         fold_end = drawer_html.find("</details>", fold_idx)
         assert fold_end != -1, "Collapsed source drawers must close the docstring fold (#24 follow-up)"
         fold_html = drawer_html[fold_idx:fold_end]
-        assert "[+ 4 line docstring]" in fold_html, "Collapsed source drawers must carry the collapse marker summary (#24 follow-up)"
+        assert "Docstring (4 lines)" in fold_html, "Collapsed source drawers must carry the collapsed-state label summary (#24 follow-up)"
         assert "Process the input data." in fold_html, "Full docstring must be retained inside the fold for in-place expansion"
         before_html = drawer_html[:fold_idx]
         assert '<span class="nf">process_data</span>' in before_html, "Source code before the docstring must stay visible outside the fold"
@@ -293,13 +293,14 @@ def test_source_drawer_collapses_long_docstring_marker() -> None:
     code_before = drawer.blocks[0]
     content_before = "\n".join(str(getattr(child, "value", child)) for child in code_before.inlines)
     assert "def process_data" in content_before, "Code before the docstring must be retained outside the fold"
+    assert content_before.rstrip().endswith("dict:"), "Source before the docstring must not carry a trailing whitespace line (#24 follow-up)"
     docstring_fold = drawer.blocks[1]
     assert docstring_fold.name == "docstring-fold", "Long docstrings must nest a docstring fold"
-    assert docstring_fold.attributes.get("docstring-marker") == "[+ 4 line docstring]", "Long docstrings must carry the one-line collapse marker"
+    assert docstring_fold.attributes.get("docstring-marker") == "Docstring (4 lines)", "Long docstrings must carry the collapsed-state label"
     docstring_listing = docstring_fold.blocks[0]
     content_docstring = "\n".join(str(getattr(child, "value", child)) for child in docstring_listing.inlines)
     assert "Process the input data." in content_docstring, "Full docstring must be retained inside the fold for in-place expansion"
-    assert "[+ " not in content_docstring, "Collapse marker must ride on the fold summary, not the docstring"
+    assert "[+" not in content_docstring, "Collapse affordance must ride on the fold summary, not the docstring"
     code_after = drawer.blocks[2]
     content_after = "\n".join(str(getattr(child, "value", child)) for child in code_after.inlines)
     assert 'return {"count": len(data)}' in content_after, "Code after the docstring must be retained outside the fold"

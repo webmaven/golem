@@ -1808,6 +1808,13 @@ details.source-drawer[open] {
     overflow-y: auto;
     scrollbar-gutter: stable;
 }
+/* While the drawer is expanded its content scrolls (max-height + overflow above);
+   pin the listing header so it stays in view with the code (#24 follow-up). */
+details.source-drawer[open] .listing-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
 details.source-drawer > summary {
     display: flex;
     align-items: center;
@@ -1823,6 +1830,9 @@ details.source-drawer > summary {
     transition: color 0.15s ease, background-color 0.15s ease;
 }
 details.source-drawer > summary::-webkit-details-marker {
+    display: none;
+}
+details.source-drawer > summary::marker {
     display: none;
 }
 details.source-drawer > summary::before {
@@ -1872,7 +1882,9 @@ details.source-drawer pre {
     border-radius: 0;
     border-top: 1px solid var(--border-color);
     background: var(--bg-code);
-    padding: var(--space-md) 1.25rem;
+    /* Zero vertical padding so consecutive source fragments (code / docstring /
+       code) read as one continuous listing rather than stacked padded boxes. */
+    padding: 0 var(--space-md);
 }
 details.source-drawer .listingblock pre {
     border-top: none;
@@ -1892,13 +1904,16 @@ details.source-drawer:has(details.docstring-fold) pre {
 
 /* ── Docstring Fold in Source Listings ──────────── */
 /* Long docstrings collapse behind a nested docstring fold (rendered by
-   source-drawer.html) whose summary carries the `[+ N line docstring]` marker and
-   whose content wraps only the docstring. The code surrounding the docstring stays
+   source-drawer.html) whose summary carries a collapsed-state label and whose
+   content wraps only the docstring. The code surrounding the docstring stays
    outside the fold, so it is always visible once the source drawer is open. The
-   collapsed fold box is a single line tall and is tinted via the surface tokens so
-   the docstring region reads as a collapsed affordance; the hairline left border
-   reinforces the collapsed extent. When the fold is open the docstring source keeps
-   the expanded treatment (with the `[-]` re-collapse affordance). */
+   collapsed fold box is a single line tall and shares the listing background, so
+   the docstring region stays continuous with the surrounding source; the hairline
+   left border reinforces the collapsed extent. When the fold is open the docstring
+   source keeps the listing background, keeping it continuous with the surrounding
+   code; the hairline marks the docstring extent within the listing. The collapsed
+   affordance is carried by the hairline, the single-line height, and the
+   state-driven disclosure chevron, which needs no bespoke [+]/[-] toggle glyph. */
 
 details.source-drawer details.docstring-fold {
     min-height: 1.5em;
@@ -1911,17 +1926,49 @@ details.source-drawer details.docstring-fold > summary {
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: var(--font-size-sm);
     cursor: pointer;
+    list-style: none;
+    padding-left: var(--space-md);
+}
+
+/* The disclosure state itself (the open/closed attribute) drives the single
+   affordance: the state-driven chevron rules below. The native <details>
+   disclosure triangle is fully suppressed (Blink `::-webkit-details-marker` plus
+   the standard `::marker`) so the custom chevron is the only glyph rendered. */
+
+details.source-drawer details.docstring-fold > summary::-webkit-details-marker {
+    display: none;
+}
+details.source-drawer details.docstring-fold > summary::marker {
+    display: none;
+}
+details.source-drawer details.docstring-fold > summary::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.2s ease;
+    margin-left: 2px;
+    margin-right: 4px;
+}
+details.source-drawer details.docstring-fold[open] > summary::before {
+    transform: rotate(45deg);
 }
 
 details.source-drawer details.docstring-fold > summary:hover {
-    background: var(--bg-surface-muted);
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--bg-surface-subtle));
+    color: var(--color-text);
 }
 
 /* In-place docstring folding: long docstrings collapse behind a nested
-   `<details>` fold (rendered by source-drawer.html) whose summary carries the
-   `[+ N line docstring]` marker and whose content keeps the full source, so the
+   `<details>` fold (rendered by source-drawer.html) whose summary carries a
+   collapsed-state label and whose content keeps the full source, so the
    docstring can be expanded in place by the reader (native <details> toggling)
-   without leaving the source listing. */
+   without leaving the source listing. While expanded the docstring shares the
+   listing background, keeping it continuous with the surrounding code; the
+   hairline left border marks the docstring extent. */
 
 details.source-drawer details.docstring-fold[open] {
     background: var(--bg-surface-subtle);
@@ -1933,17 +1980,6 @@ details.source-drawer details.docstring-fold[open] pre {
     border: none;
     border-left: 2px solid var(--border-subtle);
     cursor: pointer;
-}
-
-details.source-drawer details.docstring-fold[open] pre::before {
-    content: "[-]";
-    position: absolute;
-    top: 0;
-    left: 0;
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.7em;
-    line-height: 1;
-    color: var(--color-text-muted);
 }
 
 details.source-drawer details.docstring-fold[open] pre code {

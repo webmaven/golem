@@ -81,10 +81,11 @@ _DEPRECATED_LABELS: frozenset[str] = frozenset({"admonition"})
 # Docstrings whose cleaned content spans more than this many rows are auto-collapsed
 # into a collapsible <details> element when emitted as object documentation.
 _MAX_COLLAPSED_DOCSTRING_ROWS = 3
-# One-line marker substituted for docstrings longer than the collapse threshold inside
-# source listings (source drawers). The marker carries the collapsed affordance: an
-# expanding `+` glyph, the collapsed line count and the word "docstring".
-_COLLAPSED_DOCSTRING_MARKER_TEMPLATE = "[+ {count} line docstring]"
+# One-line collapsed-state label substituted for docstrings longer than the
+# collapse threshold inside source listings (source drawers). The label carries
+# the collapsed line count; the state-driven disclosure chevron marks the folded
+# vs. expanded state, so no bespoke +/- toggle affordance is needed.
+_COLLAPSED_DOCSTRING_MARKER_TEMPLATE = "Docstring ({count} lines)"
 
 # The aliases golem accepts for each semantic docstring section. Mirrors the set
 # asciidocstring recognises, so golem can classify a block the same way it does.
@@ -1083,11 +1084,11 @@ class AsciiDocApi:
 
         Docstrings longer than ``_MAX_COLLAPSED_DOCSTRING_ROWS`` content rows are
         redundant with the richly rendered member documentation, so the docstring is
-        wrapped in a nested ``docstring-fold`` ``<details>`` whose summary carries the
-        one-line collapse marker (``[+ N line docstring]``) and whose content holds the
-        full docstring. The code surrounding the docstring stays outside the fold, so the
-        rest of the source is always visible once the source drawer is open and only the
-        docstring toggles (click the marker summary to reveal it in place).
+        wrapped in a nested ``docstring-fold`` ``<details>`` whose summary carries a
+        collapsed-state label and whose content holds the full docstring. The code
+        surrounding the docstring stays outside the fold, so the rest of the source is
+        always visible once the source drawer is open and only the docstring toggles
+        (via the nested fold summary) to reveal it in place.
 
         Docstrings within the threshold, and sources without a docstring, render the full
         source listing with no fold at all.
@@ -1103,7 +1104,7 @@ class AsciiDocApi:
             source_listing_attributes: dict[str, Any] = {"style": "source", "language": "python"}
             if rows > _MAX_COLLAPSED_DOCSTRING_ROWS:
                 span = AsciiDocApi._source_docstring_span(source)
-                before = source[: span.start()] if span is not None else source
+                before = source[: span.start()].rstrip() if span is not None else source
                 docstring = source[span.start() : span.end()] if span is not None else source
                 after = source[span.end() :] if span is not None else source
                 blocks: list[Node] = []

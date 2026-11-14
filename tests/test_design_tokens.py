@@ -544,20 +544,27 @@ def test_signature_container_and_source_drawer_rules():
     assert "var(--border-color)" in drawer_rule, "details.source-drawer must use var(--border-color)"
     assert "var(--bg-surface)" in drawer_rule, "details.source-drawer must use var(--bg-surface)"
 
+    drawer_pre_rule = rules_by_selector.get("details.source-drawer pre")
+    assert drawer_pre_rule is not None, "Missing details.source-drawer pre rule"
+    assert "padding: 0 var(--space-md)" in drawer_pre_rule, "Source fragments must drop vertical padding to read as one contiguous listing"
+
     open_drawer_rule = rules_by_selector.get("details.source-drawer[open]")
     assert open_drawer_rule is not None, "Missing details.source-drawer[open] rule"
     assert "max-height: 400px" in open_drawer_rule, "details.source-drawer[open] must cap its height (B7)"
     assert "overflow-y: auto" in open_drawer_rule, "details.source-drawer[open] must scroll its overflow (B7)"
+    drawer_open_header = rules_by_selector.get("details.source-drawer[open] .listing-header")
+    assert drawer_open_header is not None, "Expanded source drawer must pin its listing header (#24 follow-up)"
+    assert "position: sticky" in drawer_open_header, "Expanded source drawer header must stay pinned while content scrolls (#24 follow-up)"
 
     collapsed_doc_rule = rules_by_selector.get("details.source-drawer details.docstring-fold")
     assert collapsed_doc_rule is not None, "Missing collapsed-docstring fold rule (#24 follow-up)"
     assert "min-height: 1.5em" in collapsed_doc_rule, "Collapsed docstring box must be a single line tall (#24 follow-up)"
-    assert "var(--bg-surface-subtle)" in collapsed_doc_rule, "Collapsed docstring box must use the surface tint (#24 follow-up)"
+    assert "background: var(--bg-surface-subtle)" in collapsed_doc_rule, "Collapsed docstring box must use the subtle docstring background (#24 follow-up)"
     assert "var(--border-subtle)" in collapsed_doc_rule, "Collapsed docstring box must use the hairline border (#24 follow-up)"
 
     open_doc_rule = rules_by_selector.get("details.source-drawer details.docstring-fold[open]")
     assert open_doc_rule is not None, "Missing expanded-docstring fold rule (#24 follow-up)"
-    assert "var(--bg-surface-subtle)" in open_doc_rule, "Expanded docstring must use the surface tint (#24 follow-up)"
+    assert "background: var(--bg-surface-subtle)" in open_doc_rule, "Expanded docstring must use the subtle docstring background (#24 follow-up)"
     assert "var(--border-subtle)" in open_doc_rule, "Expanded docstring must use the hairline border (#24 follow-up)"
 
     assert ".theme-toggle" in rules_by_selector, "Missing .theme-toggle rule"
@@ -855,6 +862,10 @@ def test_source_drawer_rotating_chevron_css():
     assert "rotate(45deg)" in open_rule, "Open-drawer chevron must rotate 90 degrees (#24)"
     closed_rule = rules_by_selector.get("details.source-drawer > summary::before")
     assert closed_rule is not None and "rotate(-45deg)" in closed_rule, "Closed-drawer chevron must exist (#24)"
+    drawer_summary_marker_standard = rules_by_selector.get("details.source-drawer > summary::marker")
+    assert drawer_summary_marker_standard is not None and "display: none" in drawer_summary_marker_standard, (
+        "Standard details disclosure markers must be hidden for the source drawer (#24)"
+    )
 
 
 def test_source_docstring_fold_toggle_css() -> None:
@@ -866,16 +877,51 @@ def test_source_docstring_fold_toggle_css() -> None:
     collapsed_fold = rules_by_selector.get("details.source-drawer details.docstring-fold")
     assert collapsed_fold is not None, "Missing collapsed-docstring fold rule (#24 follow-up)"
     assert "min-height: 1.5em" in collapsed_fold, "Collapsed docstring box must be a single line tall (#24 follow-up)"
-    assert "var(--bg-surface-subtle)" in collapsed_fold, "Collapsed docstring box must use the surface tint (#24 follow-up)"
+    assert "background: var(--bg-surface-subtle)" in collapsed_fold, "Collapsed docstring box must use the subtle docstring background (#24 follow-up)"
     assert "var(--border-subtle)" in collapsed_fold, "Collapsed docstring box must use the hairline border (#24 follow-up)"
 
     collapsed_summary = rules_by_selector.get("details.source-drawer details.docstring-fold > summary")
     assert collapsed_summary is not None, "Missing collapsed-docstring fold summary rule (#24 follow-up)"
     assert "cursor: pointer" in collapsed_summary, "Collapsed docstring summary must be a pointer affordance"
 
+    collapsed_summary_marker = rules_by_selector.get(
+        "details.source-drawer details.docstring-fold > summary::-webkit-details-marker"
+    )
+    assert collapsed_summary_marker is not None and "display: none" in collapsed_summary_marker, (
+        "Native details disclosure markers must be hidden for the docstring fold (#24 follow-up)"
+    )
+    assert "list-style: none" in collapsed_summary, "Docstring fold summary must suppress list markers so only the state-driven chevron renders"
+    assert "padding-left: var(--space-md)" in collapsed_summary, "Docstring fold summary must indent to align with the listing first line (#24 follow-up)"
+
+    collapsed_summary_marker_standard = rules_by_selector.get(
+        "details.source-drawer details.docstring-fold > summary::marker"
+    )
+    assert collapsed_summary_marker_standard is not None and "display: none" in collapsed_summary_marker_standard, (
+        "Standard details disclosure markers must be hidden for the docstring fold (#24 follow-up)"
+    )
+
+    collapsed_summary_chevron = rules_by_selector.get(
+        "details.source-drawer details.docstring-fold > summary::before"
+    )
+    assert collapsed_summary_chevron is not None and "rotate(-45deg)" in collapsed_summary_chevron, (
+        "Collapsed docstring fold must use the state-driven chevron (#24 follow-up)"
+    )
+
+    open_fold_summary_chevron = rules_by_selector.get(
+        "details.source-drawer details.docstring-fold[open] > summary::before"
+    )
+    assert open_fold_summary_chevron is not None and "rotate(45deg)" in open_fold_summary_chevron, (
+        "Expanded docstring fold chevron must rotate 90 degrees (#24 follow-up)"
+    )
+
+    fold_summary_hover = rules_by_selector.get("details.source-drawer details.docstring-fold > summary:hover")
+    assert fold_summary_hover is not None, "Missing docstring fold summary hover rule (#24 follow-up)"
+    assert "var(--bg-surface-subtle)" in fold_summary_hover, "Docstring fold summary hover must use the docstring background (#24 follow-up)"
+    assert "color-mix" in fold_summary_hover, "Docstring fold summary hover must mix the primary token for emphasis (#24 follow-up)"
+
     open_fold = rules_by_selector.get("details.source-drawer details.docstring-fold[open]")
     assert open_fold is not None, "Missing expanded-docstring fold rule (#24 follow-up)"
-    assert "background: var(--bg-surface-subtle)" in open_fold, "Expanded docstring fold must use the surface tint (#24 follow-up)"
+    assert "background: var(--bg-surface-subtle)" in open_fold, "Expanded docstring fold must use the subtle docstring background (#24 follow-up)"
 
 
 def test_source_docstring_fold_script() -> None:
