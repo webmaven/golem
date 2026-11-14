@@ -1008,3 +1008,50 @@ def test_type_info_inlines_unresolved_type_returns_plain_text():
     assert len(result) == 1
     assert isinstance(result[0], Text)
     assert result[0].value == "Missing"
+
+
+def test_build_description_item_without_entry_keeps_plain_item():
+    """_build_description_item keeps an unclaimed item verbatim."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    item = SimpleNamespace(terms=[], blocks=[])
+    result = AsciiDocApi._build_description_item(item, None, 2)
+    assert len(result.blocks) == 0
+
+
+def test_build_description_item_with_entry_builds_term_and_blocks():
+    """_build_description_item builds a typed term plus description blocks."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Paragraph
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    item = SimpleNamespace(terms=[], blocks=None)
+    entry = SimpleNamespace(name="x", type_name="int", description="", default=5)
+    result = AsciiDocApi._build_description_item(item, entry, 2)
+    assert len(result.terms) == 1
+    assert len(result.blocks) == 1
+    assert isinstance(result.blocks[0], Paragraph)
+
+
+def test_description_list_from_items_empty_returns_empty():
+    """_description_list_from_items returns no nodes when there are no items."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._description_list_from_items(SimpleNamespace(), [], [], 2) == []
+
+
+def test_description_list_from_items_pairs_item_and_entry():
+    """_description_list_from_items pairs items with semantic entries positionally."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    items = [SimpleNamespace(terms=[], blocks=None)]
+    entries = [SimpleNamespace(name="x", type_name="int", description="", default=5)]
+    result = AsciiDocApi._description_list_from_items(SimpleNamespace(), items, entries, 2)
+    assert len(result) == 1
