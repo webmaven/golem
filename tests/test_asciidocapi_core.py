@@ -732,3 +732,26 @@ def test_generate_all_docs_full_format_emits_hand_rolled_docs(tmp_path):
     assert "all_docs_pkg.adoc" in docs
     assert "index.adoc" in docs
     assert "Widget" in docs["all_docs_pkg.adoc"]
+
+
+def test_unwrap_member_returns_alias_when_target_unresolvable():
+    """_unwrap_member keeps an alias whose target cannot be resolved."""
+    import griffe
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    alias = griffe.Alias(name="Broken", target="golem.no_such_module.NoSuch")
+    api = AsciiDocApi(search_paths=["src"])
+    assert api._unwrap_member(alias) is alias
+
+
+def test_base_names_ignores_unresolvable_bases():
+    """_base_names tolerates objects whose bases cannot be inspected."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    class _RaisingBases:
+        @property
+        def bases(self):
+            raise RuntimeError("boom")
+
+    assert AsciiDocApi._base_names(_RaisingBases()) == set()
