@@ -1116,3 +1116,42 @@ def test_type_listings_resolved_type_uses_popover_ref():
     assert "Class: Foo" in popover_title
     assert "A foo" in popover_title
     assert "External link" in popover_title
+
+
+def test_list_blocks_from_section_without_entries_returns_empty():
+    """_list_blocks_from_section skips sections whose semantic model has no entries."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Paragraph
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    block = Paragraph(inlines=[])
+    block.attributes = {"role": "parameters"}
+    doc = SimpleNamespace(parameters=None, attributes=None)
+    assert AsciiDocApi._list_blocks_from_section(block, doc, 2) == []
+
+
+def test_list_blocks_from_section_without_dlists_returns_empty():
+    """_list_blocks_from_section skips typed lists that carry no description lists."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Paragraph
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    block = Paragraph(inlines=[])
+    block.attributes = {"role": "parameters"}
+    doc = SimpleNamespace(parameters=[SimpleNamespace()], attributes=None)
+    assert AsciiDocApi._list_blocks_from_section(block, doc, 2) == []
+
+
+def test_example_blocks_from_section_falls_back_to_listing_value():
+    """_example_blocks_from_section falls back to the raw listing value when inlines are empty."""
+    from asciidoctrine.nodes import Listing
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    listing = Listing()
+    listing.inlines = []
+    listing.value = "print('hello')"
+    listing.attributes = {"language": "python"}
+    sidebars = AsciiDocApi._example_blocks_from_section(listing, None, 2)
+    assert len(sidebars) == 1
