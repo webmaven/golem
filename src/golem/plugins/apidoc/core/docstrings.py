@@ -42,6 +42,8 @@ from .primitives import (
 
 
 class DocstringsMixin:
+    """Interpret docstrings and emit typed ASG blocks for documented members."""
+
     options: Any
     def _docstring_nodes(
         self,
