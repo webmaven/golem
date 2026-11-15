@@ -26,28 +26,7 @@ from .extractor import (
     set_griffe_context,
     clear_griffe_context,
 )
-from .primitives import (  # noqa: F401
-    GLYPH_MAP as GLYPH_MAP,
-    _COLLAPSED_DOCSTRING_MARKER_TEMPLATE as _COLLAPSED_DOCSTRING_MARKER_TEMPLATE,
-    _DECORATOR_RE as _DECORATOR_RE,
-    _EXAMPLE_BLOCKS as _EXAMPLE_BLOCKS,
-    _GLYPH_EXCEPTION as _GLYPH_EXCEPTION,
-    _GLYPH_INTERFACE as _GLYPH_INTERFACE,
-    _GLYPH_TYPE as _GLYPH_TYPE,
-    _MAX_COLLAPSED_DOCSTRING_ROWS as _MAX_COLLAPSED_DOCSTRING_ROWS,
-    _SUPPORTED_STYLES as _SUPPORTED_STYLES,
-    _DEPRECATED_LABELS as _DEPRECATED_LABELS,
-    _inline_text as _inline_text,
-    _iter_nodes as _iter_nodes,
-    _nodes_to_adoc as _nodes_to_adoc,
-    _short_description as _short_description,
-    _shift_headings as _shift_headings,
-    _slugify_name as _slugify_name,
-    _semantic_role as _semantic_role,
-    _node_text as _node_text,
-    BridgeStyle as BridgeStyle,
-    DocstringStyle as DocstringStyle,
-)
+from .primitives import _nodes_to_adoc, _short_description
 from .symbols import SymbolsMixin
 
 logger = logging.getLogger("golem.plugins.apidoc")

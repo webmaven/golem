@@ -114,7 +114,7 @@ def root_func(val: int) -> str:
     mod = api.load_package("sample_pkg")
     assert mod.name == "sample_pkg"
 
-    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+    from golem.plugins.apidoc.core.primitives import _nodes_to_adoc
 
     mod_blocks = api.render_module(mod)
     doc = _nodes_to_adoc(mod_blocks)
@@ -168,7 +168,7 @@ class Calculator:
     cls_obj = api.resolve_symbol("class_pkg.Calculator")
     assert cls_obj is not None
 
-    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+    from golem.plugins.apidoc.core.primitives import _nodes_to_adoc
 
     rendered = _nodes_to_adoc(api.render_class(cls_obj))
     assert "class Calculator" in rendered
@@ -196,7 +196,7 @@ class Greeter:
 
     api = AsciiDocApi(search_paths=[str(tmp_path)])
     # Render with summary depth
-    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+    from golem.plugins.apidoc.core.primitives import _nodes_to_adoc
 
     summary_doc = _nodes_to_adoc(api.render_symbol("depth_pkg.Greeter", depth="summary"))
     assert "class Greeter" in summary_doc
@@ -252,7 +252,7 @@ def complex_fn(pos1: int, /, normal: str, default_val: float = 3.14, *args: int,
 
     api = AsciiDocApi(search_paths=[str(tmp_path)])
     func_obj = api.resolve_symbol("sig_pkg.complex_fn")
-    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+    from golem.plugins.apidoc.core.primitives import _nodes_to_adoc
 
     rendered = _nodes_to_adoc(api.render_function(func_obj))
     assert "pos1: int, /, normal: str" in rendered
@@ -285,7 +285,7 @@ class AsyncWorker:
 
     api = AsciiDocApi(search_paths=[str(tmp_path)])
     cls_obj = api.resolve_symbol("async_pkg.AsyncWorker")
-    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+    from golem.plugins.apidoc.core.primitives import _nodes_to_adoc
 
     rendered = _nodes_to_adoc(api.render_class(cls_obj))
     assert "is_running" in rendered
@@ -335,7 +335,7 @@ def numpy_style(y: float) -> float:
     )
 
     api = AsciiDocApi(search_paths=[str(tmp_path)], options=ApiGenOptions(docstring_style="auto"))
-    from golem.plugins.apidoc.core.api import _nodes_to_adoc
+    from golem.plugins.apidoc.core.primitives import _nodes_to_adoc
 
     g_rendered = _nodes_to_adoc(api.render_symbol("doc_pkg.google_style"))
     assert "Google style function." in g_rendered

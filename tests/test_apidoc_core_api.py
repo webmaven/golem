@@ -5,7 +5,7 @@ from __future__ import annotations
 
 def test_inline_text_accepts_plain_string():
     """_inline_text passes plain strings through unchanged."""
-    from golem.plugins.apidoc.core.api import _inline_text
+    from golem.plugins.apidoc.core.primitives import _inline_text
 
     assert _inline_text("hello") == "hello"
     assert _inline_text("hello world") == "hello world"
@@ -13,7 +13,7 @@ def test_inline_text_accepts_plain_string():
 
 def test_node_text_accepts_plain_string_and_value():
     """_node_text accepts plain strings and resolves node values."""
-    from golem.plugins.apidoc.core.api import _node_text
+    from golem.plugins.apidoc.core.primitives import _node_text
 
     assert _node_text("plain") == "plain"
 
@@ -25,7 +25,7 @@ def test_node_text_accepts_plain_string_and_value():
 
 def test_node_text_resolves_text_via_title():
     """_node_text resolves text through a node's title."""
-    from golem.plugins.apidoc.core.api import _node_text
+    from golem.plugins.apidoc.core.primitives import _node_text
 
     class _Title:
         value = "Title text"
@@ -38,7 +38,7 @@ def test_node_text_resolves_text_via_title():
 
 def test_iter_nodes_rejects_non_node():
     """_iter_nodes yields nothing for objects without child collections."""
-    from golem.plugins.apidoc.core.api import _iter_nodes
+    from golem.plugins.apidoc.core.primitives import _iter_nodes
 
     assert list(_iter_nodes("not-a-node")) == []
     assert list(_iter_nodes(None)) == []
@@ -46,7 +46,7 @@ def test_iter_nodes_rejects_non_node():
 
 def test_short_description_variants():
     """_short_description handles missing docstrings, empty descriptions, and first-line truncation."""
-    from golem.plugins.apidoc.core.api import _short_description
+    from golem.plugins.apidoc.core.primitives import _short_description
 
     assert _short_description(None) == ""
     assert _short_description(object()) == ""
@@ -100,7 +100,7 @@ def test_source_docstring_rows_missing_returns_zero():
 
 def test_kind_label_variants():
     """_kind_label maps griffe kinds (and special bases) to human-readable labels."""
-    from golem.plugins.apidoc.core.api import _kind_label
+    from golem.plugins.apidoc.core.symbols import SymbolsMixin
 
     class _KindStr:
         value = "class"
@@ -110,14 +110,14 @@ def test_kind_label_variants():
             self.kind = kind
             self.bases = list(bases)
 
-    assert _kind_label(_Member(None)) == ""
+    assert SymbolsMixin._kind_label(_Member(None)) == ""
 
-    assert _kind_label(_Member(_KindStr(), bases=[])) == "Class"
+    assert SymbolsMixin._kind_label(_Member(_KindStr(), bases=[])) == "Class"
 
-    assert _kind_label(_Member(_KindStr(), bases=["Exception"])) == "Exception"
+    assert SymbolsMixin._kind_label(_Member(_KindStr(), bases=["Exception"])) == "Exception"
 
-    assert _kind_label(_Member(_KindStr(), bases=["Protocol"])) == "Interface"
+    assert SymbolsMixin._kind_label(_Member(_KindStr(), bases=["Protocol"])) == "Interface"
 
-    assert _kind_label(_Member(_KindStr(), bases=["TypedDict"])) == "Type"
+    assert SymbolsMixin._kind_label(_Member(_KindStr(), bases=["TypedDict"])) == "Type"
 
-    assert _kind_label(_Member("function")) == "Function"
+    assert SymbolsMixin._kind_label(_Member("function")) == "Function"

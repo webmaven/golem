@@ -202,7 +202,7 @@ def hello(name: str) -> str:
         assert _griffe_context.get() is None, "resolve_symbol must clear context after finishing"
 
         # render_function sets context for the object.
-        from golem.plugins.apidoc.core.api import _node_text
+        from golem.plugins.apidoc.core.primitives import _node_text
 
         rendered = _node_text(api.render_function(func))
         assert "hello" in rendered
@@ -330,7 +330,7 @@ def test_is_symbol_visible_public_always_true():
 
 def test_offset_headings_with_matches():
     """_offset_headings shifts section headings down by offset levels."""
-    from golem.plugins.apidoc.core.api import _shift_headings
+    from golem.plugins.apidoc.core.primitives import _shift_headings
 
     text = "= Title\n\n== Section\n\n=== Subsection\n"
     result = _shift_headings(text, 1)
@@ -342,7 +342,7 @@ def test_offset_headings_with_matches():
 
 def test_offset_headings_no_matches_returns_unchanged():
     """_offset_headings returns text unchanged when no headings present."""
-    from golem.plugins.apidoc.core.api import _shift_headings
+    from golem.plugins.apidoc.core.primitives import _shift_headings
 
     text = "Plain text without headings.\n"
     assert _shift_headings(text, 2) == text
@@ -350,7 +350,7 @@ def test_offset_headings_no_matches_returns_unchanged():
 
 def test_offset_headings_offset_zero_returns_unchanged():
     """_offset_headings with offset=0 returns text unchanged."""
-    from golem.plugins.apidoc.core.api import _shift_headings
+    from golem.plugins.apidoc.core.primitives import _shift_headings
 
     text = "= Title\n== Section\n"
     assert _shift_headings(text, 0) == text
@@ -449,7 +449,7 @@ def test_resolve_symbol_member_not_found_raises(tmp_path):
 
 def test_format_class_attribute_no_description(tmp_path):
     """Class attribute rendering degrades to a no-description placeholder."""
-    from golem.plugins.apidoc.core.api import _node_text
+    from golem.plugins.apidoc.core.primitives import _node_text
 
     pkg_dir = tmp_path / "attr_pkg"
     pkg_dir.mkdir()
@@ -490,7 +490,7 @@ def test_format_class_attribute_no_description(tmp_path):
 
 def test_format_module_heading_level_gt_1(tmp_path):
     """Module rendering with heading_level > 1 pins absolute heading levels."""
-    from golem.plugins.apidoc.core.api import _shift_headings
+    from golem.plugins.apidoc.core.primitives import _shift_headings
 
     # heading_level=3 maps to docstring heading level 2, which _shift_headings
     # applies with an absolute-level pin of 3.
@@ -500,7 +500,7 @@ def test_format_module_heading_level_gt_1(tmp_path):
 
 def test_format_module_attribute_no_description(tmp_path):
     """Module rendering renders module attributes with their type."""
-    from golem.plugins.apidoc.core.api import _node_text
+    from golem.plugins.apidoc.core.primitives import _node_text
 
     pkg_dir = tmp_path / "mod_attr_pkg"
     pkg_dir.mkdir()
@@ -529,7 +529,7 @@ VERSION: int
 
 def test_format_module_with_submodules(tmp_path):
     """Module rendering lists submodules when depth=all."""
-    from golem.plugins.apidoc.core.api import _node_text
+    from golem.plugins.apidoc.core.primitives import _node_text
 
     pkg_dir = tmp_path / "sub_pkg"
     pkg_dir.mkdir()

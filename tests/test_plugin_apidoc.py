@@ -1275,7 +1275,7 @@ def test_format_attribute_and_module_attributes(tmp_path):
     import sys
 
     from golem.plugins.apidoc import AsciiDocApi
-    from golem.plugins.apidoc.core.api import _node_text
+    from golem.plugins.apidoc.core.primitives import _node_text
     from golem.plugins.apidoc.core.extractor import create_griffe_loader, resolve_symbol
 
     mod_dir = tmp_path / "attrs_pkg"
@@ -1374,7 +1374,7 @@ And \\golem.apidoc::escaped[] is escaped.
 
 def test_apidoc_format_composite_types(tmp_path):
     from golem.plugins.apidoc import AsciiDocApi
-    from golem.plugins.apidoc.core.api import _node_text
+    from golem.plugins.apidoc.core.primitives import _node_text
     import sys
 
     pkg_dir = tmp_path / "typed_pkg"

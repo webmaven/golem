@@ -112,30 +112,30 @@ def test_tokenize_signature_colon_stripping():
 
 def test_kind_label_exception_class():
     """Popover kind label for Exception subclasses matches glyph badge."""
-    from golem.plugins.apidoc.core.api import _class_kind_label
+    from golem.plugins.apidoc.core.symbols import SymbolsMixin
 
-    assert _class_kind_label({"Exception"}) == "Exception"
-    assert _class_kind_label({"BaseException"}) == "Exception"
+    assert SymbolsMixin._class_kind_label({"Exception"}) == "Exception"
+    assert SymbolsMixin._class_kind_label({"BaseException"}) == "Exception"
 
 
 def test_kind_label_protocol_class():
     """Popover kind label for Protocol subclasses matches glyph badge."""
-    from golem.plugins.apidoc.core.api import _class_kind_label
+    from golem.plugins.apidoc.core.symbols import SymbolsMixin
 
-    assert _class_kind_label({"Protocol"}) == "Interface"
+    assert SymbolsMixin._class_kind_label({"Protocol"}) == "Interface"
 
 
 def test_kind_label_typeddict_class():
     """Popover kind label for TypedDict subclasses matches glyph badge."""
-    from golem.plugins.apidoc.core.api import _class_kind_label
+    from golem.plugins.apidoc.core.symbols import SymbolsMixin
 
-    assert _class_kind_label({"TypedDict"}) == "Type"
+    assert SymbolsMixin._class_kind_label({"TypedDict"}) == "Type"
 
 
 def test_kind_label_plain_class():
     """Popover kind label for plain classes falls back to 'Class'."""
-    from golem.plugins.apidoc.core.api import _kind_label
+    from golem.plugins.apidoc.core.symbols import SymbolsMixin
 
     # _kind_label is module-level; call it directly with a mock member
     plain = _MockMember("class")
-    assert _kind_label(plain) == "Class"
+    assert SymbolsMixin._kind_label(plain) == "Class"
