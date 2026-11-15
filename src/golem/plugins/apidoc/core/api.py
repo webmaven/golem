@@ -772,8 +772,3 @@ class AsciiDocApi(SymbolsMixin):
                 blocks.append(submodules_section)
 
         return blocks
-
-
-# Backwards-compatible module-level re-exports for helpers that moved into mixins.
-_kind_label = AsciiDocApi._kind_label
-_class_kind_label = AsciiDocApi._class_kind_label
