@@ -1095,3 +1095,24 @@ def test_description_list_from_items_pairs_item_and_entry():
     entries = [SimpleNamespace(name="x", type_name="int", description="", default=5)]
     result = AsciiDocApi._description_list_from_items(SimpleNamespace(), items, entries, 2)
     assert len(result) == 1
+
+
+def test_type_listings_resolved_type_uses_popover_ref():
+    """_type_listings wraps a resolved type name in a popover Ref when linked."""
+    from asciidoctrine.nodes import Paragraph, Ref
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    link_map = {
+        "Foo": {"target": "https://example.com/foo.html#foo", "kind": "Class", "description": "A foo"},
+    }
+    result = AsciiDocApi._type_listings("Foo", link_map=link_map)
+    assert len(result) == 1
+    para = result[0]
+    assert para.name == "paragraph"
+    ref = para.inlines[0]
+    assert isinstance(ref, Ref)
+    assert ref.attributes.get("role") == "type-popover external"
+    popover_title = ref.attributes.get("popover_title", "")
+    assert "Class: Foo" in popover_title
+    assert "A foo" in popover_title
+    assert "External link" in popover_title
