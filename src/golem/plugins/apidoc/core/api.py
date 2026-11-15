@@ -36,7 +36,7 @@ from .extractor import (
     set_griffe_context,
     clear_griffe_context,
 )
-from .rendering import (
+from .primitives import (
     GLYPH_MAP,
     _COLLAPSED_DOCSTRING_MARKER_TEMPLATE,
     _DECORATOR_RE,
