@@ -1010,6 +1010,46 @@ def test_type_info_inlines_unresolved_type_returns_plain_text():
     assert result[0].value == "Missing"
 
 
+def test_type_listings_empty_type_returns_empty_list():
+    """_type_listings returns no listings for empty type names."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._type_listings("") == []
+
+
+def test_type_listings_unresolved_returns_plain_listing():
+    """_type_listings falls back to a plain source listing when unresolved."""
+    from asciidoctrine.nodes import Listing
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    result = AsciiDocApi._type_listings("Foo", link_map={})
+    assert len(result) == 1
+    assert isinstance(result[0], Listing)
+
+
+def test_build_parameter_table_renders_typed_rows():
+    """_build_parameter_table emits a header row plus one row per entry."""
+    from types import SimpleNamespace
+
+    from asciidoctrine.nodes import Table, TableCell, Text, Paragraph, Span
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    item = SimpleNamespace(terms=[], blocks=None)
+    entry = SimpleNamespace(name="x", type_name="int", description="desc", default=None)
+    result = AsciiDocApi._build_parameter_table([item], [entry], 2, 1, link_map=None)
+    assert len(result) == 1
+    table = result[0]
+    assert isinstance(table, Table)
+    rows = list(getattr(table, "rows", None) or [])
+    assert len(rows) == 2
+    header = list(getattr(rows[0], "cells", None) or [])
+    assert len(header) == 3
+    data = list(getattr(rows[1], "cells", None) or [])
+    assert len(data) == 3
+    name_cell = data[0]
+    assert len(getattr(name_cell, "blocks", None) or []) == 1
+
+
 def test_build_description_item_without_entry_keeps_plain_item():
     """_build_description_item keeps an unclaimed item verbatim."""
     from types import SimpleNamespace
