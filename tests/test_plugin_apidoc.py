@@ -2277,6 +2277,14 @@ def test_build_signature_listing_attribute_without_annotation(tmp_path):
             sys.path.remove(str(tmp_path))
 
 
+def test_invsphinx_hint_parse_error_returns_message():
+    from golem.plugins import apidoc
+
+    hint = apidoc._invsphinx_hint("https://docs.python.org/3/objects.inv", "invalid parse error")
+    assert "could not be parsed" in hint
+    assert "Try a different URL or provide a local file" in hint
+
+
 def test_invsphinx_hint_success_returns_generic_check_message():
     from golem.plugins import apidoc
 
