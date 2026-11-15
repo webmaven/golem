@@ -1155,3 +1155,67 @@ def test_example_blocks_from_section_falls_back_to_listing_value():
     listing.attributes = {"language": "python"}
     sidebars = AsciiDocApi._example_blocks_from_section(listing, None, 2)
     assert len(sidebars) == 1
+
+
+def test_description_blocks_without_description_or_default_returns_empty():
+    """_description_blocks returns no nodes when an entry has no text or default."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    item = SimpleNamespace(blocks=[])
+    entry = SimpleNamespace(description="", default=None)
+    assert AsciiDocApi._description_blocks(item, entry, 2) == []
+
+
+def test_build_source_nodes_empty_code_returns_empty():
+    """_build_source_nodes returns no nodes for empty source code."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._build_source_nodes("", SimpleNamespace()) == []
+
+
+def test_build_paragraph_nodes_empty_text_returns_empty():
+    """_build_paragraph_nodes returns no nodes for empty text."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    assert AsciiDocApi._build_paragraph_nodes("", 2) == []
+
+
+def test_build_paragraph_nodes_shifts_headings_when_offset_positive():
+    """_build_paragraph_nodes shifts AsciiDoc headings when a heading offset is set."""
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    nodes = AsciiDocApi._build_paragraph_nodes("== Heading\n\ntext", 2)
+    assert len(nodes) == 1
+    assert nodes[0].name == "section"
+
+
+def test_build_paragraph_nodes_parse_failure_falls_back_to_paragraph(monkeypatch):
+    """_build_paragraph_nodes falls back to a plain paragraph when parsing fails."""
+    import asciidoctrine
+    from asciidoctrine.nodes import Paragraph
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    def boom(text):
+        raise RuntimeError("parse failed")
+
+    monkeypatch.setattr(asciidoctrine, "parse_to_ast", boom)
+    nodes = AsciiDocApi._build_paragraph_nodes("some text", 2)
+    assert len(nodes) == 1
+    assert isinstance(nodes[0], Paragraph)
+
+
+def test_build_deprecated_nodes_with_description_extends_blocks():
+    """_build_deprecated_nodes includes the deprecation description when present."""
+    from types import SimpleNamespace
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+
+    deprecation = SimpleNamespace(version="1.0", description="Use something else.")
+    nodes = AsciiDocApi._build_deprecated_nodes(deprecation, 2)
+    assert len(nodes) == 1
+    assert nodes[0].variant == "note"
+    assert len(getattr(nodes[0], "blocks", None) or []) == 2
