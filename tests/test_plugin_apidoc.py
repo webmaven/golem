@@ -2275,3 +2275,175 @@ def test_build_signature_listing_attribute_without_annotation(tmp_path):
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))
+
+
+def test_invsphinx_hint_success_returns_generic_check_message():
+    from golem.plugins import apidoc
+
+    assert apidoc._invsphinx_hint("https://docs.python.org/3/objects.inv", None) == (
+        "Check that the URL serves a valid Sphinx objects.inv file."
+    )
+
+
+def test_invsphinx_hint_http_404_returns_url_message():
+    from golem.plugins import apidoc
+
+    hint = apidoc._invsphinx_hint("https://docs.python.org/3/objects.inv", "HTTP 404 Not Found")
+    assert "returned 404" in hint
+    assert "https://docs.python.org/3/objects.inv/objects.inv" in hint
+
+
+def test_invsphinx_hint_http_403_returns_url_message():
+    from golem.plugins import apidoc
+
+    hint = apidoc._invsphinx_hint("https://docs.python.org/3/objects.inv", "HTTP 403 Forbidden")
+    assert "returned 403" in hint
+
+
+def test_invsphinx_hint_unreachable_returns_message():
+    from golem.plugins import apidoc
+
+    hint = apidoc._invsphinx_hint("https://nope.invalid/objects.inv", "cannot reach host")
+    assert "Cannot reach" in hint
+
+
+def test_invsphinx_hint_unknown_error_returns_generic_failure_message():
+    from golem.plugins import apidoc
+
+    hint = apidoc._invsphinx_hint("https://docs.python.org/3/objects.inv", "boom happened")
+    assert "Failed to load" in hint
+
+
+def test_on_asg_created_returns_non_node_unchanged():
+    from golem.plugins import apidoc
+
+    assert apidoc.on_asg_created(asg="not-a-node") == "not-a-node"
+
+
+def test_generic_visit_unescapes_escaped_macro_node(monkeypatch):
+    import asciidoctrine
+    from asciidoctrine.nodes import Paragraph, Text
+    from golem.plugins import apidoc
+
+    monkeypatch.setattr(
+        "golem.plugins.apidoc.AsciiDocApi.get_asg_nodes",
+        lambda self, target, **kwargs: [Paragraph(inlines=[Text("spliced")])],
+    )
+
+    transformer = apidoc.ApidocMacroTransformer()
+    node = asciidoctrine.nodes.Node()
+    node.name = "\\golem.apidoc"
+    node.attributes = {"heading_offset": 2}
+    result = transformer.generic_visit(node)
+    assert len(result) == 1
+    para = result[0]
+    assert para.name == "paragraph"
+    assert "golem.apidoc::[heading_offset=2]" in para.inlines[0].value
+
+
+def test_expand_macro_node_returns_empty_when_target_missing(monkeypatch):
+    import asciidoctrine
+    from golem.plugins import apidoc
+
+    transformer = apidoc.ApidocMacroTransformer()
+    node = asciidoctrine.nodes.Node()
+    node.name = "golem.apidoc"
+    node.attributes = {}
+    assert transformer._expand_macro_node(node) == []
+
+
+def test_expand_macro_node_invalid_heading_offset_falls_back_to_zero(monkeypatch):
+    import asciidoctrine
+    from asciidoctrine.nodes import Paragraph, Text
+    from golem.plugins import apidoc
+
+    captured = {}
+
+    def fake_get_asg_nodes(self, symbol, depth=None, heading_level_offset=0):
+        captured["symbol"] = symbol
+        captured["depth"] = depth
+        captured["heading_level_offset"] = heading_level_offset
+        return [Paragraph(inlines=[Text("spliced")])]
+
+    monkeypatch.setattr("golem.plugins.apidoc.AsciiDocApi.get_asg_nodes", fake_get_asg_nodes)
+
+    transformer = apidoc.ApidocMacroTransformer()
+    node = asciidoctrine.nodes.Node()
+    node.name = "golem.apidoc"
+    node.attributes = {"target": "some.pkg.Foo", "depth": "summary", "heading_level_offset": "bogus"}
+    result = transformer._expand_macro_node(node)
+    assert captured["symbol"] == "some.pkg.Foo"
+    assert captured["depth"] == "summary"
+    assert captured["heading_level_offset"] == 0
+    assert result[0].name == "paragraph"
+
+
+def test_expand_macro_node_warning_on_resolution_failure(monkeypatch, caplog):
+    import logging
+    import asciidoctrine
+    from asciidoctrine.nodes import Admonition, Paragraph, Text
+    from golem.plugins import apidoc
+
+    def failing_get_asg_nodes(self, symbol, depth=None, heading_level_offset=0):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("golem.plugins.apidoc.AsciiDocApi.get_asg_nodes", failing_get_asg_nodes)
+
+    transformer = apidoc.ApidocMacroTransformer()
+    node = asciidoctrine.nodes.Node()
+    node.name = "golem.apidoc"
+    node.attributes = {"target": "some.pkg.Foo"}
+    with caplog.at_level(logging.WARNING, logger="golem.plugins.apidoc"):
+        result = transformer._expand_macro_node(node)
+    assert len(result) == 1
+    assert result[0].name == "admonition"
+    assert result[0].variant == "warning"
+    assert "Could not resolve target" in result[0].blocks[0].inlines[0].value
+
+
+def test_apidoc_cli_subcommand_no_package_and_no_config(tmp_path, monkeypatch):
+    from golem.plugins import apidoc
+    from golem.config import GolemConfig
+
+    @click.group()
+    def cli():
+        pass
+
+    apidoc.golem_add_subcommands(cli)
+    runner = CliRunner()
+    monkeypatch.setattr(
+        "golem.config.load_config",
+        lambda _path: GolemConfig(content_dir=str(tmp_path / "docs"), api_packages=[]),
+    )
+
+    result = runner.invoke(cli, ["apidoc", "-o", str(tmp_path / "out")])
+    assert result.exit_code == 0
+    assert "No package specified and no api_packages configured" in result.output
+
+
+def test_apidoc_cli_subcommand_uses_configured_packages(tmp_path, monkeypatch):
+    from golem.plugins import apidoc
+    from golem.config import GolemConfig
+
+    captured = {}
+
+    def fake_generate_api_docs(**kwargs):
+        captured["packages"] = list(kwargs.get("packages") or [])
+        return {}
+
+    monkeypatch.setattr(apidoc, "generate_api_docs", fake_generate_api_docs)
+
+    @click.group()
+    def cli():
+        pass
+
+    apidoc.golem_add_subcommands(cli)
+    runner = CliRunner()
+    monkeypatch.setattr(
+        "golem.config.load_config",
+        lambda _path: GolemConfig(content_dir=str(tmp_path / "docs"), api_packages=["cfg_pkg"]),
+    )
+
+    result = runner.invoke(cli, ["apidoc", "-o", str(tmp_path / "out")])
+    assert result.exit_code == 0
+    assert captured["packages"] == ["cfg_pkg"]
