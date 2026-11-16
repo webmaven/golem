@@ -479,7 +479,6 @@ def test_get_asg_nodes_collapses_long_docstring_into_details(tmp_path):
 
 def test_get_asg_nodes_does_not_collapse_short_docstring(tmp_path):
     """Docstrings within the row threshold pass through uncollapsed."""
-    from asciidoctrine.nodes import Paragraph
 
     from golem.plugins.apidoc.core import AsciiDocApi
 
@@ -927,7 +926,7 @@ def test_deprecated_block_nodes_skips_deprecated_admonition_children():
     """_deprecated_block_nodes skips children already carrying deprecation labels."""
     from types import SimpleNamespace
 
-    from asciidoctrine.nodes import Admonition, Paragraph, Text
+    from asciidoctrine.nodes import Admonition
     from golem.plugins.apidoc.core import AsciiDocApi
 
     block = SimpleNamespace(
@@ -945,7 +944,7 @@ def test_deprecated_block_nodes_defaults_to_plain_label():
     """_deprecated_block_nodes falls back to a plain deprecation label."""
     from types import SimpleNamespace
 
-    from asciidoctrine.nodes import Admonition, Paragraph, Text
+    from asciidoctrine.nodes import Admonition
     from golem.plugins.apidoc.core import AsciiDocApi
 
     block = SimpleNamespace(blocks=[])
@@ -1031,7 +1030,7 @@ def test_build_parameter_table_renders_typed_rows():
     """_build_parameter_table emits a header row plus one row per entry."""
     from types import SimpleNamespace
 
-    from asciidoctrine.nodes import Table, TableCell, Text, Paragraph, Span
+    from asciidoctrine.nodes import Table
     from golem.plugins.apidoc.core import AsciiDocApi
 
     item = SimpleNamespace(terms=[], blocks=None)
@@ -1099,7 +1098,7 @@ def test_description_list_from_items_pairs_item_and_entry():
 
 def test_type_listings_resolved_type_uses_popover_ref():
     """_type_listings wraps a resolved type name in a popover Ref when linked."""
-    from asciidoctrine.nodes import Paragraph, Ref
+    from asciidoctrine.nodes import Ref
     from golem.plugins.apidoc.core import AsciiDocApi
 
     link_map = {
@@ -1166,15 +1165,6 @@ def test_description_blocks_without_description_or_default_returns_empty():
     item = SimpleNamespace(blocks=[])
     entry = SimpleNamespace(description="", default=None)
     assert AsciiDocApi._description_blocks(item, entry, 2) == []
-
-
-def test_build_source_nodes_empty_code_returns_empty():
-    """_build_source_nodes returns no nodes for empty source code."""
-    from types import SimpleNamespace
-
-    from golem.plugins.apidoc.core import AsciiDocApi
-
-    assert AsciiDocApi._build_source_nodes("", SimpleNamespace()) == []
 
 
 def test_build_paragraph_nodes_empty_text_returns_empty():

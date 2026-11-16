@@ -1863,7 +1863,7 @@ def compute(x: int, y: float = 1.0) -> float:
 
 def test_apidoc_docstring_returns_raises_render_card(tmp_path):
     """Verify that docstring Returns/Raises sections render as cards."""
-    from asciidoctrine.nodes import Admonition, Open
+    from asciidoctrine.nodes import Open
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "admon_pkg"
@@ -1971,7 +1971,7 @@ def test_apidoc_docstring_raises_type_renders_type_popover_link(tmp_path):
     """#18: raises exception names render as clickable type-popover Ref links."""
     import sys
 
-    from asciidoctrine.nodes import Admonition, Open, Ref
+    from asciidoctrine.nodes import Open
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "raise_popover_pkg"
@@ -2390,7 +2390,6 @@ def test_expand_macro_node_invalid_heading_offset_falls_back_to_zero(monkeypatch
 def test_expand_macro_node_warning_on_resolution_failure(monkeypatch, caplog):
     import logging
     import asciidoctrine
-    from asciidoctrine.nodes import Admonition, Paragraph, Text
     from golem.plugins import apidoc
 
     def failing_get_asg_nodes(self, symbol, depth=None, heading_level_offset=0):
