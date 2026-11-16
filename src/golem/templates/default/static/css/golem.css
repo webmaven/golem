@@ -1822,6 +1822,7 @@ details.source-drawer[open] > summary {
     position: sticky;
     top: 0;
     z-index: 2;
+    background: var(--bg-surface);
 }
 details.source-drawer > summary {
     display: flex;

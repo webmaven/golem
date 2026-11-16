@@ -882,6 +882,9 @@ def test_source_drawer_open_state_header_pinned() -> None:
     open_summary = rules_by_selector.get("details.source-drawer[open] > summary")
     assert open_summary is not None, "Expanded source drawer must pin its 'View source' header while scrolling"
     assert "position: sticky" in open_summary, "Expanded source drawer header must stay pinned while content scrolls"
+    assert "background: var(--bg-surface)" in open_summary, (
+        "Expanded source drawer header must carry an opaque background so scrolled source cannot overlap the pinned label"
+    )
 
     open_listing_header = rules_by_selector.get("details.source-drawer[open] .listing-header")
     assert open_listing_header is not None, "Expanded source drawer must pin its listing header (#24 follow-up)"
