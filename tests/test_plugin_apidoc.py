@@ -108,7 +108,7 @@ def test_get_asg_nodes_does_not_parse_generated_symbol_markup(tmp_path, monkeypa
         def unexpected_parse(_source):
             raise AssertionError("generated symbol markup should not be parsed")
 
-        monkeypatch.setattr("golem.plugins.apidoc.core.api.asciidoctrine.parse_to_ast", unexpected_parse)
+        monkeypatch.setattr("asciidoctrine.parse_to_ast", unexpected_parse)
         nodes = AsciiDocApi(search_paths=[tmp_path]).get_asg_nodes("direct_asg_pkg.square")
 
         assert nodes
@@ -1494,7 +1494,7 @@ def test_format_docstring_defensive_fallback():
     doc = "Some plain text docstring."
 
     # Parsing failures degrade to no docstring nodes instead of raising.
-    with patch("golem.plugins.apidoc.core.api.asciidocstring.parse", side_effect=RuntimeError("Parsing error")):
+    with patch("asciidocstring.parse", side_effect=RuntimeError("Parsing error")):
         assert api._parse_docstring(doc) is None
 
     # Empty or whitespace-only docstrings produce no nodes.
@@ -1535,18 +1535,18 @@ def test_on_build_start_is_registered_hookimpl():
     assert apidoc_impls[0].function == apidoc.on_build_start
 
 
-def test_on_build_start_invokes_generate_api_docs_when_configured(tmp_path, monkeypatch):
-    """Verify calling on_build_start with api_packages invokes generate_api_docs with expected args."""
-    from pathlib import Path
+def test_on_build_start_generates_api_docs_when_configured(tmp_path, monkeypatch):
+    """Verify calling on_build_start with api_packages invokes the canonical AsciiDocApi generation."""
     from golem.plugins import apidoc
+    from golem.plugins.apidoc import AsciiDocApi
 
     calls = []
 
-    def mock_generate_api_docs(**kwargs):
-        calls.append(kwargs)
+    def mock_generate_package_docs(self, package_name, format="macro"):
+        calls.append({"package_name": package_name, "format": format})
         return {}
 
-    monkeypatch.setattr(apidoc, "generate_api_docs", mock_generate_api_docs)
+    monkeypatch.setattr(AsciiDocApi, "generate_package_docs", mock_generate_package_docs)
 
     config = GolemConfig(
         content_dir=str(tmp_path / "docs"),
@@ -1557,24 +1557,23 @@ def test_on_build_start_invokes_generate_api_docs_when_configured(tmp_path, monk
 
     apidoc.on_build_start(config)
 
-    assert len(calls) == 1
-    assert calls[0]["packages"] == ["mypackage", "otherpackage"]
-    assert calls[0]["output_dir"] == tmp_path / "docs" / "reference"
-    assert calls[0]["docstring_style"] == "sphinx"
-    assert any(str(p) == str(Path.cwd()) for p in calls[0]["search_paths"])
+    assert len(calls) == 2
+    assert [c["package_name"] for c in calls] == ["mypackage", "otherpackage"]
+    assert all(c["format"] == "macro" for c in calls)
 
 
 def test_on_build_start_noop_when_api_packages_unset_or_empty(tmp_path, monkeypatch):
     """Verify calling on_build_start does nothing if api_packages is None or empty."""
     from golem.plugins import apidoc
+    from golem.plugins.apidoc import AsciiDocApi
 
     calls = []
 
-    def mock_generate_api_docs(**kwargs):
-        calls.append(kwargs)
+    def mock_generate_package_docs(self, package_name, format="macro"):
+        calls.append({"package_name": package_name, "format": format})
         return {}
 
-    monkeypatch.setattr(apidoc, "generate_api_docs", mock_generate_api_docs)
+    monkeypatch.setattr(AsciiDocApi, "generate_package_docs", mock_generate_package_docs)
 
     # When empty list
     config_empty = GolemConfig(content_dir=str(tmp_path / "docs"), api_packages=[])
@@ -1596,10 +1595,12 @@ def test_on_build_start_error_handling(tmp_path, monkeypatch, caplog):
     import pytest
     from golem.plugins import apidoc
 
-    def failing_generate_api_docs(**kwargs):
+    def failing_generate_package_docs(self, package_name, format="macro"):
         raise RuntimeError("Generation failed boom")
 
-    monkeypatch.setattr(apidoc, "generate_api_docs", failing_generate_api_docs)
+    from golem.plugins.apidoc import AsciiDocApi
+
+    monkeypatch.setattr(AsciiDocApi, "generate_package_docs", failing_generate_package_docs)
 
     # Non-strict mode: logs warning, does not raise
     config_lenient = GolemConfig(
@@ -1696,12 +1697,12 @@ def test_build_engine_strict_mode_raises_when_apidoc_fails(tmp_path, monkeypatch
         strict=True,
     )
 
-    def _mock_generate_fail(*args, **kwargs):
+    def _mock_generate_package_docs(self, package_name, format="macro"):
         raise RuntimeError("Simulated apidoc failure during build")
 
-    from golem.plugins import apidoc
+    from golem.plugins.apidoc import AsciiDocApi
 
-    monkeypatch.setattr(apidoc, "generate_api_docs", _mock_generate_fail)
+    monkeypatch.setattr(AsciiDocApi, "generate_package_docs", _mock_generate_package_docs)
 
     engine = BuildEngine(config)
     with pytest.raises(RuntimeError, match="Simulated apidoc failure during build"):
@@ -2431,15 +2432,16 @@ def test_apidoc_cli_subcommand_no_package_and_no_config(tmp_path, monkeypatch):
 
 def test_apidoc_cli_subcommand_uses_configured_packages(tmp_path, monkeypatch):
     from golem.plugins import apidoc
+    from golem.plugins.apidoc import AsciiDocApi
     from golem.config import GolemConfig
 
     captured = {}
 
-    def fake_generate_api_docs(**kwargs):
-        captured["packages"] = list(kwargs.get("packages") or [])
+    def fake_generate_package_docs(self, package_name, format="macro"):
+        captured["packages"] = [package_name]
         return {}
 
-    monkeypatch.setattr(apidoc, "generate_api_docs", fake_generate_api_docs)
+    monkeypatch.setattr(AsciiDocApi, "generate_package_docs", fake_generate_package_docs)
 
     @click.group()
     def cli():

@@ -11,51 +11,7 @@ import click
 from golem.model import AsgTransformer, Node
 from golem.plugins import hookimpl
 import asciidoctype
-import griffe
-from .core.api import ApiGenOptions, AsciiDocApi, _intersphinx_inventory
-
-
-def generate_api_docs(
-    packages: list[str],
-    output_dir: str | Path,
-    search_paths: Sequence[str | Path] | None = None,
-    docstring_style: str | griffe.DocstringStyle | griffe.Parser = "auto",
-    format: str = "macro",
-    intersphinx_mapping: dict[str, tuple[str, str]] | None = None,
-) -> dict[str, str]:
-    """Generate API documentation files on disk for specified packages.
-
-    Thin wrapper around :meth:`AsciiDocApi.generate_package_docs` for backward
-    compatibility. Writes all generated .adoc files to ``output_dir``.
-    """
-    api = AsciiDocApi(
-        search_paths=search_paths or sys.path,
-        options=ApiGenOptions(docstring_style=docstring_style),
-        intersphinx_inventory={},
-    )
-    if intersphinx_mapping:
-        from .core.intersphinx import fetch_objects_inv
-
-        intersphinx_inventory: dict[str, dict[str, str]] = {}
-        for name, (url, _local_path) in intersphinx_mapping.items():
-            inventory, _error = fetch_objects_inv(url)
-            if inventory:
-                intersphinx_inventory.update(inventory)
-        api.intersphinx_inventory.update(intersphinx_inventory)
-        _intersphinx_inventory.update(intersphinx_inventory)
-
-    docs: dict[str, str] = {}
-    for pkg in packages:
-        pkg_docs = api.generate_package_docs(pkg, format=format)
-        docs.update(pkg_docs)
-
-    out_path = Path(output_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
-    for rel_file, content in docs.items():
-        dest = out_path / rel_file
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content, encoding="utf-8")
-    return docs
+from .core.api import ApiGenOptions, AsciiDocApi
 
 
 def _invsphinx_hint(url: str, error: str | None) -> str:
@@ -109,7 +65,6 @@ __all__ = [
     "on_asg_created",
     "on_build_start",
     "golem_add_subcommands",
-    "generate_api_docs",
     "generate_all_docs",
 ]
 
@@ -204,7 +159,7 @@ def on_build_start(config: GolemConfig) -> None:
 
     Runs when `config.api_packages` is set.
     Writes AsciiDoc source files into `config.content_dir / config.api_output_dir`
-    (defaults to `content_dir/api`) using the `generate_api_docs` core pipeline.
+    (defaults to `content_dir/api`) using the :class:`AsciiDocApi` generation pipeline.
     When `config.api_packages` is empty or `None`, this hook is a no-op.
 
     On failure, logs a warning and continues unless `config.strict` is `True`,
@@ -220,13 +175,31 @@ def on_build_start(config: GolemConfig) -> None:
     if getattr(config, "api_packages", None):
         try:
             dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
-            generate_api_docs(
-                packages=config.api_packages,
-                output_dir=dest_dir,
+            api = AsciiDocApi(
                 search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
-                docstring_style=getattr(config, "api_docstring_style", "auto"),
-                intersphinx_mapping=getattr(config, "intersphinx_mapping", None),
+                options=ApiGenOptions(docstring_style=getattr(config, "api_docstring_style", "auto")),
             )
+            intersphinx_inventory: dict[str, dict[str, str]] = {}
+            intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
+            if intersphinx_mapping:
+                from .core.intersphinx import fetch_objects_inv
+
+                for _name, (url, _local_path) in intersphinx_mapping.items():
+                    inventory, _error = fetch_objects_inv(url)
+                    if inventory:
+                        intersphinx_inventory.update(inventory)
+            api.intersphinx_inventory.update(intersphinx_inventory)
+            from .core.api import _intersphinx_inventory
+
+            _intersphinx_inventory.update(intersphinx_inventory)
+
+            docs: dict[str, str] = {}
+            for pkg in config.api_packages:
+                docs.update(api.generate_package_docs(pkg, format="macro"))
+            for rel_file, content in docs.items():
+                dest = dest_dir / rel_file
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(content, encoding="utf-8")
         except Exception as e:
             logger.warning("Failed to generate API documentation during build: %s", e)
             if getattr(config, "strict", False):
@@ -262,12 +235,31 @@ def golem_add_subcommands(cli: click.Group) -> None:
 
         dest_dir = Path(output) if output else Path(config.content_dir) / config.api_output_dir
 
-        click.echo(f"Generating API documentation for: {', '.join(packages_to_build)} -> {dest_dir}")
-        generated = generate_api_docs(
-            packages=packages_to_build,
-            output_dir=dest_dir,
+        api = AsciiDocApi(
             search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
-            docstring_style=docstring_style or config.api_docstring_style,
-            intersphinx_mapping=getattr(config, "intersphinx_mapping", None),
+            options=ApiGenOptions(docstring_style=docstring_style or config.api_docstring_style),
         )
+        intersphinx_inventory: dict[str, dict[str, str]] = {}
+        intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
+        if intersphinx_mapping:
+            from .core.intersphinx import fetch_objects_inv
+
+            for _name, (url, _local_path) in intersphinx_mapping.items():
+                inventory, _error = fetch_objects_inv(url)
+                if inventory:
+                    intersphinx_inventory.update(inventory)
+        api.intersphinx_inventory.update(intersphinx_inventory)
+        from .core.api import _intersphinx_inventory
+
+        _intersphinx_inventory.update(intersphinx_inventory)
+
+        generated: dict[str, str] = {}
+        for pkg in packages_to_build:
+            generated.update(api.generate_package_docs(pkg, format="macro"))
+
+        click.echo(f"Generating API documentation for: {', '.join(packages_to_build)} -> {dest_dir}")
+        for rel_file, content in generated.items():
+            dest = dest_dir / rel_file
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8")
         click.echo(f"Successfully generated {len(generated)} API documentation file(s).")

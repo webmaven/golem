@@ -12,7 +12,7 @@ from golem.cli import main
 from golem.config import GolemConfig
 from golem.engine import BuildEngine
 from golem.plugins import get_plugin_manager
-from golem.plugins.apidoc import generate_api_docs
+from golem.plugins.apidoc import AsciiDocApi
 from golem.plugins.doctest import run_doctests
 
 
@@ -224,12 +224,15 @@ def test_e2e_doctest_on_generated_api_docs(tmp_path: Path, sample_package: dict[
     docs_dir.mkdir()
 
     # Step 1: Generate API documentation into docs_dir / "api"
-    generated = generate_api_docs(
-        packages=["sample_pkg"],
-        output_dir=docs_dir / "api",
-        format="full",
-    )
+    api = AsciiDocApi(search_paths=[tmp_path])
+    generated = api.generate_package_docs("sample_pkg", format="full")
     assert len(generated) >= 1
+    api_output_dir = docs_dir / "api"
+    api_output_dir.mkdir(parents=True, exist_ok=True)
+    for rel_file, content in generated.items():
+        dest = api_output_dir / rel_file
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
 
     # Step 2: Run doctests on the docs directory
     exit_code = run_doctests(paths=[docs_dir], mode="explicit")
@@ -253,11 +256,15 @@ def test_e2e_doctest_on_generated_api_docs_failing(tmp_path: Path, broken_packag
     docs_dir = tmp_path / "docs"
     docs_dir.mkdir()
 
-    generate_api_docs(
-        packages=["broken_pkg"],
-        output_dir=docs_dir / "api",
-        format="full",
-    )
+    api = AsciiDocApi(search_paths=[tmp_path])
+    generated = api.generate_package_docs("broken_pkg", format="full")
+    assert len(generated) >= 1
+    api_output_dir = docs_dir / "api"
+    api_output_dir.mkdir(parents=True, exist_ok=True)
+    for rel_file, content in generated.items():
+        dest = api_output_dir / rel_file
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
 
     exit_code = run_doctests(paths=[docs_dir], mode="explicit")
     assert exit_code == 1
