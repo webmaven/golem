@@ -552,6 +552,9 @@ def test_signature_container_and_source_drawer_rules():
     assert open_drawer_rule is not None, "Missing details.source-drawer[open] rule"
     assert "max-height: 400px" in open_drawer_rule, "details.source-drawer[open] must cap its height (B7)"
     assert "overflow-y: auto" in open_drawer_rule, "details.source-drawer[open] must scroll its overflow (B7)"
+    assert "overflow-x: auto" in open_drawer_rule, (
+        "details.source-drawer[open] must allow horizontal scrolling of source overflow (B7 follow-up)"
+    )
     drawer_open_header = rules_by_selector.get("details.source-drawer[open] .listing-header")
     assert drawer_open_header is not None, "Expanded source drawer must pin its listing header (#24 follow-up)"
     assert "position: sticky" in drawer_open_header, "Expanded source drawer header must stay pinned while content scrolls (#24 follow-up)"

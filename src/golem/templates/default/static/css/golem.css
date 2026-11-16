@@ -1805,6 +1805,7 @@ details.source-drawer {
 details.source-drawer[open] {
     border-color: var(--border-focus);
     max-height: 400px;
+    overflow-x: auto;
     overflow-y: auto;
     scrollbar-gutter: stable;
 }
