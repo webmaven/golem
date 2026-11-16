@@ -1909,7 +1909,7 @@ details.source-drawer:has(details.docstring-fold) .listing-actions {
     display: none;
 }
 details.source-drawer:has(details.docstring-fold) pre {
-    overflow-x: hidden;
+    overflow-x: auto;
 }
 
 /* ── Docstring Fold in Source Listings ──────────── */
