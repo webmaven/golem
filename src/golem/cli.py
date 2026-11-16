@@ -27,7 +27,7 @@ from typing import Any, Iterator
 import click
 from golem.config import GolemConfig, load_config, find_default_config_path
 from golem.diagnostics import format_diagnostic
-from golem.engine import BuildEngine, GolemEngine
+from golem.engine import BuildEngine
 from golem.plugins import get_plugin_manager
 
 __all__ = ["check", "main", "report_engine_diagnostics", "PROFILE_NAMES"]
@@ -1200,7 +1200,7 @@ def check(strict: bool, directory: str | None = None, verbose: bool = False) -> 
         if not config_path.exists() and not Path(golem_config.content_dir).exists() and Path("docs").is_dir():
             golem_config.content_dir = "docs"
 
-        engine = GolemEngine(golem_config)
+        engine = BuildEngine(golem_config)
         engine.check()
 
         report_engine_diagnostics(engine, strict=strict)

@@ -104,6 +104,3 @@ def extract_plain_text(node: Any) -> str:
         for child in node.children:
             res.append(extract_plain_text(child))
     return "".join(res)
-
-
-_extract_plain_text = extract_plain_text

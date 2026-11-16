@@ -38,7 +38,7 @@ from asciidoctrine.nodes import Node
 from golem.highlighting import make_highlighter
 from golem.views import extract_listing_views
 from golem.views_protocol import (
-    _extract_plain_text,
+    extract_plain_text,
     set_default_renderer,
 )
 
@@ -424,7 +424,7 @@ def _ensure_section_ids(node: Any) -> None:
 
     Traverses an AST Node, ASG dictionary, or collection of nodes in-place. When a `section`
     node without an existing `id` attribute is encountered, its title text is extracted
-    via `_extract_plain_text` and converted into a slugified identifier via `_slugify`.
+    via `extract_plain_text` and converted into a slugified identifier via `_slugify`.
 
     NOTE: Modifies node attribute dictionaries or object attributes in-place.
 
@@ -442,7 +442,7 @@ def _ensure_section_ids(node: Any) -> None:
             attrs = node.setdefault("attributes", {})
             if isinstance(attrs, dict) and not attrs.get("id"):
                 title_nodes = node.get("title", [])
-                title_str = _extract_plain_text(title_nodes)
+                title_str = extract_plain_text(title_nodes)
                 if title_str:
                     attrs["id"] = _slugify(title_str)
         for key in ("blocks", "children", "items"):
@@ -456,7 +456,7 @@ def _ensure_section_ids(node: Any) -> None:
         attrs = getattr(node, "attributes", None)
         if isinstance(attrs, dict) and not attrs.get("id"):
             title_nodes = getattr(node, "title", [])
-            title_str = _extract_plain_text(title_nodes)
+            title_str = extract_plain_text(title_nodes)
             if title_str:
                 attrs["id"] = _slugify(title_str)
     if hasattr(node, "blocks") and node.blocks:
@@ -553,7 +553,7 @@ def generate_toc_html(asg_root: Union[Node, dict[str, Any]]) -> str:
             attrs = getattr(sec, "attributes", {})
             anchor_id = attrs.get("id") if isinstance(attrs, dict) else None
 
-        title_str = _extract_plain_text(title_nodes)
+        title_str = extract_plain_text(title_nodes)
         if not anchor_id:
             anchor_id = _slugify(title_str)
 

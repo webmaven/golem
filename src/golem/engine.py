@@ -71,7 +71,7 @@ from golem.renderer import (
 from golem.staleness import StalenessTracker, is_partial
 from golem.templates import PageCompiler
 
-__all__ = ["BuildEngine", "GolemEngine"]
+__all__ = ["BuildEngine"]
 
 
 def _invoke_build_start_hook(impl: Any, config: GolemConfig) -> None:
@@ -858,6 +858,3 @@ class BuildEngine:
 
         self.diagnostics = diagnostics
         return diagnostics
-
-
-GolemEngine = BuildEngine

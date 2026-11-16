@@ -381,7 +381,7 @@ x = 1
 
 
 def test_extract_plain_text_no_duplication():
-    from golem.renderer import _extract_plain_text
+    from golem.views_protocol import extract_plain_text
 
     adoc_source = """= Document Title
 
@@ -390,8 +390,8 @@ def test_extract_plain_text_no_duplication():
 === Sub Section
 """
     ast = asciidoctrine.parse_to_ast(adoc_source)
-    assert _extract_plain_text(ast.blocks[0].title) == "Section Heading"
-    assert _extract_plain_text(ast.blocks[0].blocks[0].title) == "Sub Section"
+    assert extract_plain_text(ast.blocks[0].title) == "Section Heading"
+    assert extract_plain_text(ast.blocks[0].blocks[0].title) == "Sub Section"
 
 
 def test_toc_html_no_duplicate_titles():
