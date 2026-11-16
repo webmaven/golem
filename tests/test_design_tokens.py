@@ -560,8 +560,8 @@ def test_signature_container_and_source_drawer_rules():
     assert "position: sticky" in drawer_open_header, "Expanded source drawer header must stay pinned while content scrolls (#24 follow-up)"
     fold_source_pre_rule = rules_by_selector.get("details.source-drawer:has(details.docstring-fold) pre")
     assert fold_source_pre_rule is not None, "Source drawers with a docstring fold must keep source horizontal scrolling enabled"
-    assert "overflow-x: auto" in fold_source_pre_rule, (
-        "Source drawers with a docstring fold must allow horizontal scrolling (B7 follow-up)"
+    assert "overflow: visible" in fold_source_pre_rule, (
+        "Source drawers with a docstring fold must let the drawer scroll horizontally as one contiguous listing (B7 follow-up)"
     )
 
     collapsed_doc_rule = rules_by_selector.get("details.source-drawer details.docstring-fold")
