@@ -563,6 +563,15 @@ def test_signature_container_and_source_drawer_rules():
     assert "overflow: visible" in fold_source_pre_rule, (
         "Source drawers with a docstring fold must let the drawer scroll horizontally as one contiguous listing (B7 follow-up)"
     )
+    source_overflow_rules = [
+        body
+        for selector, body in rules
+        if "source-drawer" in selector and ("listingblock" in selector or "source-content" in selector)
+    ]
+    assert source_overflow_rules, "Source drawers must not clip source overflow at intermediate containers"
+    assert any("overflow: visible" in body for body in source_overflow_rules), (
+        "Source drawers must let the open drawer scroll source overflow as one contiguous listing"
+    )
 
     collapsed_doc_rule = rules_by_selector.get("details.source-drawer details.docstring-fold")
     assert collapsed_doc_rule is not None, "Missing collapsed-docstring fold rule (#24 follow-up)"

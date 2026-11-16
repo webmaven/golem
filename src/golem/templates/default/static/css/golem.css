@@ -1875,6 +1875,15 @@ details.source-drawer > pre {
     white-space: pre;
     tab-size: 4;
 }
+/* Source drawers scroll as one contiguous listing: no intermediate scroll
+   container may clip source overflow or scroll independently; the open source
+   drawer itself is the scroll surface for source overflow. */
+details.source-drawer .source-content,
+details.source-drawer .listingblock,
+details.source-drawer .listing-content,
+details.source-drawer > pre {
+    overflow: visible;
+}
 details.source-drawer .listingblock,
 details.source-drawer .listing-content {
     background: transparent;
