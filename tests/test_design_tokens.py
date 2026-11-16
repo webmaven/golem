@@ -868,6 +868,26 @@ def test_source_drawer_rotating_chevron_css():
     )
 
 
+def test_source_drawer_open_state_header_pinned() -> None:
+    """#24 follow-up: an open source drawer pins its header while content scrolls.
+
+    The expanded drawer scrolls its content (``max-height`` + ``overflow-y``); the
+    source drawer's open-state header ("View source") must stay pinned so it does not
+    scroll out of sight.
+    """
+    css = _read_css()
+    rules = _extract_css_rules(css)
+    rules_by_selector = {sel: body for sel, body in rules}
+
+    open_summary = rules_by_selector.get("details.source-drawer[open] > summary")
+    assert open_summary is not None, "Expanded source drawer must pin its 'View source' header while scrolling"
+    assert "position: sticky" in open_summary, "Expanded source drawer header must stay pinned while content scrolls"
+
+    open_listing_header = rules_by_selector.get("details.source-drawer[open] .listing-header")
+    assert open_listing_header is not None, "Expanded source drawer must pin its listing header (#24 follow-up)"
+    assert "position: sticky" in open_listing_header, "Expanded source drawer listing header must stay pinned (#24 follow-up)"
+
+
 def test_source_docstring_fold_toggle_css() -> None:
     """#24 follow-up: the in-place docstring fold is a native nested details element."""
     css = _read_css()

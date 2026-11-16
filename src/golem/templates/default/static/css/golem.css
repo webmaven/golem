@@ -1815,6 +1815,14 @@ details.source-drawer[open] .listing-header {
     top: 0;
     z-index: 2;
 }
+
+/* Keep the source drawer's open-state header ("View source") pinned so it
+   stays in view with the code while the expanded drawer content scrolls. */
+details.source-drawer[open] > summary {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
 details.source-drawer > summary {
     display: flex;
     align-items: center;
