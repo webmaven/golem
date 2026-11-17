@@ -20,6 +20,9 @@
 - **Execution resumed** on branch `reconstruction-plan` on 2026-10-12.
 - **Consolidated** on 2026-10-22; branch HEAD at consolidation was `1a1e2df` (`Fix CSS layout for API doc
   pages`, 2026-10-21). Current HEAD is `87c6a74` (`fix(apidoc): fix intersphinx popovers not appearing in built docs`).
+- **Re-verified on 2026-11-17:** actual HEAD on `reconstruction-plan` is now `2ddab77` (`Apply source drawer open
+  background, sticky header, and relative containing block fix`); 41 commits have landed since the plan-recorded
+  `87c6a74`; branch is 130 commits ahead of `main` (merge base still `4ebfb5b`).
 
 | Pre-consolidation file | Role |
 |---|---|
@@ -35,13 +38,13 @@
 ### 1.1 Branch & HEAD
 
 - Branch: `reconstruction-plan`
-- HEAD: `87c6a74` — `fix(apidoc): fix intersphinx popovers not appearing in built docs`
+- HEAD: `2ddab77` — `Apply source drawer open background, sticky header, and relative containing block fix`
 - Merge base with `main`: `4ebfb5b` (`fix(paths): validate page paths for stylesheet URLs`)
-- 21 commits ahead of `main`; `main` has no commits this branch lacks.
+- 130 commits ahead of `main`; `main` has no commits this branch lacks.
 
 ### 1.2 Working-tree delta (uncommitted)
 
-None — working tree is clean. Two untracked dev scripts remain (`check_api.py`, `check_rebuilt.py`).
+None — working tree is clean; no untracked files remain (the former `check_api.py` / `check_rebuilt.py` dev scripts are no longer present).
 
 ### 1.3 Execution status by wave
 
@@ -56,6 +59,7 @@ None — working tree is clean. Two untracked dev scripts remain (`check_api.py`
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)
 
+- **`2ddab77` `Apply source drawer open background, sticky header, and relative containing block fix`** — source-drawer cluster close-out (opaque pinned open-state header; sticky header + relative containing block; horizontal overflow / contiguous-scroll / docstring-fold fixes in `966713c`..`e969d36`); CSS +24 in `src/golem/templates/default/static/css/golem.css`, +45 tests in `tests/test_design_tokens.py`.
 - **`7422d0a` `feat(apidoc): Wave 5 — member card containment + tiered parameter disclosure`** — #21 `#doc-card`/`#member-card` roles on class/method/attribute sections, CSS rails (`--border-rail`, `--rail-indent`), containment (`.doc-card > .doc-card`), no box padding on `.member-card`; #17 required-first tables (tier 1), optional collapsible tier (tier 2) via `Collapsible` node, all-required/all-optional single-table handling. Tests: `test_apidoc_renders_member_card_and_class_multi_grid`, `test_member_card_structural_containment_in_doc_card`, `test_member_card_left_rail_no_double_padding`, `test_tiered_parameter_disclosure_required_first`, `test_tiered_parameter_disclosure_all_required_no_split`, `test_tiered_parameter_disclosure_all_optional_no_split`.
 - **`6da4014` `fix: apidoc heading and pill rendering tests; consolidate post-layout delta`** — consolidated post-layout test fixes and pill rendering assertions.
 - **`0a913e5` `docs: remove doubled headers in About pages`** — removed wrapper `= Title` lines from `docs/about/{changelog,security,code-of-conduct}.adoc`.
@@ -145,9 +149,9 @@ None — working tree is clean. Two untracked dev scripts remain (`check_api.py`
 - #18 Returns/Raises + #25 type popovers → landed `b8a04b4` through `c7ea556` (returns cards with `RETURNS` label + clickable type popover link; `Raises`/`Warns` exception names as clickable `type-popover` links; composite/union types plain text). Final z-index/tooltip polish landed.
 - #31 intersphinx inventory → landed `9c1da71` (objects.inv parser, intersphinx_mapping config option, external URL targets in link map, merged into _build_link_map so unresolvable symbols link to external docs).
 
-### Wave 7 — composites ⏳ NOT STARTED
+### Wave 7 — composites ⏳ IN PROGRESS (#29 ✅ via `db42d90`/`07e46f4`; #26 pending)
 
-- #26 split-screen (requires #21 + B1/B6) → #29 member index (requires #19 + #20).
+- #26 split-screen (requires #21 + B1/B6) → #29 member index (requires #19 + #20); member index landed via `db42d90` + `07e46f4`, intersphinx follow-ups through `87c6a74`.
 
 ### Wave 8 — independent / housekeeping ⏳ NOT STARTED
 
@@ -209,7 +213,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 ## 8. Caveats (consolidated)
 
-1. Static verification anchored at `HEAD` `b2279b5`.
+1. Static verification anchored at `HEAD` `2ddab77`.
 2. Earlier `golem build --clean` producing zero HTML.
 3. Absence-of-trace ≠ never-done.
 4. 🎚 items: behavior specified, constants lost.
@@ -219,7 +223,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 ## 9. Hand-off notes (consolidated)
 
-- Next increment: **Wave 7** (#26 split-screen → #29 member index).
+- Next increment: **Wave 7** (#26 split-screen; #29 member index ✅ landed via `db42d90`/`07e46f4`).
 - Tracking issues to keep current: #16, #19, #20, #21, #22, #23, #24, #25, #26, #27, #28, #29, #30, #31, #34, #35, #36, #37, #38, #2, #6, #8, #15, #17, #18. Waves 1–5 complete; Wave 6 (#22, #18, #25) done with final polish in progress; #31 intersphinx and Waves 7–8 remain.
 
 ---
