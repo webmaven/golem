@@ -1814,6 +1814,7 @@ details.source-drawer[open] {
 details.source-drawer[open] .listing-header {
     position: sticky;
     top: 0;
+    left: 0;
     z-index: 2;
 }
 
@@ -1822,6 +1823,7 @@ details.source-drawer[open] .listing-header {
 details.source-drawer[open] > summary {
     position: sticky;
     top: 0;
+    left: 0;
     z-index: 2;
     background: var(--bg-surface);
 }
@@ -1942,6 +1944,8 @@ details.source-drawer details.docstring-fold {
 }
 
 details.source-drawer details.docstring-fold > summary {
+    position: sticky;
+    left: 0;
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: var(--font-size-sm);
     cursor: pointer;

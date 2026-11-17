@@ -899,6 +899,7 @@ def test_source_drawer_open_state_header_pinned() -> None:
     open_summary = rules_by_selector.get("details.source-drawer[open] > summary")
     assert open_summary is not None, "Expanded source drawer must pin its 'View source' header while scrolling"
     assert "position: sticky" in open_summary, "Expanded source drawer header must stay pinned while content scrolls"
+    assert "left: 0" in open_summary, "Expanded source drawer header must pin horizontally while source scrolls"
     assert "background: var(--bg-surface)" in open_summary, (
         "Expanded source drawer header must carry an opaque background so scrolled source cannot overlap the pinned label"
     )
@@ -906,6 +907,7 @@ def test_source_drawer_open_state_header_pinned() -> None:
     open_listing_header = rules_by_selector.get("details.source-drawer[open] .listing-header")
     assert open_listing_header is not None, "Expanded source drawer must pin its listing header (#24 follow-up)"
     assert "position: sticky" in open_listing_header, "Expanded source drawer listing header must stay pinned (#24 follow-up)"
+    assert "left: 0" in open_listing_header, "Expanded source drawer listing header must pin horizontally while content scrolls (#24 follow-up)"
 
 
 def test_source_docstring_fold_toggle_css() -> None:
@@ -932,6 +934,8 @@ def test_source_docstring_fold_toggle_css() -> None:
     )
     assert "list-style: none" in collapsed_summary, "Docstring fold summary must suppress list markers so only the state-driven chevron renders"
     assert "padding-left: var(--space-md)" in collapsed_summary, "Docstring fold summary must indent to align with the listing first line (#24 follow-up)"
+    assert "position: sticky" in collapsed_summary, "Docstring fold summary must pin within the source drawer scroll surface"
+    assert "left: 0" in collapsed_summary, "Docstring fold summary must pin horizontally while source scrolls"
 
     collapsed_summary_marker_standard = rules_by_selector.get(
         "details.source-drawer details.docstring-fold > summary::marker"
