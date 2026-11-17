@@ -1795,6 +1795,7 @@ i.conum b {
 
 /* ── In-Situ Source Drawer ─────────────────────────── */
 details.source-drawer {
+    position: relative;
     margin: var(--space-sm) 0 var(--space-md) 0;
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
@@ -1808,6 +1809,10 @@ details.source-drawer[open] {
     overflow-x: auto;
     overflow-y: auto;
     scrollbar-gutter: stable;
+    /* The open source drawer is the source background surface: source listings
+       paint their background here so the source background spans the full source
+       width instead of scrolling with the nested source content. */
+    background: var(--bg-code);
 }
 /* While the drawer is expanded its content scrolls (max-height + overflow above);
    pin the listing header so it stays in view with the code (#24 follow-up). */
@@ -1815,7 +1820,7 @@ details.source-drawer[open] .listing-header {
     position: sticky;
     top: 0;
     left: 0;
-    z-index: 2;
+    z-index: 3;
 }
 
 /* Keep the source drawer's open-state header ("View source") pinned so it
@@ -1824,7 +1829,7 @@ details.source-drawer[open] > summary {
     position: sticky;
     top: 0;
     left: 0;
-    z-index: 2;
+    z-index: 3;
     background: var(--bg-surface);
 }
 details.source-drawer > summary {
@@ -1879,11 +1884,19 @@ details.source-drawer > pre {
 }
 /* Source drawers scroll as one contiguous listing: no intermediate scroll
    container may clip source overflow or scroll independently; the open source
-   drawer itself is the scroll surface for source overflow. */
+   drawer itself is the scroll surface for source overflow.
+
+   The source <pre> is targeted as a descendant of the source drawer, not via
+   the child combinator: the listing template nests the <pre> inside
+   <figure class="listingblock"> > <div class="listing-content">, so a child-
+   combinator selector silently fails to match and the bare `pre` overflow rule
+   would leave the source scrolling inside its own box instead of the open
+   drawer (source overflow then never spans the full source width during
+   horizontal scrolling). */
 details.source-drawer .source-content,
 details.source-drawer .listingblock,
 details.source-drawer .listing-content,
-details.source-drawer > pre {
+details.source-drawer pre {
     overflow: visible;
 }
 details.source-drawer .listingblock,
@@ -1945,7 +1958,10 @@ details.source-drawer details.docstring-fold {
 
 details.source-drawer details.docstring-fold > summary {
     position: sticky;
+    top: 0;
     left: 0;
+    z-index: 2;
+    background: var(--bg-surface-subtle);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: var(--font-size-sm);
     cursor: pointer;

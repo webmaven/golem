@@ -589,6 +589,51 @@ def test_signature_container_and_source_drawer_rules():
     assert "var(--border-color)" in toggle_rule, ".theme-toggle must use var(--border-color)"
 
 
+def test_source_drawer_horizontal_scroll_spans_full_source_width() -> None:
+    """Source drawers must scroll horizontally as one contiguous source listing.
+
+    The open source drawer owns the horizontal scroll of source overflow; every
+    intermediate source container must let overflow through instead of becoming its
+    own scroll box. The listing template nests the source ``<pre>`` inside
+    ``<figure class="listingblock"> > <div class="listing-content">``, so the
+    drawer-scoped overflow reset has to reach that nested ``pre`` through
+    descendant selectors. A child-combinator selector would miss the nested source
+    and leave the bare ``pre`` scrolling independently, so the listing would never
+    extend to the full source-code width while scrolling.
+    """
+    css = _read_css()
+    rules = _extract_css_rules(css)
+    by_selector = _rules_by_selector(css)
+
+    open_drawer = by_selector.get("details.source-drawer[open]")
+    assert open_drawer is not None, "Missing details.source-drawer[open] rule"
+    assert "overflow-x: auto" in open_drawer, (
+        "details.source-drawer[open] must scroll source overflow horizontally"
+    )
+
+    source_overflow = [
+        (selector, body)
+        for selector, body in rules
+        if "source-drawer" in selector and ("listingblock" in selector or "source-content" in selector or "pre" in selector)
+    ]
+    assert source_overflow, "Source drawers must not clip source overflow at intermediate containers"
+    assert any("overflow: visible" in body for _, body in source_overflow), (
+        "Source drawers must let the open drawer scroll source overflow as one contiguous listing"
+    )
+
+    nested_source_overflow = [
+        (selector, body)
+        for selector, body in source_overflow
+        if any(part.strip() == "details.source-drawer pre" for part in selector.split(","))
+    ]
+    assert nested_source_overflow, (
+        "Source drawers must reset overflow on the descendant source <pre> so the open drawer is the scroll surface"
+    )
+    assert any("overflow: visible" in body for _, body in nested_source_overflow), (
+        "Source drawers must let the open drawer scroll source overflow as one contiguous listing"
+    )
+
+
 def test_right_toc_sidebar_is_sticky():
     """B1: the right-hand TOC must stay in view while the page scrolls."""
     css = _read_css()
