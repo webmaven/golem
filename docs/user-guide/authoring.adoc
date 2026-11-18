@@ -57,6 +57,18 @@ def hello():
 <1> Import the click CLI framework.
 <2> Decorate the function as a command entry point.
 
+[role="sidebar-track"]
+****
+[source,python]
+----
+import click
+
+@click.command()
+def hello():
+    click.echo("Hello, Golem!")
+----
+****
+
 ==== Listing Headers, Badges & Clipboard Copying
 
 When authoring code blocks in AsciiDoc:

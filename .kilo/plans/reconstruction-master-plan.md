@@ -54,7 +54,7 @@ None — working tree is clean; no untracked files remain (the former `check_api
 - **Wave 4 — leaf autodoc features:** ✅ DONE (#19 `d4381d4`; #20 `7d09334`; #23 `2fd0886`; #24 `79fe020`; #27 `2f8470a`; #28 verified; #30 `d8b596f`).
 - **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (`7422d0a`, plus follow-through `6da4014`, `0a913e5`, `85f1cd1`).
 - **Wave 6 — interlinking (#22 → #18/#25 → #31):** ✅ COMPLETE (#22 `8f50695`; #18 Returns/Raises + #25 type popovers `b8a04b4` through `c7ea556`; #31 intersphinx `9c1da71`; intersphinx URI-prefixing bug fix in `87c6a74` plus new integration tests in `tests/test_intersphinx.py`).
-- **Wave 7 — composites:** ⏳ IN PROGRESS (#29 member index done via `07e46f4`/`db42d90`; #26 split-screen pending).
+- **Wave 7 — composites:** 🔄 IN PROGRESS (#29 member index done via `07e46f4`/`db42d90`; #26 split-screen in progress — prose-page split-screen sidebar authoring verified via `[role="sidebar-track"]`, and the split-screen layout now lives in the default theme so it renders without the apidoc plugin).
 - **Wave 8 — housekeeping:** ⏳ NOT STARTED (#2, #6, #8, #15, #34, #35, #36, #38, `release.yml`).
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)
@@ -106,7 +106,7 @@ None — working tree is clean; no untracked files remain (the former `check_api
 | # | Task | State | Commit |
 |---|---|---|---|
 | B0a | Docstring → typed example sidebars | ✅ DONE | `7dc932f` (+ B0a-8 `03099f7`) |
-| B0b | Prose sidebars | N/A | — |
+| B0b | Prose sidebars | ✅ author-side `[role="sidebar-track"]` verified | — |
 | B1 | Sticky TOC | ✅ | `7dc932f` |
 | B2′ | API sidebar alignment | ✅ | `03099f7` |
 | B3 | Uniform heading sizes | ✅ | `03099f7` |
@@ -152,6 +152,10 @@ None — working tree is clean; no untracked files remain (the former `check_api
 ### Wave 7 — composites ⏳ IN PROGRESS (#29 ✅ via `db42d90`/`07e46f4`; #26 pending)
 
 - #26 split-screen (requires #21 + B1/B6) → #29 member index (requires #19 + #20); member index landed via `db42d90` + `07e46f4`, intersphinx follow-ups through `87c6a74`.
+- Prose-page split-screen sidebar verification (this increment): added a sidebar to `docs/user-guide/authoring.adoc` and rerendered it. Plain `****` sidebar rendered inline as a generic `.sidebarblock` (no split-screen); adding the block attribute `[role="sidebar-track"]` flipped the section into the `<div class="doc-grid"> > (prose-column + aside.sidebar-track + child-slot) two-column split. `tests/test_plugin_apidoc.py` + `tests/test_design_tokens.py`: **124 passed**.
+- **Architectural correction (user-driven):** the split-screen layout was found to live in the apidoc plugin's Chameleon `section.html` (`src/golem/plugins/apidoc/templates/html5/section.html`), registered globally via `asciidoctype.AsciiDoctypeRenderer.register_template_directory` and therefore taking precedence over the default theme's `src/golem/templates/default/section.html`. Basic sidebar / split-screen behavior belongs in the **default theme**, not the apidoc plugin.
+- **Fix landed:** split-screen layout (doc-grid / prose-column / aside.sidebar-track + sidebar-content / child-slot / trailing) mirrored into the default theme's `src/golem/templates/default/section.html`; the apidoc template is retained as the apidoc-flavored override for API pages (registered dirs win when the plugin is enabled).
+- **New default-theme TDD test:** `tests/test_renderer.py::test_render_section_with_sidebar_track_uses_default_doc_grid` (fresh renderer + cleared plugin template dirs; a level-2 heading is required to produce a `Section`).
 
 ### Wave 8 — independent / housekeeping ⏳ NOT STARTED
 
@@ -194,7 +198,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 - Strict Red/Green TDD throughout.
 - Relevant tests: `tests/test_design_tokens.py`, `tests/test_plugin_apidoc.py`, `tests/test_upstream_tripwires.py`.
-- **Test state:** full `tests/` — **628 passed / 2 xfailed**; `ruff check` / `ruff format --check` clean; `mypy src tests` → only the pre-existing repo-wide `asciidoctype` missing-stubs errors. The previously-stale `test_modifier_pills_render_after_heading` assertions were fixed in `85f1cd1`/`6da4014`.
+- **Test state:** full `tests/` — **797 passed / 3 xfailed** (2026-11-17 run; includes the new default-theme split-screen test `test_render_section_with_sidebar_track_uses_default_doc_grid`). `ruff check` / `ruff format --check` clean; `mypy src tests` → only the pre-existing repo-wide `asciidoctype` missing-stubs errors. The previously-stale `test_modifier_pills_render_after_heading` assertions were fixed in `85f1cd1`/`6da4014`.
 
 ---
 
@@ -223,7 +227,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 ## 9. Hand-off notes (consolidated)
 
-- Next increment: **Wave 7** (#26 split-screen; #29 member index ✅ landed via `db42d90`/`07e46f4`).
+- Next increment: **Wave 7** (#26 split-screen; #29 member index ✅ landed via `db42d90`/`07e46f4`). #26 implementation unblocked — prose-side `[role="sidebar-track"]` authoring verified this increment; the split-screen layout was subsequently moved into the default theme (`src/golem/templates/default/section.html`) so basic sidebar behavior works without the apidoc plugin. **Remaining:** source-drawer → split-screen sidebar placement for API pages (now that prose split-screen is default-owned, the source-drawer sidebar should land in the same default-theme path).
 - Tracking issues to keep current: #16, #19, #20, #21, #22, #23, #24, #25, #26, #27, #28, #29, #30, #31, #34, #35, #36, #37, #38, #2, #6, #8, #15, #17, #18. Waves 1–5 complete; Wave 6 (#22, #18, #25) done with final polish in progress; #31 intersphinx and Waves 7–8 remain.
 
 ---

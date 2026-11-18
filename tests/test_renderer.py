@@ -1,7 +1,7 @@
 from pathlib import Path
 import asciidoctrine
 from asciidoctrine.resolver import ASGResolver
-from golem.renderer import render_body, generate_toc_html
+from golem.renderer import GolemRenderer, render_body, generate_toc_html
 
 
 def test_html_generation():
@@ -73,6 +73,49 @@ Another paragraph in the subsection.
     assert "<h3>Sub Heading</h3>" in html
     assert "<p>This is a paragraph with <strong>bold</strong>, <em>italic</em>, and normal text.</p>" in html
     assert "<p>Another paragraph in the subsection.</p>" in html
+
+
+def test_render_section_with_sidebar_track_uses_default_doc_grid(monkeypatch):
+    """Basic prose sidebars render into the split-screen doc-grid via the default theme.
+
+    The split-screen layout (``doc-grid`` / ``prose-column`` / ``aside.sidebar-track`` /
+    ``sidebar-content``) is default-theme behaviour and must not depend on the apidoc plugin
+    being enabled or having registered its own section template.
+    """
+    import asciidoctype
+    from golem.renderer import DEFAULT_TEMPLATES_DIR
+
+    monkeypatch.setattr(
+        asciidoctype.AsciiDoctypeRenderer,
+        "get_registered_template_directories",
+        classmethod(lambda cls: []),
+    )
+
+    adoc_source = """
+= Sidebar Test
+
+== Overview
+
+Intro prose here.
+
+[role="sidebar-track"]
+****
+[source,python]
+----
+x = 1
+----
+****
+"""
+    ast = asciidoctrine.parse_to_ast(adoc_source)
+    asg = ASGResolver(ast).resolve(ast)
+    renderer = GolemRenderer(search_paths=[DEFAULT_TEMPLATES_DIR])
+    html = renderer.render(asg)
+
+    assert '<div class="doc-grid">' in html
+    assert '<div class="prose-column">' in html
+    assert '<aside class="sidebar-track">' in html
+    assert '<div class="sidebar-content">' in html
+    assert "<p>Intro prose here.</p>" in html
 
 
 def test_render_admonitions():

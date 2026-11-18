@@ -161,8 +161,12 @@ class DocstringsMixin:
         declared_names: list[str] = []
         for entry in list(getattr(doc, "parameters", None) or []):
             name = str(getattr(entry, "name", "") or "").strip()
-            if name and name not in declared_names:
-                declared_names.append(name)
+            # ``**kwargs`` catch-alls are authored as ``**name`` in docstrings but surface as
+            # plain ``name`` (VAR_KEYWORD) parameters in the Griffe signature, so strip the
+            # marker before comparing and avoid false-positive documentation-rot warnings.
+            normalized = name[2:] if name.startswith("**") else name
+            if normalized and normalized not in declared_names:
+                declared_names.append(normalized)
 
         for name in declared_names:
             if name not in actual_names:

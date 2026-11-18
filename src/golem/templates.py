@@ -103,25 +103,25 @@ class PageCompiler:
 
         Compile a full static page.
 
-        === Arguments
+        [parameters]
+        `title` (str, optional):: Document title.
+        `body_html` (str, optional):: Processed HTML body text.
+        `toc_html` (str, optional):: Rendered Table of Contents HTML.
+        `template_path` (Path | None, optional):: Optional layout override path.
+        `nav_html` (str, optional):: Rendered left navigation HTML.
+        `nav_tree` (list[str] | None, optional):: Hierarchical site map navigation tree.
+        `current_path` (str, optional):: Optional document path relative to content dir, using normalized POSIX separators (e.g. ``"guide/x.adoc"``). The empty string is accepted when no page-relative path is available.
+        `custom_css` (list[str] | None, optional):: Custom CSS stylesheet links to inject.
+        `custom_js` (list[str] | None, optional):: Custom JS script links to inject.
+        `prev_page` (dict[str, str] | None, optional):: Previous document metadata for pagination.
+        `next_page` (dict[str, str] | None, optional):: Next document metadata for pagination.
+        `body_class` (str, optional):: CSS classes applied to the `<body>` element.
+        `content_class` (str, optional):: Additional CSS classes applied to `<main id="golem-content">`.
+        `pygments_css` (str | None, optional):: Optional custom Pygments CSS string to inject into the template.
+        `**extra_context` (Any):: Additional context variables injected by plugins or custom callers.
 
-        - `title`:: Document title.
-        - `body_html`:: Processed HTML body text.
-        - `toc_html`:: Rendered Table of Contents HTML.
-        - `template_path`:: Optional layout override path.
-        - `nav_html`:: Rendered left navigation HTML.
-        - `nav_tree`:: Hierarchical site map navigation tree.
-        - `current_path`:: Optional document path relative to content dir,
-          using normalized POSIX separators (e.g. ``"guide/x.adoc"``).
-          The empty string is accepted when no page-relative path is available.
-        - `custom_css`:: Custom CSS stylesheet links to inject.
-        - `custom_js`:: Custom JS script links to inject.
-        - `prev_page`:: Previous document metadata for pagination.
-        - `next_page`:: Next document metadata for pagination.
-        - `body_class`:: CSS classes applied to the `<body>` element.
-        - `content_class`:: Additional CSS classes applied to `<main id="golem-content">`.
-        - `pygments_css`:: Optional custom Pygments CSS string to inject into the template.
-        - `**extra_context`:: Additional context variables injected by plugins or custom callers.
+        [returns]
+        `str`:: The complete rendered HTML page.
         """
         for forbidden in ("body_content", "page_title", "page_class"):
             if forbidden in extra_context:
