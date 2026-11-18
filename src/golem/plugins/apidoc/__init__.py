@@ -129,6 +129,7 @@ class ApidocMacroTransformer(AsgTransformer):
         api = AsciiDocApi(search_paths=self.search_paths, options=options)
         # Load intersphinx inventory loaded by generate_all_docs
         from .core.api import _intersphinx_inventory
+
         if _intersphinx_inventory:
             api.intersphinx_inventory.update(_intersphinx_inventory)
         try:

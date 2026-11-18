@@ -257,12 +257,18 @@ def test_source_drawer_collapses_long_docstring(tmp_path):
         fold_end = drawer_html.find("</details>", fold_idx)
         assert fold_end != -1, "Collapsed source drawers must close the docstring fold (#24 follow-up)"
         fold_html = drawer_html[fold_idx:fold_end]
-        assert "Docstring (4 lines)" in fold_html, "Collapsed source drawers must carry the collapsed-state label summary (#24 follow-up)"
+        assert "Docstring (4 lines)" in fold_html, (
+            "Collapsed source drawers must carry the collapsed-state label summary (#24 follow-up)"
+        )
         assert "Process the input data." in fold_html, "Full docstring must be retained inside the fold for in-place expansion"
         before_html = drawer_html[:fold_idx]
-        assert '<span class="nf">process_data</span>' in before_html, "Source code before the docstring must stay visible outside the fold"
+        assert '<span class="nf">process_data</span>' in before_html, (
+            "Source code before the docstring must stay visible outside the fold"
+        )
         after_html = drawer_html[fold_end:]
-        assert '<span class="k">return</span>' in after_html, "Source code after the docstring must stay visible outside the fold"
+        assert '<span class="k">return</span>' in after_html, (
+            "Source code after the docstring must stay visible outside the fold"
+        )
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))
@@ -293,13 +299,19 @@ def test_source_drawer_collapses_long_docstring_marker() -> None:
     code_before = drawer.blocks[0]
     content_before = "\n".join(str(getattr(child, "value", child)) for child in code_before.inlines)
     assert "def process_data" in content_before, "Code before the docstring must be retained outside the fold"
-    assert content_before.rstrip().endswith("dict:"), "Source before the docstring must not carry a trailing whitespace line (#24 follow-up)"
+    assert content_before.rstrip().endswith("dict:"), (
+        "Source before the docstring must not carry a trailing whitespace line (#24 follow-up)"
+    )
     docstring_fold = drawer.blocks[1]
     assert docstring_fold.name == "docstring-fold", "Long docstrings must nest a docstring fold"
-    assert docstring_fold.attributes.get("docstring-marker") == "Docstring (4 lines)", "Long docstrings must carry the collapsed-state label"
+    assert docstring_fold.attributes.get("docstring-marker") == "Docstring (4 lines)", (
+        "Long docstrings must carry the collapsed-state label"
+    )
     docstring_listing = docstring_fold.blocks[0]
     content_docstring = "\n".join(str(getattr(child, "value", child)) for child in docstring_listing.inlines)
-    assert "Process the input data." in content_docstring, "Full docstring must be retained inside the fold for in-place expansion"
+    assert "Process the input data." in content_docstring, (
+        "Full docstring must be retained inside the fold for in-place expansion"
+    )
     assert "[+" not in content_docstring, "Collapse affordance must ride on the fold summary, not the docstring"
     code_after = drawer.blocks[2]
     content_after = "\n".join(str(getattr(child, "value", child)) for child in code_after.inlines)
@@ -311,7 +323,7 @@ def test_source_drawer_keeps_short_docstring() -> None:
     from golem.plugins.apidoc import AsciiDocApi
 
     class _ShortDoc:
-        source = "def start() -> None:\n    \"\"\"Start it.\"\"\"\n    return None\n"
+        source = 'def start() -> None:\n    """Start it."""\n    return None\n'
 
     drawer = AsciiDocApi._source_drawer(_ShortDoc())
     assert drawer is not None
@@ -1316,7 +1328,7 @@ class ServiceConfig:
         # Test _attribute_node() directly on single attribute
         attr_obj = resolve_symbol(loader, "attrs_pkg.API_VERSION")
         attr_node = api._attribute_node(attr_obj, depth="full", level=2)
-        assert hasattr(attr_node, 'name') and attr_node.name == 'section'
+        assert hasattr(attr_node, "name") and attr_node.name == "section"
         attr_text = _node_text(attr_node)
         assert "API_VERSION" in attr_text
         assert "Current API version string." in attr_text
@@ -1325,11 +1337,13 @@ class ServiceConfig:
         # Test _attribute_node without annotation
         raw_attr = resolve_symbol(loader, "attrs_pkg.UNANNOTATED_VAR")
         raw_node = api._attribute_node(raw_attr, depth="full", level=3)
-        assert hasattr(raw_node, 'name') and raw_node.name == 'section'
+        assert hasattr(raw_node, "name") and raw_node.name == "section"
         raw_text = _node_text(raw_node)
         assert "UNANNOTATED_VAR" in raw_text
     finally:
         sys.path.remove(str(tmp_path))
+
+
 def test_on_asg_created_verbatim_and_backtick_protection():
     """Verify on_asg_created does not expand macros in backticks or verbatim blocks."""
     import asciidoctrine
@@ -2229,6 +2243,7 @@ API_VERSION: str = "1.0"
     finally:
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))
+
 
 def test_build_signature_listing_attribute_with_annotation(tmp_path):
     """Regression: annotated attributes render as ``name (annotation)`` in signatures."""

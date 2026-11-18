@@ -45,6 +45,7 @@ class DocstringsMixin:
     """Interpret docstrings and emit typed ASG blocks for documented members."""
 
     options: Any
+
     def _docstring_nodes(
         self,
         docstring: griffe.Docstring | None,
@@ -438,8 +439,7 @@ class DocstringsMixin:
         parameter disclosure (#17).
         """
         dlist_items: list[DescriptionListItem] = [
-            cls._build_description_item(item, entry, heading_offset)
-            for item, entry in zip(items, entries)
+            cls._build_description_item(item, entry, heading_offset) for item, entry in zip(items, entries)
         ]
         if not dlist_items:
             return []
@@ -569,17 +569,15 @@ class DocstringsMixin:
         name = (
             str(getattr(entry, "type_name", None) or getattr(entry, "name", "") or "").strip()
             if entry is not None
-            else _node_text(
-                getattr(item, "terms", [None])[0]
-                if getattr(item, "terms", None)
-                else None
-            ).strip()
+            else _node_text(getattr(item, "terms", [None])[0] if getattr(item, "terms", None) else None).strip()
         )
 
         # Build label inlines using _type_info_inlines logic
         label_inlines = cls._type_info_inlines(name, link_map=link_map)
         # Ensure we always have meaningful content
-        if not label_inlines or (len(label_inlines) == 1 and isinstance(label_inlines[0], Text) and not label_inlines[0].value):
+        if not label_inlines or (
+            len(label_inlines) == 1 and isinstance(label_inlines[0], Text) and not label_inlines[0].value
+        ):
             label_inlines = [Text(f"`{name}`" if name else "Exception")]
 
         blocks: list[Node] = [Paragraph(inlines=label_inlines)]

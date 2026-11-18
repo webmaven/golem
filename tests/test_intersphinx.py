@@ -177,6 +177,7 @@ def local_func():
             sys.path.remove(pkg_dir)
     finally:
         import shutil
+
         shutil.rmtree(pkg_dir)
 
 
@@ -248,6 +249,7 @@ module_attr: str = "hello"
             sys.path.remove(pkg_dir)
     finally:
         import shutil
+
         shutil.rmtree(pkg_dir)
 
 
@@ -354,13 +356,9 @@ def test_fetch_objects_inv_success_prefixes_relative_uris(monkeypatch):
     import zlib
 
     header = (
-        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n"
-        b"# The remainder of this file is zlib-compressed.\n"
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
     )
-    body = (
-        b"pathlib.Path py:class 1 library/pathlib.html#pathlib.Path -\n"
-        b"os.path py:module 1 lib/os.html -\n"
-    )
+    body = b"pathlib.Path py:class 1 library/pathlib.html#pathlib.Path -\nos.path py:module 1 lib/os.html -\n"
     data = header + zlib.compress(body)
 
     class FakeResponse:
@@ -382,9 +380,7 @@ def test_fetch_objects_inv_success_prefixes_relative_uris(monkeypatch):
 
     assert error is None
     assert "pathlib.Path" in inventory
-    assert inventory["pathlib.Path"]["uri"] == (
-        "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
-    )
+    assert inventory["pathlib.Path"]["uri"] == ("https://docs.python.org/3/library/pathlib.html#pathlib.Path")
     assert "os.path" in inventory
     assert inventory["os.path"]["uri"] == "https://docs.python.org/3/lib/os.html"
 
@@ -396,8 +392,7 @@ def test_fetch_objects_inv_success_absolute_uris_unchanged(monkeypatch):
     import zlib
 
     header = (
-        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n"
-        b"# The remainder of this file is zlib-compressed.\n"
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
     )
     body = b"SomeClass py:class 1 https://example.com/someclass.html -\n"
     data = header + zlib.compress(body)
@@ -432,8 +427,7 @@ def test_fetch_objects_inv_strips_objects_inv_from_base_url(monkeypatch):
     import zlib
 
     header = (
-        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n"
-        b"# The remainder of this file is zlib-compressed.\n"
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
     )
     body = b"TypedDict py:class 1 library/typing.html#$ -\n"
     data = header + zlib.compress(body)
@@ -508,9 +502,7 @@ def test_build_link_map_intersphinx_entries_are_external(tmp_path):
     # Intersphinx symbols should have absolute external URLs as targets.
     assert "pathlib.Path" in link_map
     assert link_map["pathlib.Path"]["target"].startswith("https://")
-    assert link_map["pathlib.Path"]["target"] == (
-        "https://docs.python.org/3/library/pathlib.html#pathlib.Path"
-    )
+    assert link_map["pathlib.Path"]["target"] == ("https://docs.python.org/3/library/pathlib.html#pathlib.Path")
     assert link_map["pathlib.Path"]["kind"] == "Class"
 
     # Short-name keys should also point to external URLs.
@@ -541,14 +533,12 @@ def test_tokenize_signature_external_intersphinx_token():
         },
     }
 
-    html = AsciiDocApi._tokenize_signature(
-        "def load(path: Path) -> None:", link_map=link_map
-    )
+    html = AsciiDocApi._tokenize_signature("def load(path: Path) -> None:", link_map=link_map)
 
     # External intersphinx link should have full URL and external class.
     assert "https://docs.python.org/3/library/pathlib.html#pathlib.Path" in html
     assert 'class="type-popover external"' in html
-    assert 'data-popover-title' in html
+    assert "data-popover-title" in html
 
     # Local unresolved token should remain a plain span.
     assert '<span class="ast-token">None</span>' in html
@@ -561,11 +551,7 @@ def test_parse_objects_inv_malformed_line_is_skipped():
     header = (
         b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
     )
-    body = (
-        b"Good py:class 1 page.html#good -\n"
-        b"shortline\n"
-        b"AnotherThing py:class 1 page2.html#another -"
-    )
+    body = b"Good py:class 1 page.html#good -\nshortline\nAnotherThing py:class 1 page2.html#another -"
     data = header + zlib.compress(body)
     result = parse_objects_inv(data)
 

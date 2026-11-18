@@ -318,9 +318,7 @@ class BuildEngine:
                 if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None):
                     t = block.title
                     if hasattr(t, "inlines"):
-                        title_str = "".join(
-                            getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines
-                        )
+                        title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
                     elif isinstance(t, list) and t:
                         title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
                     elif isinstance(t, str):
@@ -328,7 +326,7 @@ class BuildEngine:
                     break
         if not title_str and getattr(asg, "title", None):
             t = asg.title
-            if hasattr(t, "inlines"):
+            if t is not None and hasattr(t, "inlines"):
                 title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
             elif isinstance(t, list) and t:
                 title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])

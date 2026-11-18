@@ -471,7 +471,9 @@ def test_get_asg_nodes_collapses_long_docstring_into_details(tmp_path):
     blocks = list(getattr(section, "blocks", None) or [])
     doc_blocks = blocks[1:]  # Skip the leading signature listing block.
     assert doc_blocks, "Expected docstring blocks after the signature listing"
-    assert any(getattr(b, "name", "") == "collapsible" for b in doc_blocks), "Long docstring should collapse into a details element"
+    assert any(getattr(b, "name", "") == "collapsible" for b in doc_blocks), (
+        "Long docstring should collapse into a details element"
+    )
 
     collapsible = next((b for b in doc_blocks if getattr(b, "name", "") == "collapsible"), None)
     assert isinstance(collapsible, Collapsible)

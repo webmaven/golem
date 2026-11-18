@@ -181,6 +181,7 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, 
             if uri.startswith("/"):
                 # Absolute path — extract origin from base_url.
                 from urllib.parse import urlparse
+
                 parsed = urlparse(base_url)
                 info["uri"] = f"{parsed.scheme}://{parsed.netloc}{uri}"
             else:

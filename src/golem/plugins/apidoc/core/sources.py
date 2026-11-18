@@ -236,7 +236,10 @@ class SourcesMixin(DocstringsMixin):
             else:
                 token = f"{p.name}: {p.annotation}" if p.annotation else str(p.name)
                 default = getattr(p, "default", None)
-                if default is not None and p.kind not in (griffe.ParameterKind.var_positional, griffe.ParameterKind.var_keyword):
+                if default is not None and p.kind not in (
+                    griffe.ParameterKind.var_positional,
+                    griffe.ParameterKind.var_keyword,
+                ):
                     token = f"{token} = {default}"
                 parts.append(token)
         args = ", ".join(parts)

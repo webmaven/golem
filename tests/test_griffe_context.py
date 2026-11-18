@@ -210,7 +210,9 @@ def hello(name: str) -> str:
 
         # render_module sets context for the module.
         mod_blocks = api.render_module(mod)
-        rendered_mod = "\n\n".join(_node_text(b) for b in mod_blocks) if isinstance(mod_blocks, list) else _node_text(mod_blocks)
+        rendered_mod = (
+            "\n\n".join(_node_text(b) for b in mod_blocks) if isinstance(mod_blocks, list) else _node_text(mod_blocks)
+        )
         assert "Context package" in rendered_mod
         assert _griffe_context.get() is None, "render_module must clear context after finishing"
     finally:

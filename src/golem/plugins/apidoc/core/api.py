@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
 
-from asciidoctrine.nodes import Section
+from asciidoctrine.nodes import Node, Section
 import griffe
 
 from .extractor import create_griffe_loader, set_griffe_context, clear_griffe_context
@@ -48,7 +48,7 @@ class AsciiDocApi(MembersMixin):
         self._loader: griffe.GriffeLoader = create_griffe_loader(search_paths=self.search_paths)
         self.intersphinx_inventory: dict[str, dict[str, str]] = intersphinx_inventory or {}
 
-    def render_symbol(self, symbol_path: str, depth: str | None = None) -> str:
+    def render_symbol(self, symbol_path: str, depth: str | None = None) -> Node | list[Node]:
         """Resolve and render any symbol (module, class, function, attribute) to AsciiDoc."""
         target_depth = depth if depth is not None else self.options.depth
         obj = self.resolve_symbol(symbol_path)
@@ -72,8 +72,8 @@ class AsciiDocApi(MembersMixin):
         module: griffe.Module,
         depth: str | None = None,
         heading_level: int = 1,
-    ) -> Section:
-        """Render a Griffe Module object to an ASG Section node."""
+    ) -> list[Node]:
+        """Render a Griffe Module object to a list of ASG nodes."""
         target_depth = depth if depth is not None else self.options.depth
         level = heading_level + self.options.heading_level_offset
         set_griffe_context(module_path=getattr(module, "path", None), object_name=module.name)
