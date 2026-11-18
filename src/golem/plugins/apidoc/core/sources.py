@@ -20,6 +20,8 @@ from .primitives import (
     _MAX_COLLAPSED_DOCSTRING_ROWS,
 )
 
+_SOURCE_LISTING_ATTRIBUTES: dict[str, Any] = {"style": "source", "language": "python"}
+
 
 class SourcesMixin(DocstringsMixin):
     """Render raw source listings and signature drawers for documented members."""
@@ -85,6 +87,19 @@ class SourcesMixin(DocstringsMixin):
         return len([line for line in inner.splitlines() if line.strip()])
 
     @staticmethod
+    def _source_listing(text: str, *, listing_id: str) -> Listing:
+        """Wrap raw source *text* in a source listing node.
+
+        Every source fragment a source drawer emits (whole listing, pre-docstring
+        code, docstring, post-docstring code) goes through this constructor so the
+        listing chrome is identical no matter how the source is fragmented.
+        """
+        return Listing(
+            inlines=[Text(text)],
+            attributes={**_SOURCE_LISTING_ATTRIBUTES, "id": listing_id},
+        )
+
+    @staticmethod
     def _source_drawer(func: Any) -> Open | None:
         """Represent a member's raw source as a closed-by-default source drawer (#24).
 
@@ -111,7 +126,6 @@ class SourcesMixin(DocstringsMixin):
             return None
         try:
             rows = SourcesMixin._source_docstring_rows(source)
-            source_listing_attributes: dict[str, Any] = {"style": "source", "language": "python"}
             if rows > _MAX_COLLAPSED_DOCSTRING_ROWS:
                 span = SourcesMixin._source_docstring_span(source)
                 before = source[: span.start()].rstrip() if span is not None else source
@@ -120,35 +134,23 @@ class SourcesMixin(DocstringsMixin):
                 blocks: list[Node] = []
                 if before.strip():
                     blocks.append(
-                        Listing(
-                            inlines=[Text(before)],
-                            attributes={**source_listing_attributes, "id": "source-before"},
-                        )
+                        SourcesMixin._source_listing(before, listing_id="source-before"),
                     )
-                docstring_listing = Listing(
-                    inlines=[Text(docstring)],
-                    attributes={**source_listing_attributes, "id": "docstring-full"},
-                )
+                docstring_listing = SourcesMixin._source_listing(docstring, listing_id="docstring-full")
                 docstring_fold = Open(blocks=[docstring_listing])
                 docstring_fold.name = "docstring-fold"
                 docstring_fold.attributes["docstring-marker"] = _COLLAPSED_DOCSTRING_MARKER_TEMPLATE.format(count=rows)
                 blocks.append(docstring_fold)
                 if after.strip():
                     blocks.append(
-                        Listing(
-                            inlines=[Text(after)],
-                            attributes={**source_listing_attributes, "id": "source-after"},
-                        )
+                        SourcesMixin._source_listing(after, listing_id="source-after"),
                     )
                 drawer = Open(blocks=blocks)
                 drawer.name = "source-drawer"
                 return drawer
             drawer = Open(
                 blocks=[
-                    Listing(
-                        inlines=[Text(source)],
-                        attributes={**source_listing_attributes, "id": "docstring-full"},
-                    ),
+                    SourcesMixin._source_listing(source, listing_id="docstring-full"),
                 ],
             )
             drawer.name = "source-drawer"
@@ -177,7 +179,7 @@ class SourcesMixin(DocstringsMixin):
         is wrapped in an ``<a>`` link; otherwise it renders as a plain
         ``<span class="ast-token">`` as before.
         """
-        node = Listing(inlines=[Text(signature)], attributes={"style": "source", "language": "python"})
+        node = Listing(inlines=[Text(signature)], attributes={**_SOURCE_LISTING_ATTRIBUTES})
         node.name = "apidoc-signature"
         node.attributes["signature_html"] = SourcesMixin._tokenize_signature(signature, link_map=link_map)
         node.attributes["aria-label"] = aria_label

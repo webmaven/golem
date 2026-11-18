@@ -642,6 +642,28 @@ def test_source_drawer_horizontal_scroll_spans_full_source_width() -> None:
     )
 
 
+def test_source_drawer_listing_header_is_drawer_scoped() -> None:
+    """Source drawers must hide the listing header uniformly, not per docstring fold.
+
+    The listing header row (title, language badge, copy) is source-drawer chrome, so its
+    suppression must be scoped to the source drawer itself. Keying it off
+    ``details.docstring-fold`` tied rendering to whether the source docstring collapsed,
+    which made source drawers render differently depending on member docstring length.
+    """
+    css = _read_css()
+    rules = _extract_css_rules(css)
+    by_selector = _rules_by_selector(css)
+
+    header_rule = by_selector.get("details.source-drawer .listing-header")
+    assert header_rule is not None, "Source drawers must own their listing-header visibility"
+    assert "display: none" in header_rule, "Source drawer listing header must be hidden"
+
+    fold_scoped_header_rules = [
+        selector for selector, _ in rules if ":has(details.docstring-fold)" in selector and ".listing-header" in selector
+    ]
+    assert not fold_scoped_header_rules, "Source drawer listing header must not be conditional on a docstring fold"
+
+
 def test_right_toc_sidebar_is_sticky():
     """B1: the right-hand TOC must stay in view while the page scrolls."""
     css = _read_css()

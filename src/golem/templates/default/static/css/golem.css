@@ -1924,12 +1924,14 @@ details.source-drawer .listingblock pre {
     border-top: none;
 }
 
-/* Source drawers that contain a docstring fold render the source as one
-   cohesive inline code block: nested fragments drop the standalone listing
-   header/actions and scroll containers, leaving the source drawer itself as the
-   code surface. */
-details.source-drawer:has(details.docstring-fold) .listing-header,
-details.source-drawer:has(details.docstring-fold) .listing-actions {
+/* Source drawers render the source as one cohesive code surface: the drawer's own
+   <summary> is the disclosure header, so the standalone listing header/actions row
+   (title, language badge, copy) is never emitted inside a source drawer. The
+   suppression is scoped to the source drawer itself rather than keyed off a nested
+   docstring fold, so drawers render identically whether or not the source embeds a
+   docstring long enough to collapse into a fold. */
+details.source-drawer .listing-header,
+details.source-drawer .listing-actions {
     display: none;
 }
 details.source-drawer:has(details.docstring-fold) pre {
