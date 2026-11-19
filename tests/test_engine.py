@@ -5,9 +5,12 @@ This module contains unit tests for verifying the Golem incremental build orches
 """
 
 from pathlib import Path
+from typing import cast
+
 import pytest
 from golem.engine import BuildEngine
 from golem.config import GolemConfig
+from golem.model import Node
 
 
 def test_incremental_rebuild_logic(tmp_path):
@@ -1929,7 +1932,7 @@ def test_extract_page_title_prefers_module_name_for_api_pages(tmp_path: Path) ->
     config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
     engine = BuildEngine(config)
 
-    title = engine._extract_page_title(_HeaderlessAsg(), content_dir / "api" / "golem" / "engine.adoc")
+    title = engine._extract_page_title(cast(Node, _HeaderlessAsg()), content_dir / "api" / "golem" / "engine.adoc")
     assert title == "engine"
 
 
@@ -1955,5 +1958,5 @@ def test_extract_page_title_falls_back_to_first_heading_for_handauthored_docs(tm
     config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
     engine = BuildEngine(config)
 
-    title = engine._extract_page_title(_Asg(), content_dir / "guides" / "custom-page.adoc")
+    title = engine._extract_page_title(cast(Node, _Asg()), content_dir / "guides" / "custom-page.adoc")
     assert title == "Hand Authored Heading"

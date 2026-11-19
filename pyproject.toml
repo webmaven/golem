@@ -129,6 +129,10 @@ omit = ["*/tests/*", "*/__pycache__/*"]
 module = "asciidoctype.*"
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+module = "requests"
+ignore_missing_imports = true
+
 [tool.coverage.report]
 show_missing = true
 skip_covered = false

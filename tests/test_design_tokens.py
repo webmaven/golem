@@ -531,7 +531,6 @@ def test_table_caption_spacing_uses_design_tokens():
     """
     css = _read_css()
     rules = _extract_css_rules(css)
-    rules_by_selector = {sel: body for sel, body in rules}
 
     caption_rule = next((body for sel, body in rules if "caption.title" in sel), None)
     assert caption_rule is not None, "Missing caption.title rule (Task D)"
@@ -565,7 +564,9 @@ def test_table_scroll_affordance_option_b():
     thumb = next((b for sel, b in rules if sel == ".table-scroll::-webkit-scrollbar-thumb"), None)
     assert thumb is not None, "Missing .table-scroll::-webkit-scrollbar-thumb rule (Task E)"
     assert "var(--border-color)" in thumb, ".table-scroll::-webkit-scrollbar-thumb must use a design token (Task E)"
-    assert "border-radius: var(--radius-sm)" in thumb, ".table-scroll::-webkit-scrollbar-thumb must use a radius token (Task E)"
+    assert "border-radius: var(--radius-sm)" in thumb, (
+        ".table-scroll::-webkit-scrollbar-thumb must use a radius token (Task E)"
+    )
 
     track = next((b for sel, b in rules if sel == ".table-scroll::-webkit-scrollbar-track"), None)
     assert track is not None, "Missing .table-scroll::-webkit-scrollbar-track rule (Task E)"
@@ -585,9 +586,7 @@ def test_table_fullbleed_opt_in_modifier():
 
     breakout = rules_by_selector.get(".table-scroll.full-bleed")
     assert breakout is not None, "Missing .table-scroll.full-bleed opt-in breakout rule"
-    assert "margin-inline: calc(-1 * var(--content-pad-x))" in breakout, (
-        "full-bleed breakout must derive from --content-pad-x"
-    )
+    assert "margin-inline: calc(-1 * var(--content-pad-x))" in breakout, "full-bleed breakout must derive from --content-pad-x"
 
     card_scoped = rules_by_selector.get("#golem-content .doc-card .table-scroll")
     assert card_scoped is None, "doc-card tables must not opt into full-bleed (no card opt-out)"

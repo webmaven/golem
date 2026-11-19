@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 import re
 
 import click
@@ -324,7 +325,7 @@ def test_source_drawer_collapses_long_docstring_marker() -> None:
             '    return {"count": len(data)}\n'
         )
 
-    drawer = AsciiDocApi._source_drawer(_LongDoc())
+    drawer: Any = AsciiDocApi._source_drawer(_LongDoc())
     assert drawer is not None
     assert len(drawer.blocks) == 3, "Long-docstring drawers must emit code listing, docstring fold, and code listing"
     code_before = drawer.blocks[0]
@@ -356,7 +357,7 @@ def test_source_drawer_keeps_short_docstring() -> None:
     class _ShortDoc:
         source = 'def start() -> None:\n    """Start it."""\n    return None\n'
 
-    drawer = AsciiDocApi._source_drawer(_ShortDoc())
+    drawer: Any = AsciiDocApi._source_drawer(_ShortDoc())
     assert drawer is not None
     listing = drawer.blocks[0]
     content = "\n".join(str(getattr(child, "value", child)) for child in listing.inlines)
