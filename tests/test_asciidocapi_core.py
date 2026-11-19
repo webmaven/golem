@@ -573,6 +573,17 @@ def test_function_node_source_drawer_in_sidebar_option(tmp_path):
         encoding="utf-8",
     )
 
+    api_default = AsciiDocApi(
+        search_paths=[str(tmp_path)],
+        options=ApiGenOptions(docstring_style="google"),
+    )
+    fn_default = api_default.load_package("source_opt_pkg").functions["compute"]
+    section_default = api_default._function_node(fn_default, "all", 2)
+    assert not any(isinstance(b, Sidebar) and b.attributes.get("role") == "sidebar-track" for b in section_default.blocks), (
+        "source drawer must render in prose flow when source_drawers_in_sidebars is unset (default False)"
+    )
+    assert any(getattr(b, "name", "") == "source-drawer" for b in section_default.blocks)
+
     api = AsciiDocApi(
         search_paths=[str(tmp_path)],
         options=ApiGenOptions(docstring_style="google", source_drawers_in_sidebars=True),
@@ -580,7 +591,7 @@ def test_function_node_source_drawer_in_sidebar_option(tmp_path):
     fn = api.load_package("source_opt_pkg").functions["compute"]
     section = api._function_node(fn, "all", 2)
     assert any(isinstance(b, Sidebar) and b.attributes.get("role") == "sidebar-track" for b in section.blocks), (
-        "source drawer must render in sidebar-track"
+        "source drawer must render in sidebar-track when source_drawers_in_sidebars is True"
     )
 
     api_off = AsciiDocApi(

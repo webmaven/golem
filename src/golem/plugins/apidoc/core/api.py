@@ -31,7 +31,7 @@ class ApiGenOptions:
     include_private: bool = False
     include_special: bool = False
     heading_level_offset: int = 0
-    source_drawers_in_sidebars: bool = True
+    source_drawers_in_sidebars: bool = False
     extra_options: dict[str, str] = field(default_factory=dict)
 
 

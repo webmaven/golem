@@ -60,7 +60,7 @@ class GolemConfig:
     `api_packages` (list[str]):: List of Python package or module names to document. Defaults to `[]`.
     `api_output_dir` (str):: Output subdirectory within `output_dir` for generated API reference docs. Defaults to `"api"`.
     `api_docstring_style` (str):: Docstring parser style (`"auto"`, `"asciidoc"`, `"google"`, `"numpy"`, or `"sphinx"`). Defaults to `"auto"`.
-    `api_source_drawers_in_sidebars` (bool):: Whether API source drawers render inside the split-screen sidebar track. Defaults to `True`.
+    `api_source_drawers_in_sidebars` (bool):: Whether API source drawers render inside the split-screen sidebar track. Defaults to `False`.
     `intersphinx_mapping` (dict[str, tuple[str, str]]):: Intersphinx inventory mappings:
         inventory name → (inventory URL, local inventory path or empty string).
         Defaults to `{}`. Used to link type tokens to external documentation
@@ -84,7 +84,7 @@ class GolemConfig:
     api_packages: list[str] = field(default_factory=list)
     api_output_dir: str = "api"
     api_docstring_style: str = "auto"
-    api_source_drawers_in_sidebars: bool = True
+    api_source_drawers_in_sidebars: bool = False
     intersphinx_mapping: dict[str, tuple[str, str]] = field(default_factory=dict)
     config_path: str | None = None
     plugin_configs: dict[str, Any] = field(default_factory=dict)
@@ -167,7 +167,7 @@ def _parse_plugins(raw_plugins: Any) -> list[str] | None:
     return None
 
 
-def _parse_bool(source: Any, *fallbacks: Any, default: bool = True) -> bool:
+def _parse_bool(source: Any, *fallbacks: Any, default: bool = False) -> bool:
     """Parse a boolean configuration value with fallbacks.
 
     [parameters]
@@ -306,7 +306,7 @@ def _extract_config_values(section: dict[str, Any], root: dict[str, Any]) -> dic
             api.get("api_source_drawers_in_sidebars"),
             section.get("source_drawers_in_sidebars"),
             section.get("api_source_drawers_in_sidebars"),
-            default=True,
+            default=False,
         ),
         "intersphinx_mapping": _parse_intersphinx_mapping(api.get("intersphinx") or {}),
     }

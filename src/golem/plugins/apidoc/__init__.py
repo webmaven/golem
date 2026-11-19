@@ -180,7 +180,7 @@ def on_build_start(config: GolemConfig) -> None:
                 search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
                 options=ApiGenOptions(
                     docstring_style=getattr(config, "api_docstring_style", "auto"),
-                    source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", True),
+                    source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
                 ),
             )
             intersphinx_inventory: dict[str, dict[str, str]] = {}
@@ -251,7 +251,8 @@ def golem_add_subcommands(cli: click.Group) -> None:
             search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
             options=ApiGenOptions(
                 docstring_style=docstring_style or config.api_docstring_style,
-                source_drawers_in_sidebars=source_drawer_in_sidebar or getattr(config, "api_source_drawers_in_sidebars", True),
+                source_drawers_in_sidebars=source_drawer_in_sidebar
+                or getattr(config, "api_source_drawers_in_sidebars", False),
             ),
         )
         intersphinx_inventory: dict[str, dict[str, str]] = {}

@@ -235,7 +235,9 @@ def test_source_drawer_placed_in_split_screen_sidebar(tmp_path):
     )
     sys.path.insert(0, str(tmp_path))
     try:
-        api = AsciiDocApi(search_paths=[tmp_path])
+        from golem.plugins.apidoc import ApiGenOptions
+
+        api = AsciiDocApi(search_paths=[tmp_path], options=ApiGenOptions(source_drawers_in_sidebars=True))
         nodes = api.get_asg_nodes("source_sidebar_pkg.start")
         sidebars = [n for root in nodes for n in _find_nodes(root, Sidebar)]
         source_sidebars = [s for s in sidebars if s.attributes.get("role") == "sidebar-track"]
@@ -1845,7 +1847,9 @@ def plain(text: str) -> str:
 
     sys.path.insert(0, str(tmp_path))
     try:
-        api = AsciiDocApi(search_paths=[tmp_path])
+        from golem.plugins.apidoc import ApiGenOptions
+
+        api = AsciiDocApi(search_paths=[tmp_path], options=ApiGenOptions(source_drawers_in_sidebars=True))
         nodes = api.get_asg_nodes("plain_pkg.plain")
         html = "\n".join(render_body(node) for node in nodes)
         # The fixture member carries source, so its source drawer now renders into the

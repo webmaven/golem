@@ -360,7 +360,7 @@ def test_config_api_defaults():
 
 def test_config_api_source_drawers_in_sidebars_default() -> None:
     config = GolemConfig()
-    assert config.api_source_drawers_in_sidebars is True
+    assert config.api_source_drawers_in_sidebars is False
 
 
 def test_config_api_source_drawers_in_sidebars_from_toml(tmp_path) -> None:
@@ -368,12 +368,12 @@ def test_config_api_source_drawers_in_sidebars_from_toml(tmp_path) -> None:
     config_file.write_text(
         """
 [api]
-source_drawers_in_sidebars = false
+source_drawers_in_sidebars = true
 """,
         encoding="utf-8",
     )
     config = load_config(config_file)
-    assert config.api_source_drawers_in_sidebars is False
+    assert config.api_source_drawers_in_sidebars is True
 
 
 def test_config_api_golem_toml(tmp_path):
@@ -465,7 +465,7 @@ def test_extract_config_values_defaults():
         "api_packages": [],
         "api_output_dir": "api",
         "api_docstring_style": "auto",
-        "api_source_drawers_in_sidebars": True,
+        "api_source_drawers_in_sidebars": False,
         "intersphinx_mapping": {},
     }
 
