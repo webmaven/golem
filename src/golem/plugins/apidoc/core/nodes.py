@@ -12,6 +12,7 @@ from asciidoctrine.nodes import (
     Node,
     Paragraph,
     Section,
+    Sidebar,
     Text,
     Title,
 )
@@ -61,7 +62,11 @@ class NodesMixin(SymbolsMixin):
             )
         drawer = self._source_drawer(func)
         if drawer is not None:
-            blocks.append(drawer)
+            # Wave 7 (#26): place the source drawer in the split-screen sidebar track
+            # so API pages render prose beside the source sidebar instead of below it.
+            source_sidebar = Sidebar(blocks=[drawer])
+            source_sidebar.attributes["role"] = "sidebar-track"
+            blocks.append(source_sidebar)
         section = self._section(func.name, level, blocks)
         if is_member:
             section.attributes["role"] = "member-card"

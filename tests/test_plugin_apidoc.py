@@ -219,6 +219,35 @@ def test_source_drawer_rendered_under_functions(tmp_path):
             sys.path.remove(str(tmp_path))
 
 
+def test_source_drawer_placed_in_split_screen_sidebar(tmp_path):
+    """Wave 7 (#26): source drawers for API members render into the split-screen sidebar track."""
+    import sys
+
+    from asciidoctrine.nodes import Sidebar
+    from golem.plugins.apidoc import AsciiDocApi
+    from golem.renderer import render_body
+
+    pkg_dir = tmp_path / "source_sidebar_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Source sidebar fixture."""\n\ndef start() -> None:\n    """Start it."""\n    return None\n',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        api = AsciiDocApi(search_paths=[tmp_path])
+        nodes = api.get_asg_nodes("source_sidebar_pkg.start")
+        sidebars = [n for root in nodes for n in _find_nodes(root, Sidebar)]
+        source_sidebars = [s for s in sidebars if s.attributes.get("role") == "sidebar-track"]
+        assert source_sidebars, "Source drawer must be emitted as a sidebar-track sidebar (split-screen placement, Wave 7 #26)"
+        html = "\n".join(render_body(n) for n in nodes)
+        assert '<aside class="sidebar-track">' in html, html
+        assert '<details class="source-drawer">' in html, html
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+
+
 def test_source_drawer_omitted_without_source():
     """#24: no drawer is emitted when there is no source to show."""
     from golem.plugins.apidoc import AsciiDocApi
@@ -1797,7 +1826,7 @@ def process_data(data: list[str]) -> dict:
 
 
 def test_apidoc_docstring_without_examples_has_no_split_row(tmp_path):
-    """Prose-only docstrings must keep the plain layout (no empty grid wrappers)."""
+    """Source-backed members place the source drawer in the split-screen sidebar (Wave 7 #26)."""
     from golem.plugins.apidoc import AsciiDocApi
     from golem.renderer import render_body
 
@@ -1819,9 +1848,11 @@ def plain(text: str) -> str:
         api = AsciiDocApi(search_paths=[tmp_path])
         nodes = api.get_asg_nodes("plain_pkg.plain")
         html = "\n".join(render_body(node) for node in nodes)
-        assert "split-row" not in html, html
-        assert "sidebar-track" not in html, html
-        assert "sidebar-column" not in html, html
+        # The fixture member carries source, so its source drawer now renders into the
+        # split-screen sidebar track (Wave 7 #26); the doc-grid wrapper is therefore expected.
+        assert "doc-grid" in html, html
+        assert 'class="sidebar-track"' in html, html
+        assert 'class="sidebar-content"' in html, html
     finally:
         sys.path.remove(str(tmp_path))
 
