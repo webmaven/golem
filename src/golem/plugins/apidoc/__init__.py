@@ -218,18 +218,10 @@ def golem_add_subcommands(cli: click.Group) -> None:
     @click.argument("package", required=False)
     @click.option("--output", "-o", default=None, help="Output directory for generated .adoc files")
     @click.option("--docstring-style", "-s", default="auto", help="Docstring style (google, numpy, sphinx, auto)")
-    @click.option(
-        "--source-drawer-in-sidebar",
-        "source_drawer_in_sidebar",
-        default=False,
-        is_flag=True,
-        help="Render source drawers in the split-screen sidebar (overrides the api_source_drawers_in_sidebars config).",
-    )
     def apidoc_command(
         package: str | None = None,
         output: str | None = None,
         docstring_style: str = "auto",
-        source_drawer_in_sidebar: bool = False,
     ) -> None:
         """Generate AsciiDoc API reference documentation for Python packages."""
         from golem.config import find_default_config_path, load_config
@@ -251,8 +243,7 @@ def golem_add_subcommands(cli: click.Group) -> None:
             search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
             options=ApiGenOptions(
                 docstring_style=docstring_style or config.api_docstring_style,
-                source_drawers_in_sidebars=source_drawer_in_sidebar
-                or getattr(config, "api_source_drawers_in_sidebars", False),
+                source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
             ),
         )
         intersphinx_inventory: dict[str, dict[str, str]] = {}
