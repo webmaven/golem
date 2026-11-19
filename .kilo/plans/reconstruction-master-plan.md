@@ -54,8 +54,8 @@ None — working tree is clean; no untracked files remain (the former `check_api
 - **Wave 4 — leaf autodoc features:** ✅ DONE (#19 `d4381d4`; #20 `7d09334`; #23 `2fd0886`; #24 `79fe020`; #27 `2f8470a`; #28 verified; #30 `d8b596f`).
 - **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (`7422d0a`, plus follow-through `6da4014`, `0a913e5`, `85f1cd1`).
 - **Wave 6 — interlinking (#22 → #18/#25 → #31):** ✅ COMPLETE (#22 `8f50695`; #18 Returns/Raises + #25 type popovers `b8a04b4` through `c7ea556`; #31 intersphinx `9c1da71`; intersphinx URI-prefixing bug fix in `87c6a74` plus new integration tests in `tests/test_intersphinx.py`).
-- **Wave 7 — composites:** 🔄 IN PROGRESS (#29 member index done via `07e46f4`/`db42d90`; #26 split-screen in progress — prose-page split-screen sidebar authoring verified via `[role="sidebar-track"]`, and the split-screen layout now lives in the default theme so it renders without the apidoc plugin).
-- **Wave 8 — housekeeping:** ⏳ NOT STARTED (#2, #6, #8, #15, #34, #35, #36, #38, `release.yml`).
+- **Wave 7 — composites:** ✅ COMPLETE (#29 member index ✅ via `07e46f4`/`db42d90`; #26 split-screen ✅ complete — prose-page split-screen sidebar authoring verified via `[role="sidebar-track"]`, and the split-screen layout now lives in the default theme so it renders without the apidoc plugin).
+- **Wave 8 — housekeeping:** 🔄 IN PROGRESS — #2 ✅ complete (theme/plugin scaffolding now documented), #15 ✅ complete (plugin ordering now documented), #35 ✅ complete (TemplateContext TypedDict + `on_template_context` hook typing); remaining #6, #8, #34, #36, #38, `release.yml` ⏳ NOT STARTED.
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)
 
@@ -149,9 +149,9 @@ None — working tree is clean; no untracked files remain (the former `check_api
 - #18 Returns/Raises + #25 type popovers → landed `b8a04b4` through `c7ea556` (returns cards with `RETURNS` label + clickable type popover link; `Raises`/`Warns` exception names as clickable `type-popover` links; composite/union types plain text). Final z-index/tooltip polish landed.
 - #31 intersphinx inventory → landed `9c1da71` (objects.inv parser, intersphinx_mapping config option, external URL targets in link map, merged into _build_link_map so unresolvable symbols link to external docs).
 
-### Wave 7 — composites ⏳ IN PROGRESS (#29 ✅ via `db42d90`/`07e46f4`; #26 pending)
+### Wave 7 — composites ✅ COMPLETE (#29 ✅ via `db42d90`/`07e46f4`; #26 ✅ complete — prose-page split-screen sidebar authoring verified via `[role="sidebar-track"]`, and the split-screen layout now lives in the default theme).
 
-- #26 split-screen (requires #21 + B1/B6) → #29 member index (requires #19 + #20); member index landed via `db42d90` + `07e46f4`, intersphinx follow-ups through `87c6a74`.
+- #26 split-screen (requires #21 + B1/B6) → #29 member index (requires #19 + #20); member index landed via `db42d90` + `07e46f4`, intersphinx follow-ups through `87c6a74`; #26 ✅ complete (prose-side `[role="sidebar-track"]` authoring + default-theme split-screen layout; source drawer now wraps in `Sidebar(blocks=[drawer])`).
 - Prose-page split-screen sidebar verification (this increment): added a sidebar to `docs/user-guide/authoring.adoc` and rerendered it. Plain `****` sidebar rendered inline as a generic `.sidebarblock` (no split-screen); adding the block attribute `[role="sidebar-track"]` flipped the section into the `<div class="doc-grid"> > (prose-column + aside.sidebar-track + child-slot) two-column split. `tests/test_plugin_apidoc.py` + `tests/test_design_tokens.py`: **124 passed**.
 - **Architectural correction (user-driven):** the split-screen layout was found to live in the apidoc plugin's Chameleon `section.html` (`src/golem/plugins/apidoc/templates/html5/section.html`), registered globally via `asciidoctype.AsciiDoctypeRenderer.register_template_directory` and therefore taking precedence over the default theme's `src/golem/templates/default/section.html`. Basic sidebar / split-screen behavior belongs in the **default theme**, not the apidoc plugin.
 - **Fix landed:** split-screen layout (doc-grid / prose-column / aside.sidebar-track + sidebar-content / child-slot / trailing) mirrored into the default theme's `src/golem/templates/default/section.html`; the apidoc template is retained as the apidoc-flavored override for API pages (registered dirs win when the plugin is enabled).
@@ -159,7 +159,7 @@ None — working tree is clean; no untracked files remain (the former `check_api
 
 ### Wave 8 — independent / housekeeping ⏳ NOT STARTED
 
-- #2 new theme/plugin scaffolding · #15 plugin ordering · #35 `TemplateContext` TypedDict · #34 aggregator page invalidation · #36 Python-module DAG deps · #6 i18n/RTL (RFC) · #8 `golem ingest` · #38 asset cache-busting · add `release.yml` (tag → PyPI **and** GitHub Release; copy `.github/workflows/deploy-docs.yml`).
+- #2 new theme/plugin scaffolding ✅ · #15 plugin ordering ✅ · #35 `TemplateContext` TypedDict ✅ · #34 aggregator page invalidation · #36 Python-module DAG deps · #6 i18n/RTL (RFC) · #8 `golem ingest` · #38 asset cache-busting · add `release.yml` (tag → PyPI **and** GitHub Release; copy `.github/workflows/deploy-docs.yml`).
 
 ---
 
@@ -227,7 +227,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 ## 9. Hand-off notes (consolidated)
 
-- Next increment: **Wave 7** (#26 split-screen; #29 member index ✅ landed via `db42d90`/`07e46f4`). #26 implementation unblocked — prose-side `[role="sidebar-track"]` authoring verified this increment; the split-screen layout was subsequently moved into the default theme (`src/golem/templates/default/section.html`) so basic sidebar behavior works without the apidoc plugin. **Remaining:** source-drawer → split-screen sidebar placement for API pages (now that prose split-screen is default-owned, the source-drawer sidebar should land in the same default-theme path).
+- Next increment: **Wave 7** (#26 split-screen; #29 member index ✅ landed via `db42d90`/`07e46f4`). #26 implementation unblocked — prose-side `[role="sidebar-track"]` authoring verified this increment; the split-screen layout was subsequently moved into the default theme (`src/golem/templates/default/section.html`) so basic sidebar behavior works without the apidoc plugin. **Remaining:** none — source-drawer → split-screen sidebar placement for API pages landed (source drawer now wraps in `Sidebar(blocks=[drawer])`; split-screen layout lives in the default theme).
 - Tracking issues to keep current: #16, #19, #20, #21, #22, #23, #24, #25, #26, #27, #28, #29, #30, #31, #34, #35, #36, #37, #38, #2, #6, #8, #15, #17, #18. Waves 1–5 complete; Wave 6 (#22, #18, #25) done with final polish in progress; #31 intersphinx and Waves 7–8 remain.
 
 ---

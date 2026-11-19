@@ -6,7 +6,7 @@ Golem static site generator.
 == Subcommands
 
 - `init`:: Initialize a new Golem project.
-- `new`:: Create a new document skeleton.
+- `new`:: Create a new document, theme, or plugin skeleton.
 - `build`:: Run the incremental compiler.
 - `check`:: Check AsciiDoc source files for syntax errors and semantic resolver warnings.
 - `serve`:: Start the local development server.
