@@ -55,7 +55,7 @@ None — working tree is clean; no untracked files remain (the former `check_api
 - **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (`7422d0a`, plus follow-through `6da4014`, `0a913e5`, `85f1cd1`).
 - **Wave 6 — interlinking (#22 → #18/#25 → #31):** ✅ COMPLETE (#22 `8f50695`; #18 Returns/Raises + #25 type popovers `b8a04b4` through `c7ea556`; #31 intersphinx `9c1da71`; intersphinx URI-prefixing bug fix in `87c6a74` plus new integration tests in `tests/test_intersphinx.py`).
 - **Wave 7 — composites:** ✅ COMPLETE (#29 member index ✅ via `07e46f4`/`db42d90`; #26 split-screen ✅ complete — prose-page split-screen sidebar authoring verified via `[role="sidebar-track"]`, and the split-screen layout now lives in the default theme so it renders without the apidoc plugin).
-- **Wave 8 — housekeeping:** 🔄 IN PROGRESS — #2 ✅ complete (theme/plugin scaffolding now documented), #15 ✅ complete (plugin ordering now documented), #35 ✅ complete (TemplateContext TypedDict + `on_template_context` hook typing); remaining #6, #8, #34, #36, #38, `release.yml` ⏳ NOT STARTED.
+- **Wave 8 — housekeeping:** 🔄 IN PROGRESS — #2 ✅ complete (theme/plugin scaffolding now documented), #15 ✅ complete (plugin ordering now documented), #35 ✅ complete (TemplateContext TypedDict + `on_template_context` hook typing), #34 ✅ complete (aggregator page invalidation via `golem_mark_stale` in `IndexPlugin`/`GlossaryPlugin`; landed `6d557e3`); remaining #6, #8, #36, #38, `release.yml` ⏳ NOT STARTED.
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)
 
@@ -159,7 +159,7 @@ None — working tree is clean; no untracked files remain (the former `check_api
 
 ### Wave 8 — independent / housekeeping ⏳ NOT STARTED
 
-- #2 new theme/plugin scaffolding ✅ · #15 plugin ordering ✅ · #35 `TemplateContext` TypedDict ✅ · #34 aggregator page invalidation · #36 Python-module DAG deps · #6 i18n/RTL (RFC) · #8 `golem ingest` · #38 asset cache-busting · add `release.yml` (tag → PyPI **and** GitHub Release; copy `.github/workflows/deploy-docs.yml`).
+- #2 new theme/plugin scaffolding ✅ · #15 plugin ordering ✅ · #35 `TemplateContext` TypedDict ✅ · #34 aggregator page invalidation ✅ (`6d557e3`) · #36 Python-module DAG deps · #6 i18n/RTL (RFC) · #8 `golem ingest` · #38 asset cache-busting · add `release.yml` (tag → PyPI **and** GitHub Release; copy `.github/workflows/deploy-docs.yml`).
 
 ---
 
