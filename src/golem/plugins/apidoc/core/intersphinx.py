@@ -31,8 +31,8 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
 
     [returns]
     `dict[str, dict[str, str]]`:: Mapping of symbol name → info dict with keys
-        ``domain``, ``type``, ``priority``, ``uri``, ``display``.
-        Returns an empty dict if the data is not a valid inventory.
+    ``domain``, ``type``, ``priority``, ``uri``, ``display``.
+    Returns an empty dict if the data is not a valid inventory.
     """
     # Verify header
     if not data.startswith(b"# Sphinx inventory version 2"):

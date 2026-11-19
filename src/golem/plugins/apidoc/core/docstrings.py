@@ -187,7 +187,9 @@ class DocstringsMixin:
     def _parse_docstring(self, raw: str) -> asciidocstring.AsciiDocStringDocument | None:
         """Parse raw docstring text into an AsciiDocStringDocument, or None on failure.
 
-        `asciidoc` and `auto` parse the docstring as native AsciiDoc. The remaining
+        `asciidoc` parses the docstring as native AsciiDoc; `auto` tries the Griffe
+        bridge first and falls back to native parsing when no semantic sections appear.
+        The remaining
         styles are delegated to asciidocstring's Griffe bridge, which converts the
         Google/NumPy/Sphinx sections back into the same AsciiDoc semantic models so
         every downstream builder sees one uniform representation.
@@ -196,6 +198,18 @@ class DocstringsMixin:
         try:
             if style in ("google", "numpy", "sphinx"):
                 return asciidocstring.from_griffe(raw, style=cast(BridgeStyle, style))
+            if style == "auto":
+                # Try the Griffe bridge before native AsciiDoc parsing. Style-shaped
+                # docstrings (Google/NumPy/Sphinx) use dash underlines that the native
+                # AsciiDoc parser treats as unclosed listing blocks, so prefer the
+                # bridge when it recognises semantic sections and only fall back to
+                # native parsing for authored AsciiDoc content.
+                try:
+                    bridge_doc = asciidocstring.from_griffe(raw, style="auto")
+                    if self._has_semantic_sections(bridge_doc):
+                        return bridge_doc
+                except Exception:
+                    pass
             doc = asciidocstring.parse(raw, safe_mode=True)
             if style == "auto" and not self._has_semantic_sections(doc):
                 # Native AsciiDoc parsing found nothing structured; the docstring is
@@ -400,6 +414,11 @@ class DocstringsMixin:
             rows.append(TableRow(cells=[name_cell, type_cell, desc_cell]))
 
         table = Table(rows=rows)
+        # Mark the synthesized parameter/attribute table as having a header row so the
+        # renderer emits <thead><th> for it. Without this the first row is treated as a
+        # plain body row, so the emphasized-header default border treatment (Task B / Option D)
+        # never renders for apidoc parameter tables.
+        table.attributes = {"options": "header"}
         return [table]
 
     @classmethod

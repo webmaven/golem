@@ -51,7 +51,7 @@ flush_right_nav = false
 ----
 
 .Configuration Options
-[cols="1,1,1,3"]
+[cols="1,1,1,3",role="full-bleed"]
 |===
 | Option | Type | Default | Description
 

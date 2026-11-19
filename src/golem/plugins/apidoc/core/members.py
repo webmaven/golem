@@ -47,7 +47,7 @@ class MembersMixin(NodesMixin):
 
         [returns]
         `dict[str, list[dict]]`:: Mapping of member type to list of member info dicts:
-            ``classes``, ``functions``, ``attributes``, ``methods``.
+        ``classes``, ``functions``, ``attributes``, ``methods``.
         """
         root_module = self.load_package(package_name)
 

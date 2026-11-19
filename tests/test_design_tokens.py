@@ -510,16 +510,87 @@ def test_table_scroll_container_clips_overflow():
     assert "overflow-x: auto" in rule, ".table-scroll must scroll its overflow (B5)"
     assert "min-width: 0" in rule, ".table-scroll must be allowed to shrink below content width (B5)"
 
-    # The full-bleed breakout now belongs to the wrapper, not the table.
-    breakout = rules_by_selector.get("#golem-content .table-scroll")
-    assert breakout is not None, "Missing #golem-content .table-scroll breakout rule (B5)"
-    assert "margin-inline" in breakout, "full-bleed breakout must survive on the wrapper (B5)"
+    # The full-bleed breakout is opt-in via the .table-scroll.full-bleed modifier.
+    breakout = rules_by_selector.get(".table-scroll.full-bleed")
+    assert breakout is not None, "Missing .table-scroll.full-bleed breakout rule (B5/opt-in)"
+    assert "margin-inline" in breakout, "full-bleed breakout must survive on the wrapper (B5/opt-in)"
 
     # The table itself must not carry the display:block/overflow hack anymore.
     for selector, body in rules:
         if selector.startswith("#golem-content table"):
             assert "display: block" not in body, f"{selector} must not force the table into a block box (B5)"
             assert "overflow-x" not in body, f"{selector} must not scroll the table itself (B5)"
+
+
+def test_table_caption_spacing_uses_design_tokens():
+    """Task D (Option A): caption.title rhythm is token-based, not raw values.
+
+    The caption must carry explicit top/bottom separation derived from the design
+    token scale so captions do not collide with adjacent content or the table's
+    own margin.
+    """
+    css = _read_css()
+    rules = _extract_css_rules(css)
+    rules_by_selector = {sel: body for sel, body in rules}
+
+    caption_rule = next((body for sel, body in rules if "caption.title" in sel), None)
+    assert caption_rule is not None, "Missing caption.title rule (Task D)"
+    assert "margin-top" in caption_rule, "caption.title must set an explicit top margin (Task D)"
+    assert "margin-bottom" in caption_rule, "caption.title must set an explicit bottom margin (Task D)"
+    assert "var(--space-sm)" in caption_rule, "caption.title must use the --space-sm design token (Task D)"
+
+
+def test_table_scroll_affordance_option_b():
+    """Task E (Option B): wide tables expose a horizontal scroll affordance.
+
+    The scroll container reserves a stable scrollbar gutter and styles the
+    scrollbar from design tokens, so overflowing wide tables stay discoverable.
+    """
+    css = _read_css()
+    rules = _extract_css_rules(css)
+    rules_by_selector = {sel: body for sel, body in rules}
+
+    scroll = rules_by_selector.get(".table-scroll")
+    assert scroll is not None, "Missing .table-scroll rule (Task E)"
+    assert "scrollbar-gutter: stable" in scroll, ".table-scroll must reserve a stable scrollbar gutter (Task E)"
+    assert "scrollbar-width: thin" in scroll, ".table-scroll must use a thin scrollbar (Task E)"
+    assert "scrollbar-color: var(--border-color) transparent" in scroll, (
+        ".table-scroll must style the scrollbar from the border token (Task E)"
+    )
+
+    webkit = next((b for sel, b in rules if sel == ".table-scroll::-webkit-scrollbar"), None)
+    assert webkit is not None, "Missing .table-scroll::-webkit-scrollbar rule (Task E)"
+    assert "height: 8px" in webkit, ".table-scroll::-webkit-scrollbar must size the thumb area (Task E)"
+
+    thumb = next((b for sel, b in rules if sel == ".table-scroll::-webkit-scrollbar-thumb"), None)
+    assert thumb is not None, "Missing .table-scroll::-webkit-scrollbar-thumb rule (Task E)"
+    assert "var(--border-color)" in thumb, ".table-scroll::-webkit-scrollbar-thumb must use a design token (Task E)"
+    assert "border-radius: var(--radius-sm)" in thumb, ".table-scroll::-webkit-scrollbar-thumb must use a radius token (Task E)"
+
+    track = next((b for sel, b in rules if sel == ".table-scroll::-webkit-scrollbar-track"), None)
+    assert track is not None, "Missing .table-scroll::-webkit-scrollbar-track rule (Task E)"
+    assert "background: transparent" in track, ".table-scroll::-webkit-scrollbar-track must be transparent (Task E)"
+
+
+def test_table_fullbleed_opt_in_modifier():
+    """Full-bleed breakout is opt-in via the `.table-scroll.full-bleed` modifier.
+
+    Content-flow tables opt in (e.g. via `role="full-bleed"`); card-nested tables
+    (e.g. apidoc parameter tables) never opt in, so they stay contained and simply
+    scroll within their card.
+    """
+    css = _read_css()
+    rules = _extract_css_rules(css)
+    rules_by_selector = {sel: body for sel, body in rules}
+
+    breakout = rules_by_selector.get(".table-scroll.full-bleed")
+    assert breakout is not None, "Missing .table-scroll.full-bleed opt-in breakout rule"
+    assert "margin-inline: calc(-1 * var(--content-pad-x))" in breakout, (
+        "full-bleed breakout must derive from --content-pad-x"
+    )
+
+    card_scoped = rules_by_selector.get("#golem-content .doc-card .table-scroll")
+    assert card_scoped is None, "doc-card tables must not opt into full-bleed (no card opt-out)"
 
 
 def test_signature_container_and_source_drawer_rules():

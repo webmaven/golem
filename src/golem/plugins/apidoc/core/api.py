@@ -190,7 +190,7 @@ class AsciiDocApi(MembersMixin):
 
         [returns]
         `dict[str, str]`:: Mapping of generated file paths to their content,
-            including an ``index.adoc`` entry.
+        including an ``index.adoc`` entry.
         """
 
         from .intersphinx import fetch_objects_inv

@@ -271,6 +271,7 @@
 
     /* Layout & Geometry */
     --content-pad-x:      3.5rem;
+    --table-margin-y:     1.5rem;
 
     /* Legacy Golem Token Aliases (Complete Backward Compatibility) */
     --golem-bg:           var(--bg-canvas);
@@ -2075,7 +2076,7 @@ ol.colist > li {
 }
 .colist table {
     border: none;
-    margin: 0.5rem 0;
+    margin: var(--table-margin-y) 0;
     width: 100%;
 }
 .colist table td {
@@ -2180,7 +2181,7 @@ aside.golem-admonition.caution::before,
 table, table.tableblock, table.golem-table {
     width: 100%;
     border-collapse: collapse;
-    margin: 1.5rem 0;
+    margin: var(--table-margin-y) 0;
     font-size: 0.925rem;
 }
 table caption.title,
@@ -2190,7 +2191,8 @@ table caption.title,
     font-weight: 600;
     color: var(--color-text-muted);
     text-align: left;
-    padding-bottom: 0.5rem;
+    margin-top: var(--space-sm);
+    margin-bottom: var(--space-sm);
     caption-side: top;
 }
 colgroup col {
@@ -2210,11 +2212,12 @@ th {
 }
 td {
     padding: 0.6rem 0.85rem;
-    border-bottom: 1px solid var(--border-color);
+    /* Task B / Option D: faint row separators (B) beneath the emphasized header (A) */
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 35%, transparent);
     vertical-align: top;
 }
 tr:last-child td {
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 35%, transparent);
 }
 
 /* ── Table Alignment Classes (AsciiDoc / AsciiDoctype DSL) ── */
@@ -2250,18 +2253,42 @@ table.grid-none th, table.grid-none td { border: none; }
     min-width: 0;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    /* Task E (Option B): reserve the gutter and style the scrollbar so wide
+       tables expose a clear horizontal scroll affordance. */
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-color) transparent;
+}
+
+.table-scroll::-webkit-scrollbar {
+    height: 8px;
+}
+
+.table-scroll::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: var(--radius-sm);
+}
+
+.table-scroll::-webkit-scrollbar-track {
+    background: transparent;
 }
 
 /* ── Full-Bleed Table Breakout ──────────────────────── */
-/* The scroll container carries the breakout and clips wide tables; the table
-   itself keeps its box model. */
-#golem-content .table-scroll {
+/* The breakout is opt-in: only scroll containers marked `full-bleed` (via the
+   author's `role` on a content table, e.g. `role="full-bleed"`) get the
+   negative-margin full-bleed geometry and clip wide tables here; the table
+   itself keeps its box model. Tables that do not opt in — e.g. apidoc parameter
+   tables nested in doc-cards — simply scroll within the contained wrapper. */
+.table-scroll.full-bleed {
     margin-inline: calc(-1 * var(--content-pad-x));
     width: calc(100% + (2 * var(--content-pad-x)));
     max-width: none;
     min-width: 0;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-color) transparent;
 }
 
 /* ── Images & Media ────────────────────────────────── */
@@ -2609,8 +2636,14 @@ details summary:focus-visible,
 /* ── Responsive Breakdown ──────────────────────────── */
 @media (max-width: 1100px) {
     /* Nav visibility below 768px is owned by the B8 ladder above; this query
-       only tightens the content padding as the columns narrow. */
-    #golem-content { padding: 2rem 2.5rem; }
+       only tightens the content padding as the columns narrow. Step the token
+       with the padding so the full-bleed .table-scroll breakout (which derives
+       its geometry from --content-pad-x) stays coupled and does not jump. */
+    #golem-content {
+        --content-pad-x: 2.5rem;
+        --golem-content-pad-x: var(--content-pad-x);
+        padding: 2rem var(--content-pad-x);
+    }
 }
 @media (max-width: 859px) {
     #golem-wrapper { flex-direction: column; }
