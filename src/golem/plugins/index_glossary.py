@@ -13,7 +13,7 @@ from typing import Any
 
 import asciidoctrine
 from asciidoctrine.nodes import DescriptionList, IndexTerm
-from golem.model import AsgVisitor, GlossaryEntry, Node, PageContext
+from golem.model import AsgVisitor, GlossaryEntry, Node, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
 
 __all__ = [
@@ -169,11 +169,11 @@ def _extract_definition_list_blocks(item: Any) -> str:
     return ""
 
 
-def _is_page_role(context: PageContext | dict[str, Any], role_name: str) -> bool:
+def _is_page_role(context: TemplateContext | dict[str, Any], role_name: str) -> bool:
     """Check if template context or document attributes declare a specific page role.
 
     [parameters]
-    `context` (PageContext | dict[str, Any]):: Chameleon template context dictionary.
+    `context` (TemplateContext | dict[str, Any]):: Chameleon template context dictionary.
     `role_name` (str):: Expected role string (e.g. `"index"` or `"glossary"`).
 
     [returns]
@@ -702,15 +702,15 @@ class IndexPlugin(GolemPlugin):
         self.reset()
 
     @hookimpl
-    def on_template_context(self, context: PageContext, doc_path: Path) -> PageContext:
+    def on_template_context(self, context: TemplateContext, doc_path: Path) -> TemplateContext:
         """Inject compiled index into template context if page declares index role.
 
         [parameters]
-        `context` (PageContext):: Chameleon template context dictionary.
+        `context` (TemplateContext):: Chameleon template context dictionary.
         `doc_path` (Path):: Path to the documentation source file being processed.
 
         [returns]
-        `PageContext`:: Enriched template context containing `site_index` if role matches.
+        `TemplateContext`:: Enriched template context containing `site_index` if role matches.
         """
         if _is_page_role(context, "index"):
             context.update({"site_index": self.compile_index()})
@@ -926,15 +926,15 @@ class GlossaryPlugin(GolemPlugin):
         self.reset()
 
     @hookimpl
-    def on_template_context(self, context: PageContext, doc_path: Path) -> PageContext:
+    def on_template_context(self, context: TemplateContext, doc_path: Path) -> TemplateContext:
         """Inject compiled glossary into template context if page declares glossary role.
 
         [parameters]
-        `context` (PageContext):: Chameleon template context dictionary.
+        `context` (TemplateContext):: Chameleon template context dictionary.
         `doc_path` (Path):: Path to the documentation source file being processed.
 
         [returns]
-        `PageContext`:: Enriched template context containing `site_glossary` if role matches.
+        `TemplateContext`:: Enriched template context containing `site_glossary` if role matches.
         """
         if _is_page_role(context, "glossary"):
             context.update({"site_glossary": self.compile_glossary()})

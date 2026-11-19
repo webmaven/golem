@@ -58,7 +58,7 @@ from asciidoctrine.nodes import Node
 import click
 import pluggy
 
-from golem.model import PageContext
+from golem.model import TemplateContext
 
 if TYPE_CHECKING:
     from golem.config import GolemConfig
@@ -265,7 +265,7 @@ class GolemSpecs:
         return asg
 
     @hookspec
-    def on_template_context(self, context: PageContext, doc_path: Path) -> PageContext | dict[str, Any]:
+    def on_template_context(self, context: TemplateContext, doc_path: Path) -> TemplateContext:
         """Intercept and modify or enrich the template context dictionary before Chameleon page rendering.
 
         Executed sequentially per document before Chameleon layout template compilation.
@@ -273,21 +273,20 @@ class GolemSpecs:
         navigation structures, timestamps, or author details) or modify existing context values.
 
         [parameters]
-        `context` (PageContext):: Dictionary of context variables prepared for the template.
+        `context` (TemplateContext):: Dictionary of context variables prepared for the template.
         `doc_path` (Path):: Path to the AsciiDoc document being compiled.
 
         [returns]
-        `PageContext | dict[str, Any]`:: Updated context dictionary or new keys to merge into the template context.
+        `TemplateContext`:: Updated context dictionary or new keys to merge into the template context.
 
         [source,python]
         ----
         from pathlib import Path
-        from typing import Any
-        from golem.model import PageContext
+        from golem.model import TemplateContext
         from golem.plugins import hookimpl
 
         @hookimpl
-        def on_template_context(context: PageContext, doc_path: Path) -> PageContext:
+        def on_template_context(context: TemplateContext, doc_path: Path) -> TemplateContext:
             context["github_url"] = f"https://github.com/myorg/myrepo/edit/main/{doc_path.name}"
             return context
         ----

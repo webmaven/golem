@@ -13,7 +13,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from golem.model import PageContext, SourceLinksContext
+from golem.model import SourceLinksContext, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
 
 __all__ = [
@@ -417,15 +417,15 @@ class SourceLinksPlugin(GolemPlugin):
         )
 
     @hookimpl
-    def on_template_context(self, context: PageContext, doc_path: Path) -> PageContext:
+    def on_template_context(self, context: TemplateContext, doc_path: Path) -> TemplateContext:
         """Inject repository, file edit, and file view URLs into template context.
 
         [parameters]
-        `context` (PageContext):: Chameleon template context dictionary.
+        `context` (TemplateContext):: Chameleon template context dictionary.
         `doc_path` (Path):: Path to the documentation source file being processed.
 
         [returns]
-        `PageContext`:: Enriched template context containing source URL keys.
+        `TemplateContext`:: Enriched template context containing source URL keys.
         """
         if not self.repo_url:
             return context

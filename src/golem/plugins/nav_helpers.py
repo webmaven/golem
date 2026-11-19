@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from golem.metadata import clean_index_url, title_from_filename
-from golem.model import BreadcrumbItem, NavFlatItem, NavHelpersContext, PageContext
+from golem.model import BreadcrumbItem, NavFlatItem, NavHelpersContext, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
 
 __all__ = [
@@ -267,15 +267,15 @@ class NavigationHelpersPlugin(GolemPlugin):
         return cls(home_title=home_title, home_url=home_url, flush_right_nav=flush_right_nav)
 
     @hookimpl
-    def on_template_context(self, context: PageContext, doc_path: Path) -> PageContext:
+    def on_template_context(self, context: TemplateContext, doc_path: Path) -> TemplateContext:
         """Intercept and enrich template context with breadcrumbs and flattened nav tree.
 
         [parameters]
-        `context` (PageContext):: Chameleon template context dictionary.
+        `context` (TemplateContext):: Chameleon template context dictionary.
         `doc_path` (Path):: Path to the documentation source file being processed.
 
         [returns]
-        `PageContext`:: Enriched template context containing breadcrumbs and nav_tree_flat.
+        `TemplateContext`:: Enriched template context containing breadcrumbs and nav_tree_flat.
         """
         current_path = context.get("current_path")
         current_path_str = str(current_path) if current_path is not None else None

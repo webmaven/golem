@@ -152,17 +152,18 @@ def test_plugin_contribution_typeddicts():
 
 
 def test_golem_specs_on_template_context_typed():
-    """Verify GolemSpecs.on_template_context uses PageContext."""
+    """Verify GolemSpecs.on_template_context uses TemplateContext."""
     hints = get_type_hints(GolemSpecs.on_template_context)
-    assert hints.get("context") is PageContext
+    assert hints.get("context") is TemplateContext
+    assert hints.get("return") is TemplateContext
     assert hints.get("doc_path") is Path
 
 
 def test_plugin_implementations_on_template_context_typed():
-    """Verify bundled plugin on_template_context implementations use PageContext."""
+    """Verify bundled plugin on_template_context implementations use TemplateContext."""
     for plugin_cls in (SourceLinksPlugin, NavigationHelpersPlugin, IndexPlugin, GlossaryPlugin):
         hints = get_type_hints(plugin_cls.on_template_context)
-        assert hints.get("context") is PageContext, f"{plugin_cls.__name__} context arg not typed with PageContext"
+        assert hints.get("context") is TemplateContext, f"{plugin_cls.__name__} context arg not typed with TemplateContext"
         assert hints.get("doc_path") is Path, f"{plugin_cls.__name__} doc_path arg not typed with Path"
 
 
