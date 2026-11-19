@@ -64,9 +64,14 @@ class NodesMixin(SymbolsMixin):
         if drawer is not None:
             # Wave 7 (#26): place the source drawer in the split-screen sidebar track
             # so API pages render prose beside the source sidebar instead of below it.
-            source_sidebar = Sidebar(blocks=[drawer])
-            source_sidebar.attributes["role"] = "sidebar-track"
-            blocks.append(source_sidebar)
+            # The behaviour is configurable via the plugin's source_drawers_in_sidebars
+            # option (default True).
+            if self.options.source_drawers_in_sidebars:
+                source_sidebar = Sidebar(blocks=[drawer])
+                source_sidebar.attributes["role"] = "sidebar-track"
+                blocks.append(source_sidebar)
+            else:
+                blocks.append(drawer)
         section = self._section(func.name, level, blocks)
         if is_member:
             section.attributes["role"] = "member-card"

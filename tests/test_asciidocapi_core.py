@@ -561,6 +561,38 @@ def test_function_node_warns_on_docstring_rot(tmp_path, caplog):
     assert any("ghost" in message for message in messages), messages
 
 
+def test_function_node_source_drawer_in_sidebar_option(tmp_path):
+    """source_drawers_in_sidebars option controls source drawer sidebar placement."""
+    from asciidoctrine.nodes import Sidebar
+    from golem.plugins.apidoc.core import ApiGenOptions, AsciiDocApi
+
+    pkg_dir = tmp_path / "source_opt_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Source opt fixture."""\n\ndef compute(x: int) -> int:\n    """Compute x.\n    """\n    return int(x)\n',
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(
+        search_paths=[str(tmp_path)],
+        options=ApiGenOptions(docstring_style="google", source_drawers_in_sidebars=True),
+    )
+    fn = api.load_package("source_opt_pkg").functions["compute"]
+    section = api._function_node(fn, "all", 2)
+    assert any(isinstance(b, Sidebar) and b.attributes.get("role") == "sidebar-track" for b in section.blocks), (
+        "source drawer must render in sidebar-track"
+    )
+
+    api_off = AsciiDocApi(
+        search_paths=[str(tmp_path)],
+        options=ApiGenOptions(docstring_style="google", source_drawers_in_sidebars=False),
+    )
+    fn_off = api_off.load_package("source_opt_pkg").functions["compute"]
+    section_off = api_off._function_node(fn_off, "all", 2)
+    assert any(getattr(b, "name", "") == "source-drawer" for b in section_off.blocks)
+    assert not any(isinstance(b, Sidebar) and b.attributes.get("role") == "sidebar-track" for b in section_off.blocks)
+
+
 def test_generate_all_docs_loads_intersphinx_inventory(monkeypatch, tmp_path):
     """generate_all_docs merges fetched intersphinx inventories into the link map."""
     from golem.plugins.apidoc.core import AsciiDocApi
