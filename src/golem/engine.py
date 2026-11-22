@@ -96,7 +96,7 @@ def _invoke_doc_hook(
     arg_name: str,
     arg_val: Any,
     doc_path: Path,
-    cache: Any = None,
+    cache: "BuildCache | None" = None,
 ) -> Any:
     """Invoke document hook implementation with Pluggy argument filtering."""
 

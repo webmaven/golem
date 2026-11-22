@@ -85,7 +85,7 @@ class ApidocMacroTransformer(AsgTransformer):
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else list(sys.path)
         self.cache = cache
         self._current_doc_path: Path | None = None
-        self._node_cache: dict[tuple[str, str, str, str], list[Node]] = {}
+        self._node_cache: dict[tuple[str, str, str, str, int], list[Node]] = {}
 
     def transform(self, asg: Node, doc_path: Path | None = None) -> Node:
         """Visit the ASG tree, expanding any ``golem.apidoc`` macro nodes.
@@ -215,7 +215,7 @@ class ApidocMacroTransformer(AsgTransformer):
                     hasher.update(self.cache.get_sha256(module_file).encode("utf-8"))
                     hasher.update(b"\x00")
                 module_hash = hasher.hexdigest()
-            cache_key = (target, module_hash, str(depth), str(style))
+            cache_key = (target, module_hash, str(depth), str(style), heading_offset)
             cached_nodes = self._node_cache.get(cache_key)
             if cached_nodes is not None:
                 return cached_nodes
