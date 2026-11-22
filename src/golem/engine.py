@@ -91,26 +91,37 @@ def _invoke_build_start_hook(impl: Any, config: GolemConfig) -> None:
         impl.function()
 
 
-def _invoke_doc_hook(impl: Any, arg_name: str, arg_val: Any, doc_path: Path) -> Any:
+def _invoke_doc_hook(
+    impl: Any,
+    arg_name: str,
+    arg_val: Any,
+    doc_path: Path,
+    cache: Any = None,
+) -> Any:
     """Invoke document hook implementation with Pluggy argument filtering."""
-    hook_kwargs: dict[str, Any] = {arg_name: arg_val}
-    has_doc_path = "doc_path" in getattr(impl, "argnames", ()) or "doc_path" in getattr(impl, "kwargnames", ())
-    if not has_doc_path:
-        fn = getattr(impl, "function", None)
+
+    def _accepts(name: str) -> bool:
+        if name in (getattr(impl, "argnames", None) or ()) or name in (getattr(impl, "kwargnames", None) or ()):
+            return True
+        fn: Any = getattr(impl, "function", None)
         code = getattr(fn, "__code__", None)
-        if code and (code.co_flags & inspect.CO_VARKEYWORDS):
-            has_doc_path = True
-        elif fn is not None and not code:
+        if code is not None and (code.co_flags & inspect.CO_VARKEYWORDS):
+            return True
+        if fn is None or code is None:
             try:
                 sig = inspect.signature(fn)
-                has_doc_path = "doc_path" in sig.parameters or any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-                )
+                if name in sig.parameters:
+                    return True
+                return any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
             except (ValueError, TypeError):
-                pass
+                return False
+        return False
 
-    if has_doc_path:
+    hook_kwargs: dict[str, Any] = {arg_name: arg_val}
+    if _accepts("doc_path"):
         hook_kwargs["doc_path"] = doc_path
+    if _accepts("cache"):
+        hook_kwargs["cache"] = cache
     return impl.function(**hook_kwargs)
 
 
@@ -564,7 +575,7 @@ class BuildEngine:
                 _asg_modifiers: list[str] = []
                 for impl in self.pm.hook.on_asg_created.get_hookimpls():
                     try:
-                        result = _invoke_doc_hook(impl, "asg", asg, doc_path)
+                        result = _invoke_doc_hook(impl, "asg", asg, doc_path, cache=self.cache)
                     except Exception as e:
                         logging.warning(
                             "[Plugin] %s raised an exception in on_asg_created for %s: %s",
@@ -843,7 +854,7 @@ class BuildEngine:
             if hasattr(self, "pm") and self.pm:
                 for impl in self.pm.hook.on_asg_created.get_hookimpls():
                     try:
-                        result = _invoke_doc_hook(impl, "asg", asg, doc_path)
+                        result = _invoke_doc_hook(impl, "asg", asg, doc_path, cache=self.cache)
                         if isinstance(result, Node):
                             asg = result
                     except Exception as e:

@@ -65,6 +65,18 @@ def test_invoke_doc_hook_direct() -> None:
     res_full = _invoke_doc_hook(impl_full, "context", "val", Path("dummy.adoc"))
     assert res_full == "ctx_val_dummy.adoc"
 
+    # Full signature including cache: cache must be forwarded when accepted
+    impl_full_cache = DummyImpl(
+        lambda context, doc_path, cache: f"ctx_{context}_{doc_path.name}_{cache}", ("context", "doc_path", "cache")
+    )
+    res_full_cache = _invoke_doc_hook(impl_full_cache, "context", "val", Path("dummy.adoc"), cache="CACHE_VAL")
+    assert res_full_cache == "ctx_val_dummy.adoc_CACHE_VAL"
+
+    # Partial signature without cache: cache must not be forwarded
+    impl_partial_cache = DummyImpl(lambda context, cache=None: {"k": cache}, ("context",))
+    res_partial_cache = _invoke_doc_hook(impl_partial_cache, "context", {"old": 1}, Path("dummy.adoc"), cache="CACHE_VAL")
+    assert res_partial_cache == {"k": None}
+
 
 def test_partial_signature_plugins_dispatch(tmp_path: Path) -> None:
     content_dir = tmp_path / "content"

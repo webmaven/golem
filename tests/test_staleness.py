@@ -236,3 +236,29 @@ def test_staleness_tracker_golem_mark_stale_ordering_captures_modified_files(tmp
     )
     assert doc2.resolve() not in passed_files_resolved, "Unmodified file must not be in changed_files"
     assert doc1.resolve() in {p.resolve() for p in outdated}
+
+
+def test_update_cache_for_file_preserves_module_dependencies(tmp_path):
+    """Regression (#36): Python module deps recorded for a doc must survive cache dependency updates."""
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "page.adoc"
+    doc.write_text("= Page\n\nContent\n", encoding="utf-8")
+    module_file = tmp_path / "base_mod.py"
+    module_file.write_text("def answer() -> int:\n    return 42\n", encoding="utf-8")
+
+    cache = BuildCache(tmp_path / "cache.json")
+    config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
+    tracker = StalenessTracker(config, cache, content)
+
+    cache.data.setdefault("dependencies", {})[str(doc.resolve())] = [str(module_file.resolve())]
+    cache.data.setdefault("files", {})[str(module_file.resolve())] = cache.get_sha256(module_file)
+    cache.data.setdefault("files", {})[str(doc.resolve())] = cache.get_sha256(doc)
+
+    # A cache refresh for the doc (as performed at the end of a build) must not
+    # drop the Python module dependency recorded for the `golem.apidoc::` target.
+    tracker.update_cache_for_file(doc, included_files=[])
+
+    deps = cache.data.get("dependencies", {}).get(str(doc.resolve()), [])
+    assert str(module_file.resolve()) in [str(Path(d).resolve()) for d in deps]

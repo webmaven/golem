@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 import sys
@@ -56,6 +57,7 @@ if _TEMPLATES_DIR.exists():
     asciidoctype.AsciiDoctypeRenderer.register_template_directory(_TEMPLATES_DIR)
 
 if TYPE_CHECKING:
+    from golem.cache import BuildCache
     from golem.config import GolemConfig
 
 __all__ = [
@@ -74,17 +76,87 @@ logger = logging.getLogger("golem.plugins.apidoc")
 class ApidocMacroTransformer(AsgTransformer):
     """AST transformer that splices `golem.apidoc::target[...]` block macros into document ASG."""
 
-    def __init__(self, search_paths: Sequence[str | Path] | None = None) -> None:
+    def __init__(
+        self,
+        search_paths: Sequence[str | Path] | None = None,
+        cache: "BuildCache | None" = None,
+    ) -> None:
         super().__init__()
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else list(sys.path)
+        self.cache = cache
+        self._current_doc_path: Path | None = None
+        self._node_cache: dict[tuple[str, str, str, str], list[Node]] = {}
 
-    def transform(self, asg: Node) -> Node:
+    def transform(self, asg: Node, doc_path: Path | None = None) -> Node:
         """Visit the ASG tree, expanding any ``golem.apidoc`` macro nodes.
 
         Returns the transformed node, or the original if the result is not a Node.
         """
+        self._current_doc_path = doc_path
         result = self.visit(asg)
+        self._current_doc_path = None
         return result if isinstance(result, Node) else asg
+
+    def _record_module_deps(self, api: "AsciiDocApi", target: str) -> list[Path]:
+        """Record the backing Python module file (and transitive import closure) as doc dependencies."""
+        if self.cache is None or self._current_doc_path is None:
+            return []
+        try:
+            obj = api.resolve_symbol(target)
+            obj = getattr(obj, "target", obj)
+            module_files = self._python_module_files(obj, loader=api._loader)
+        except Exception:
+            # Module resolution must never break API doc rendering; fall back to no module deps.
+            return []
+        if not module_files:
+            return []
+        module_list = sorted(module_files, key=str)
+        key = str(self._current_doc_path.resolve())
+        deps = self.cache.data.setdefault("dependencies", {}).setdefault(key, [])
+        module_strs = {str(module_file) for module_file in module_files}
+        deps[:] = [d for d in deps if Path(d).suffix != ".py"]
+        for module_str in sorted(module_strs, key=str):
+            if module_str not in deps:
+                deps.append(module_str)
+        return module_list
+
+    def _python_module_files(self, obj: Any, loader: Any = None) -> set[Path]:
+        """Walk a Griffe object and its transitive Python import closure, collecting module file paths."""
+        files: set[Path] = set()
+        stack: list[Any] = [obj]
+        visited: set[int] = set()
+        while stack:
+            current = stack.pop()
+            if current is None:
+                continue
+            current_id = id(current)
+            if current_id in visited:
+                continue
+            visited.add(current_id)
+            try:
+                filepath = getattr(current, "filepath", None) or getattr(current, "file", None)
+            except Exception:
+                filepath = None
+            if filepath is not None:
+                files.add(Path(filepath).resolve())
+            module = getattr(current, "module", None)
+            if module is not None:
+                stack.append(module)
+            module_imports = getattr(module, "imports", None) if module is not None else None
+            if module_imports:
+                for alias in module_imports.values():
+                    alias_obj = getattr(alias, "target", alias)
+                    if isinstance(alias_obj, str):
+                        try:
+                            alias_obj = loader.load(alias_obj) if loader is not None else None
+                        except Exception:
+                            alias_obj = None
+                    stack.append(alias_obj)
+            bases = getattr(current, "bases", None)
+            if bases:
+                for base in bases:
+                    stack.append(getattr(base, "target", base))
+        return files
 
     def generic_visit(self, node: Node, **kwargs: Any) -> Any:
         """Dispatch to macro expansion for ``golem.apidoc`` nodes, else default traversal.
@@ -92,7 +164,7 @@ class ApidocMacroTransformer(AsgTransformer):
         Escaped macro nodes (``\\golem.apidoc``) are unescaped back to literal text.
         """
         if getattr(node, "name", None) == "golem.apidoc":
-            return self._expand_macro_node(node)
+            return self._expand_macro_node(node, doc_path=self._current_doc_path)
         if getattr(node, "name", None) in (r"\golem.apidoc", "\\golem.apidoc"):
             return self._unescape_macro_node(node)
         return super().generic_visit(node, **kwargs)
@@ -110,7 +182,7 @@ class ApidocMacroTransformer(AsgTransformer):
         attr_str = f"[{','.join(other_attrs)}]" if other_attrs else "[]"
         return [Paragraph(inlines=[Text(f"golem.apidoc::{target}{attr_str}")])]
 
-    def _expand_macro_node(self, node: Node) -> list[Node]:
+    def _expand_macro_node(self, node: Node, doc_path: Path | None = None) -> list[Node]:
         attrs = getattr(node, "attributes", {}) or {}
         target = attrs.get("target")
         if not target:
@@ -135,6 +207,19 @@ class ApidocMacroTransformer(AsgTransformer):
         try:
             nodes = api.get_asg_nodes(target, depth=depth, heading_level_offset=heading_offset)
             AsciiDocApi.ensure_absolute_levels(nodes, base_level=2 + heading_offset)
+            module_files = self._record_module_deps(api=api, target=target)
+            module_hash = ""
+            if module_files and self.cache is not None:
+                hasher = hashlib.sha256()
+                for module_file in sorted(module_files, key=str):
+                    hasher.update(self.cache.get_sha256(module_file).encode("utf-8"))
+                    hasher.update(b"\x00")
+                module_hash = hasher.hexdigest()
+            cache_key = (target, module_hash, str(depth), str(style))
+            cached_nodes = self._node_cache.get(cache_key)
+            if cached_nodes is not None:
+                return cached_nodes
+            self._node_cache[cache_key] = nodes
             return nodes
         except Exception as e:
             logger.warning("Golem ApiDoc macro error for target '%s': %s", target, e)
@@ -147,11 +232,15 @@ class ApidocMacroTransformer(AsgTransformer):
 
 
 @hookimpl
-def on_asg_created(asg: Node, doc_path: Path | None = None) -> Node:
+def on_asg_created(
+    asg: Node,
+    doc_path: Path | None = None,
+    cache: "BuildCache | None" = None,
+) -> Node:
     """ASG transform hook: splices golem.apidoc block macros into the document ASG."""
     if not isinstance(asg, Node):
         return asg
-    return ApidocMacroTransformer().transform(asg)
+    return ApidocMacroTransformer(cache=cache).transform(asg, doc_path=doc_path)
 
 
 @hookimpl

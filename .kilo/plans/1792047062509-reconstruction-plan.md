@@ -351,7 +351,7 @@ and the rail became visible.
 | #15 | Plugin ordering | `pyproject.toml` entry points |
 | #35 | TemplateContext TypedDict | `model/__init__.py:192-218` |
 | #34 | Aggregator page invalidation | `staleness.py` — template fingerprint check |
-| #36 | Python-module DAG deps | `staleness.py` dependency graph |
+| #36 | Python-module DAG deps | ✅ COMPLETE — module-dep recording + staleness merge landed |
 | #6 | i18n/RTL | RFC (no implementation) |
 | #8 | `golem ingest` | New CLI command |
 | #38 | Asset cache-busting | `staleness.py` fingerprint |

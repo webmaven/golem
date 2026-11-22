@@ -2507,3 +2507,138 @@ def test_apidoc_cli_subcommand_uses_configured_packages(tmp_path, monkeypatch):
     result = runner.invoke(cli, ["apidoc", "-o", str(tmp_path / "out")])
     assert result.exit_code == 0
     assert captured["packages"] == ["cfg_pkg"]
+
+
+def test_apidoc_macro_records_module_dependency_for_doc(tmp_path):
+    """Red phase (#36): `golem.apidoc::` expansion should record the backing module file as a doc dependency."""
+
+    import asciidoctrine
+    from asciidoctrine.resolver import ASGResolver
+    from golem.cache import BuildCache
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    pkg_dir = tmp_path / "dep_macro_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Dep macro package."""\n', encoding="utf-8")
+
+    import sys
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        cache = BuildCache(tmp_path / "cache.json")
+        transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
+        doc_path = tmp_path / "page.adoc"
+        raw_doc = "= Dep Page\n\ngolem.apidoc::dep_macro_pkg[]\n"
+        ast = asciidoctrine.parse_to_ast(raw_doc)
+        asg = ASGResolver(ast).resolve_to_ast(ast)
+        result = transformer.transform(asg, doc_path=doc_path)
+        assert result is not None
+        deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
+        assert any("dep_macro_pkg" in str(dep) for dep in deps)
+    finally:
+        sys.path.remove(str(tmp_path))
+
+
+def test_apidoc_macro_records_transitive_import_dependency(tmp_path):
+    """Red phase (#36): transitive Python import closure should be recorded as doc dependencies."""
+
+    import asciidoctrine
+    from asciidoctrine.resolver import ASGResolver
+    from golem.cache import BuildCache
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    pkg_dir = tmp_path / "app_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""App package."""\n', encoding="utf-8")
+    (pkg_dir / "app_mod.py").write_text(
+        '"""App module."""\nimport base_mod\n\n\ndef run() -> int:\n    return base_mod.answer()\n',
+        encoding="utf-8",
+    )
+    base_file = tmp_path / "base_mod.py"
+    base_file.write_text('"""Base module."""\n\n\ndef answer() -> int:\n    return 42\n', encoding="utf-8")
+
+    import sys
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        cache = BuildCache(tmp_path / "cache.json")
+        transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
+        doc_path = tmp_path / "page.adoc"
+        raw_doc = "= Transitive Page\n\ngolem.apidoc::app_pkg.app_mod[]\n"
+        ast = asciidoctrine.parse_to_ast(raw_doc)
+        asg = ASGResolver(ast).resolve_to_ast(ast)
+        result = transformer.transform(asg, doc_path=doc_path)
+        assert result is not None
+        deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
+        dep_strs = [str(dep) for dep in deps]
+        assert any("base_mod" in d for d in dep_strs)
+        assert any("app_pkg" in d for d in dep_strs)
+    finally:
+        sys.path.remove(str(tmp_path))
+
+
+def test_staleness_tracker_marks_embedded_doc_stale_for_module_change(tmp_path):
+    """Green-phase regression (#36): a doc with a recorded Python module dep goes stale when the module changes."""
+
+    from golem.cache import BuildCache
+    from golem.config import GolemConfig
+    from golem.staleness import StalenessTracker
+
+    module_file = tmp_path / "base_mod.py"
+    module_file.write_text("def answer() -> int:\n    return 42\n", encoding="utf-8")
+    doc = tmp_path / "page.adoc"
+    doc.write_text("= Page\n\nContent\n", encoding="utf-8")
+
+    cache = BuildCache(tmp_path / "cache.json")
+    config = GolemConfig(content_dir=str(tmp_path), output_dir=str(tmp_path / "dist"))
+    tracker = StalenessTracker(config, cache, tmp_path)
+
+    cache.data.setdefault("dependencies", {})[str(doc.resolve())] = [str(module_file.resolve())]
+    cache.data.setdefault("files", {})[str(module_file.resolve())] = cache.get_sha256(module_file)
+    cache.data.setdefault("files", {})[str(doc.resolve())] = cache.get_sha256(doc)
+    cache.data.setdefault("meta", {})["theme_templates"] = tracker._get_template_fingerprints()
+
+    assert doc.resolve() not in tracker.get_outdated_files()
+
+    module_file.write_text("def answer() -> int:\n    return 43\n", encoding="utf-8")
+    assert doc.resolve() in tracker.get_outdated_files()
+
+
+def test_apidoc_macro_replaces_module_dependency_on_target_change(tmp_path):
+    """Regression (#36): re-expanding a macro for a different target must refresh module deps."""
+
+    import asciidoctrine
+    from asciidoctrine.resolver import ASGResolver
+    from golem.cache import BuildCache
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    pkg_alpha = tmp_path / "pkg_alpha"
+    pkg_alpha.mkdir()
+    (pkg_alpha / "__init__.py").write_text('"""Alpha package."""\n', encoding="utf-8")
+    pkg_beta = tmp_path / "pkg_beta"
+    pkg_beta.mkdir()
+    (pkg_beta / "__init__.py").write_text('"""Beta package."""\n', encoding="utf-8")
+
+    import sys
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        cache = BuildCache(tmp_path / "cache.json")
+        transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
+        doc_path = tmp_path / "page.adoc"
+
+        for raw_doc, expected in (
+            ("= Page Alpha\n\ngolem.apidoc::pkg_alpha[]\n", "pkg_alpha"),
+            ("= Page Beta\n\ngolem.apidoc::pkg_beta[]\n", "pkg_beta"),
+        ):
+            ast = asciidoctrine.parse_to_ast(raw_doc)
+            asg = ASGResolver(ast).resolve_to_ast(ast)
+            result = transformer.transform(asg, doc_path=doc_path)
+            assert result is not None
+            deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
+            dep_strs = [str(dep) for dep in deps]
+            assert any(expected in d for d in dep_strs)
+            if expected == "pkg_beta":
+                assert not any("pkg_alpha" in d for d in dep_strs)
+    finally:
+        sys.path.remove(str(tmp_path))

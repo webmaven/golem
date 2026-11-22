@@ -616,7 +616,6 @@ class StalenessTracker:
         self.cache.data.setdefault("metadata", {})[p_abs] = meta
         if included_files is not None:
             unique_deps = list(dict.fromkeys(str(Path(f).resolve()) for f in included_files))
-            self.cache.data.setdefault("dependencies", {})[p_abs] = unique_deps
         else:
             deps: list[str] = []
             try:
@@ -631,7 +630,15 @@ class StalenessTracker:
 
             # De-duplicate and make sure all are absolute paths as strings
             unique_deps = list(dict.fromkeys(str(Path(d).resolve()) for d in deps))
-            self.cache.data.setdefault("dependencies", {})[p_abs] = unique_deps
+
+        # Re-derive the include dependencies and merge in any Python module
+        # dependencies previously recorded for this document (e.g. by the apidoc
+        # plugin's `golem.apidoc::` macro transformer) so module edits keep
+        # invalidating the document (#36).
+        existing_deps = self.cache.data.get("dependencies", {}).get(p_abs, [])
+        module_deps = [d for d in existing_deps if Path(d).suffix != ".adoc"]
+        unique_deps = list(dict.fromkeys([*unique_deps, *module_deps]))
+        self.cache.data.setdefault("dependencies", {})[p_abs] = unique_deps
 
         # Compute and record the SHA-256 hashes for all of the dependency files as well!
         for dep in unique_deps:
