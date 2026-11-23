@@ -85,7 +85,7 @@ class ApidocMacroTransformer(AsgTransformer):
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else list(sys.path)
         self.cache = cache
         self._current_doc_path: Path | None = None
-        self._node_cache: dict[tuple[str, str, str, str, int], list[Node]] = {}
+        self._node_cache: dict[tuple[str, str, str, str, int, bool, bool, bool], list[Node]] = {}
 
     def transform(self, asg: Node, doc_path: Path | None = None) -> Node:
         """Visit the ASG tree, expanding any ``golem.apidoc`` macro nodes.
@@ -101,23 +101,23 @@ class ApidocMacroTransformer(AsgTransformer):
         """Record the backing Python module file (and transitive import closure) as doc dependencies."""
         if self.cache is None or self._current_doc_path is None:
             return []
+        module_list: list[Path] = []
         try:
             obj = api.resolve_symbol(target)
             obj = getattr(obj, "target", obj)
             module_files = self._python_module_files(obj, loader=api._loader)
+            if module_files:
+                module_list = sorted(module_files, key=str)
+                key = str(self._current_doc_path.resolve())
+                deps = self.cache.data.setdefault("dependencies", {}).setdefault(key, [])
+                module_strs = {str(module_file) for module_file in module_files}
+                deps[:] = [d for d in deps if Path(d).suffix != ".py"]
+                for module_str in sorted(module_strs, key=str):
+                    if module_str not in deps:
+                        deps.append(module_str)
         except Exception:
             # Module resolution must never break API doc rendering; fall back to no module deps.
             return []
-        if not module_files:
-            return []
-        module_list = sorted(module_files, key=str)
-        key = str(self._current_doc_path.resolve())
-        deps = self.cache.data.setdefault("dependencies", {}).setdefault(key, [])
-        module_strs = {str(module_file) for module_file in module_files}
-        deps[:] = [d for d in deps if Path(d).suffix != ".py"]
-        for module_str in sorted(module_strs, key=str):
-            if module_str not in deps:
-                deps.append(module_str)
         return module_list
 
     def _python_module_files(self, obj: Any, loader: Any = None) -> set[Path]:
@@ -215,7 +215,16 @@ class ApidocMacroTransformer(AsgTransformer):
                     hasher.update(self.cache.get_sha256(module_file).encode("utf-8"))
                     hasher.update(b"\x00")
                 module_hash = hasher.hexdigest()
-            cache_key = (target, module_hash, str(depth), str(style), heading_offset)
+            cache_key = (
+                target,
+                module_hash,
+                str(depth),
+                str(style),
+                heading_offset,
+                options.source_drawers_in_sidebars,
+                options.include_private,
+                options.include_special,
+            )
             cached_nodes = self._node_cache.get(cache_key)
             if cached_nodes is not None:
                 return cached_nodes
