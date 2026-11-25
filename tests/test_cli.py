@@ -6,6 +6,7 @@ This module contains functional tests for verifying that the Click-based command
 
 from pathlib import Path
 import click
+import importlib.metadata
 from click.testing import CliRunner
 import pytest
 from golem.cli import main, report_engine_diagnostics
@@ -174,3 +175,131 @@ def test_cli_check_warnings_permissive(tmp_path: Path):
     result = runner.invoke(main, ["check", "-C", str(tmp_path)])
     assert result.exit_code == 0
     assert "missing_target" in result.output
+
+
+def test_scaffold_profile_unknown_raises() -> None:
+    """Verify scaffold profile resolution fails cleanly for unknown profiles."""
+    from golem.cli import _scaffold_profile
+
+    with pytest.raises(click.ClickException) as excinfo:
+        _scaffold_profile("no-such-profile", Path("."), {"project_name": "Test", "author": "Author", "year": "2026"})
+    assert "Profile template not found" in str(excinfo.value)
+
+
+def test_cli_version_falls_back_to_dev_when_package_missing(monkeypatch) -> None:
+    """Verify --version reports a dev placeholder when package metadata is unavailable."""
+
+    def _missing_version(*args: object, **kwargs: object) -> str:
+        raise importlib.metadata.PackageNotFoundError("golem-docs")
+
+    monkeypatch.setattr(importlib.metadata, "version", _missing_version)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["--version"])
+    assert result.exit_code == 0
+    assert "Golem" in result.output
+    assert "vdev" in result.output
+
+
+def test_cli_init_prompt_abort_fallbacks(tmp_path, monkeypatch) -> None:
+    """Verify init tolerates interactive prompt aborts by falling back to defaults."""
+
+    def _aborting_prompt(*args: object, **kwargs: object) -> str:
+        raise click.Abort()
+
+    monkeypatch.setattr(click, "prompt", _aborting_prompt)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["init"])
+    assert result.exit_code == 0
+    assert "Initialization complete" in result.output
+
+
+def test_cli_init_site_profile_output_dir_override(tmp_path) -> None:
+    """Verify init accepts the site profile output directory override."""
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(main, ["init", "--profile", "site", "--output-dir", str(tmp_path / "custom-out")])
+        assert result.exit_code == 0
+
+
+def test_cli_check_verbose_flag(tmp_path) -> None:
+    """Verify check accepts the verbose flag without failing on clean input."""
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Clean\n\nContent.\n", encoding="utf-8")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["check", "-v", "-C", str(tmp_path)])
+    assert result.exit_code == 0
+
+
+def test_cli_check_missing_config_defaults_content_dir(tmp_path) -> None:
+    """Verify check defaults the content directory to docs when no config file exists."""
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "index.adoc").write_text("= Clean\n\nContent.\n", encoding="utf-8")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["check", "-C", str(tmp_path)])
+    assert result.exit_code == 0
+
+
+def test_cli_serve_missing_config_uses_fallback_configuration(tmp_path, monkeypatch) -> None:
+    """Verify serve bootstraps fallback configuration when no golem.toml is present."""
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        (Path("content")).mkdir(exist_ok=True)
+        (Path("content") / "index.adoc").write_text("= Home\n\nHello.\n", encoding="utf-8")
+
+        class StubServer:
+            def __init__(self, **kwargs: object) -> None:
+                pass
+
+            def bind(self) -> int:
+                return 8000
+
+            def run(self) -> None:
+                pass
+
+        monkeypatch.setattr("golem.server.LiveReloadServer", StubServer)
+
+        result = runner.invoke(main, ["serve"])
+        assert result.exit_code == 0
+        assert "No golem.toml found. Initializing fallback configuration..." in result.output
+
+
+def test_cli_serve_invalid_config_raises_click_exception(tmp_path, monkeypatch) -> None:
+    """Verify serve converts configuration load failures into ClickExceptions."""
+
+    def _failing_load(*args: object, **kwargs: object) -> GolemConfig:
+        raise ValueError("invalid toml")
+
+    monkeypatch.setattr("golem.cli.load_config", _failing_load)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        Path("golem.toml").write_text("[build]\ncontent_dir = \"content\"\noutput_dir = \"dist\"\n", encoding="utf-8")
+        result = runner.invoke(main, ["serve"])
+    assert result.exit_code != 0
+    assert "Configuration Error" in result.output
+
+
+def test_cli_serve_compile_error_raises_click_exception(monkeypatch) -> None:
+    """Verify serve converts build failures into ClickExceptions with diagnostics attached."""
+
+    class BoomEngine:
+        diagnostics: list[Diagnostic] = []
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def build_site(self, *args: object, **kwargs: object) -> list[object]:
+            raise RuntimeError("serve build exploded")
+
+    monkeypatch.setattr("golem.cli.BuildEngine", BoomEngine)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["serve"])
+    assert result.exit_code != 0
+    assert "Compilation Error" in result.output

@@ -1133,8 +1133,8 @@ def build(config, clean, partial_targets, strict, verbose, quiet, directory=None
             if cache_file.exists():
                 cache_file.unlink()
 
+        engine = BuildEngine(golem_config)
         try:
-            engine = BuildEngine(golem_config)
             compiled = engine.build_site(partial_targets=partial_targets)
         except click.ClickException:
             raise
@@ -1276,8 +1276,8 @@ def serve(port, host, strict, directory=None, test_only=False):
         # Compile the site first
         click.echo("Building static site before serving...")
         start_time = time.perf_counter()
+        engine = BuildEngine(golem_config)
         try:
-            engine = BuildEngine(golem_config)
             compiled = engine.build_site()
         except Exception as e:
             report_engine_diagnostics(engine, strict=strict)

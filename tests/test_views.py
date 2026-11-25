@@ -161,6 +161,46 @@ def test_views_protocol_extract_plain_text() -> None:
     assert extract_plain_text({"inlines": [{"name": "text", "value": "nested"}]}) == "nested"
 
 
+def test_views_protocol_extract_plain_text_structured_values() -> None:
+    """Verify extract_plain_text coerces numeric values and flattens nested child collections."""
+    # Numeric values stored under "value" are stringified without loss.
+    assert extract_plain_text({"name": "paragraph", "value": 42}) == "42"
+
+    # Child collections nested under structured names are recursively flattened.
+    assert extract_plain_text({"name": "paragraph", "children": [{"name": "text", "value": "deep child"}]}) == "deep child"
+
+
+def test_views_protocol_extract_plain_text_object_attribute_traversal() -> None:
+    """Verify extract_plain_text follows object-level inlines, titles, children, and child collections."""
+
+    class InlinesNode:
+        inlines = [{"name": "text", "value": "inlined content"}]
+
+    class TitleNode:
+        title = "Object Title"
+
+    class ChildrenNode:
+        children = [{"name": "text", "value": "child content"}]
+
+    class CollectionsNode:
+        def get_child_collections(self) -> dict[str, list[Any]]:
+            return {"paragraphs": [{"name": "text", "value": "collected content"}]}
+
+    assert extract_plain_text(InlinesNode()) == "inlined content"
+    assert extract_plain_text(TitleNode()) == "Object Title"
+    assert extract_plain_text(ChildrenNode()) == "child content"
+    assert extract_plain_text(CollectionsNode()) == "collected content"
+
+
+def test_views_protocol_extract_plain_text_object_text_attribute() -> None:
+    """Verify extract_plain_text stringifies arbitrary objects exposing a ``text`` attribute."""
+
+    class ObjectNode:
+        text = "object text"
+
+    assert extract_plain_text(ObjectNode()) == "object text"
+
+
 def test_extract_listing_views_with_inlines_fallback() -> None:
     """Verify extract_listing_views extracts code_text from inlines when value is None."""
     node = {

@@ -415,3 +415,133 @@ def test_diagnostic_positional_dict_preserves_severity():
     d = Diagnostic(severity="warning", message="test")
     assert d.severity == "warning"
     assert d.message == "test"
+
+
+def test_format_diagnostic_from_exception_with_fields() -> None:
+    """Verify formatting consumes structured coordinates from raw exception attributes."""
+
+    class BoomError(Exception):
+        def __init__(self) -> None:
+            super().__init__("boom")
+            self.message = "Unclosed attribute list"
+            self.filepath = "docs/bad.adoc"
+            self.lineno = 14
+            self.offset = 5
+            self.severity = "error"
+
+    formatted = format_diagnostic(BoomError())
+    assert "Error in docs/bad.adoc:14:5" in formatted
+    assert "Unclosed attribute list" in formatted
+
+
+def test_format_diagnostic_context_fallback_without_file_or_lines() -> None:
+    """Verify diagnostic formatting falls back to context snippets when no file or line exists."""
+    err = Diagnostic(message="Something broke", context="Context detail here")
+    formatted = format_diagnostic(err)
+    assert formatted.startswith("Error in unknown: Something broke")
+    assert "Context detail here" in formatted
+    assert "^-- Something broke" in formatted
+
+
+def test_format_diagnostic_line_only_regex_fallback() -> None:
+    """Verify line coordinates are recovered from message text when omitted."""
+    err = Diagnostic(file="x.adoc", message="Syntax error at line 25: bad token")
+    formatted = format_diagnostic(err)
+    assert "Error in x.adoc:25" in formatted
+    assert "bad token" in formatted
+
+
+def test_format_diagnostic_absolute_path_outside_cwd(tmp_path) -> None:
+    """Verify absolute diagnostic paths outside the working directory render verbatim."""
+    err = Diagnostic(file=str(tmp_path / "outside" / "x.adoc"), line=3, column=2, message="Missing file")
+    formatted = format_diagnostic(err)
+    assert str(tmp_path / "outside" / "x.adoc") in formatted
+    assert "Error in" in formatted
+
+
+def test_format_diagnostic_content_dir_fallback(tmp_path) -> None:
+    """Verify source snippets are resolved through the content directory when needed."""
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "bad.adoc").write_text("Intro\nBody line\n", encoding="utf-8")
+
+    err = Diagnostic(file="bad.adoc", line=2, column=1, message="Broken attribute")
+    formatted = format_diagnostic(err, content_dir=docs_dir)
+    assert "Error in bad.adoc:2:1" in formatted
+    assert "Body line" in formatted
+
+
+def test_format_diagnostic_file_read_error_falls_back_to_context(tmp_path, monkeypatch) -> None:
+    """Verify diagnostic formatting degrades gracefully when source snippets cannot be read."""
+
+    def _failing_open(*args: object, **kwargs: object) -> object:
+        raise OSError("read forbidden")
+
+    monkeypatch.setattr("builtins.open", _failing_open)
+
+    err = Diagnostic(file=str(tmp_path / "bad.adoc"), line=2, column=1, message="Broken attribute", context="Context detail here")
+    (tmp_path / "bad.adoc").write_text("Intro\nBody line\n", encoding="utf-8")
+
+    formatted = format_diagnostic(err)
+    assert "Context detail here" in formatted
+    assert "^-- Broken attribute" in formatted
+
+
+def test_diagnostic_default_severity_and_empty_file() -> None:
+    """Verify diagnostic defaults normalize empty severity and file values."""
+    default_diag = Diagnostic()
+    assert default_diag.severity == "error"
+    assert default_diag.file == ""
+
+    empty_severity_diag = Diagnostic(severity="", message="test")
+    assert empty_severity_diag.severity == "error"
+    assert empty_severity_diag.message == "test"
+
+
+def test_diagnostic_from_exception_coordinate_fallbacks() -> None:
+    """Verify Diagnostic.from_exception recovers coordinates from loosely formatted messages."""
+
+    class LooseError(Exception):
+        def __init__(self) -> None:
+            super().__init__("Broken at line 42")
+            self.message = "Broken at line 42"
+
+    loose_diag = Diagnostic.from_exception(LooseError(), file="x.adoc")
+    assert loose_diag.line == 42
+
+    class CoordError(Exception):
+        def __init__(self) -> None:
+            super().__init__("Broken at line 7, column 3")
+            self.message = "Broken at line 7, column 3"
+
+    coord_diag = Diagnostic.from_exception(CoordError(), file="x.adoc")
+    assert coord_diag.line == 7
+    assert coord_diag.column == 3
+
+
+def test_diagnostic_from_resolver_warning_content_resolution() -> None:
+    """Verify resolver warnings resolve line and column from source content fallbacks."""
+    warning = {"target": "missing_ref", "message": "Unresolved reference"}
+    content = "Intro\nSee <<missing_ref, here>> for details.\n"
+
+    diag = Diagnostic.from_resolver_warning(warning, file="x.adoc", content=content)
+
+    assert diag.line == 2
+    assert diag.column == 7
+    assert diag.severity == "warning"
+    assert "Unresolved reference" in diag.message
+
+
+def test_diagnostic_from_resolver_warning_get_failure_falls_back() -> None:
+    """Verify resolver warning extraction degrades gracefully when attribute access fails."""
+
+    class FailingGetWarning:
+        def get(self, key: str, default: object = None) -> object:
+            raise RuntimeError("get failed")
+
+    diag = Diagnostic.from_resolver_warning(FailingGetWarning(), file="x.adoc")
+
+    assert diag.file == "x.adoc"
+    assert diag.line is None
+    assert diag.column is None
+    assert diag.severity == "warning"
