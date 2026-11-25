@@ -35,9 +35,9 @@ pytest tests/test_engine.py -v
 
 [source,bash]
 ----
-ruff check src/
-ruff format --check src/
-mypy src/golem/
+ruff check src tests
+ruff format --check src tests
+mypy src tests
 ----
 
 Pre-commit hooks run ruff and mypy automatically on every commit.
