@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from typing import Any, Literal, Sequence, cast
+from typing import Any, Literal, cast
+from collections.abc import Sequence
 
 from asciidoctrine.nodes import Node
 from asciidoctrine.serializer import serialize_to_asciidoc

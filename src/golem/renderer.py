@@ -32,7 +32,8 @@ HTML structure that mirrors the hierarchical document outline.
 
 import re
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence, Union
+from collections.abc import Callable, Sequence
+from typing import Any
 import asciidoctype  # type: ignore[import-untyped]
 from asciidoctrine.nodes import Node
 from golem.highlighting import make_highlighter
@@ -44,7 +45,7 @@ from golem.views_protocol import (
 
 
 DEFAULT_TEMPLATES_DIR: Path = Path(__file__).parent / "templates" / "default"
-_DEFAULT_RENDERER: Optional["GolemRenderer"] = None
+_DEFAULT_RENDERER: "GolemRenderer | None" = None
 
 
 def _get_default_renderer() -> "GolemRenderer":
@@ -71,7 +72,7 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     def get_derived_views(
         self,
         node: dict[str, Any],
-        context: Optional[dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> list[dict[str, str]]:
         """Extract multi-view derived representations for a listing node."""
         return extract_listing_views(node, highlighter=self.highlighter, renderer=render_body)
@@ -79,7 +80,7 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     def get_listing_uid(
         self,
         node: dict[str, Any],
-        context: Optional[dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> str:
         """Generate a deterministic unique identifier for a listing block.
 
@@ -147,8 +148,8 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     def highlight_code(
         self,
         node: dict[str, Any],
-        ctx: Optional[dict[str, Any]] = None,
-    ) -> Optional[str]:
+        ctx: dict[str, Any] | None = None,
+    ) -> str | None:
         """Highlight code with callout markers re-injected into the output.
 
         Overrides `AsciiDoctypeRenderer.highlight_code` to handle listing nodes
@@ -259,9 +260,9 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
 
 
 def render_body(
-    asg_root: Union[Node, dict[str, Any]],
-    search_paths: Optional[Union[Sequence[Path | str], Path, str]] = None,
-    highlighter: Optional[Callable[[str, str], Optional[str]]] = None,
+    asg_root: Node | dict[str, Any],
+    search_paths: Sequence[Path | str] | Path | str | None = None,
+    highlighter: Callable[[str, str], str | None] | None = None,
 ) -> str:
     """Render an ASG dictionary or AST Node structure into static HTML5 markup.
 
@@ -277,7 +278,7 @@ def render_body(
     [parameters]
     `asg_root` (Node | dict[str, Any]):: AST Node or ASG dictionary representation of the document or fragment.
     `search_paths` (Sequence[Path | str] | Path | str | None, optional):: Optional sequence or scalar directory path containing custom Chameleon template overrides. Defaults to including `src/golem/templates/default`.
-    `highlighter` (Callable[[str, str], Optional[str]] | None, optional):: Optional syntax highlighter callable. Defaults to default Fired Clay Pygments highlighter.
+    `highlighter` (Callable[[str, str], str | None] | None, optional):: Optional syntax highlighter callable. Defaults to default Fired Clay Pygments highlighter.
 
     [returns]
     `str`:: Rendered HTML5 markup string.
@@ -514,7 +515,7 @@ def _collect_sections(node: Any, sections: list) -> None:
                 _collect_sections(child, sections)
 
 
-def generate_toc_html(asg_root: Union[Node, dict[str, Any]]) -> str:
+def generate_toc_html(asg_root: Node | dict[str, Any]) -> str:
     """Traverse sections in ASG dictionaries or AST nodes and build a clean Table of Contents HTML navigation tree.
 
     Recursively discovers all sections within the document tree, ensures section anchor IDs
@@ -598,7 +599,7 @@ def generate_toc_html(asg_root: Union[Node, dict[str, Any]]) -> str:
     return "".join(toc_parts)
 
 
-def collect_node_types(asg_root: Union[Node, dict[str, Any]]) -> list[str]:
+def collect_node_types(asg_root: Node | dict[str, Any]) -> list[str]:
     """Extract all unique AST and ASG node names found in a document or node tree.
 
     Recursively walks all branches of an AST Node or ASG dictionary tree—including blocks,

@@ -388,7 +388,7 @@ class GolemSpecs:
         return []
 
     @hookspec
-    def on_build_start(self, config: "GolemConfig") -> None:
+    def on_build_start(self, config: GolemConfig) -> None:
         """Called once before any documents are compiled.
 
         Plugins can raise GolemBuildAbortError to halt the build.
@@ -412,7 +412,7 @@ class GolemSpecs:
         pass
 
     @hookspec
-    def on_build_finish(self, config: "GolemConfig", result: "BuildResult") -> None:
+    def on_build_finish(self, config: GolemConfig, result: BuildResult) -> None:
         """Called once after all documents have been written to output_dir.
 
         result.compiled_files — only files written this run (use for incremental indexers).

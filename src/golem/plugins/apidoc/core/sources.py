@@ -256,7 +256,7 @@ class SourcesMixin(DocstringsMixin):
         """Wrap Python type annotation tokens with <span class="ast-token"> markup.
 
         Escapes the raw signature for HTML, then walks the string tracking bracket
-        depth so that nested generics (List[Dict[str, int]]), callables
+        depth so that nested generics (list[dict[str, int]]), callables
         (Callable[[int], str]), and unions (str | None | int) are captured in full
         rather than truncated at the first closing bracket.
 
@@ -310,7 +310,7 @@ class SourcesMixin(DocstringsMixin):
                         if inner_depth == 0:
                             break
                         inner_depth -= 1
-                    elif cc in ",)= :" and inner_depth == 0:
+                    elif cc in ",)=:" and inner_depth == 0:
                         break
                     j += 1
                 type_name = escaped[start:j].strip().rstrip(":")
@@ -334,7 +334,7 @@ class SourcesMixin(DocstringsMixin):
                         if inner_depth == 0:
                             break
                         inner_depth -= 1
-                    elif cc in ",)= :" and inner_depth == 0:
+                    elif cc in ",)=:" and inner_depth == 0:
                         break
                     j += 1
                 type_name = escaped[start:j].strip().rstrip(":")

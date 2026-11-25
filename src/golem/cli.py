@@ -23,7 +23,8 @@ import os
 import shutil
 import sys
 import time
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 import click
 from golem.config import GolemConfig, load_config, find_default_config_path
 from golem.diagnostics import format_diagnostic

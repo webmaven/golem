@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import textwrap
-from typing import Any, ClassVar, Sequence, cast
+from typing import Any, ClassVar, cast
+from collections.abc import Sequence
 
 import asciidocstring
 import asciidoctrine

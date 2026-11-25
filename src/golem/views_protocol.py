@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional, Protocol, Union, runtime_checkable
+from collections.abc import Callable
+from typing import Any, Protocol, runtime_checkable
 
 
 @runtime_checkable
@@ -17,14 +18,14 @@ class BodyRendererProtocol(Protocol):
         self,
         asg_root: Any,
         search_paths: Any = None,
-        highlighter: Optional[Callable[[str, str], Optional[str]]] = None,
+        highlighter: Callable[[str, str], str | None] | None = None,
     ) -> str:
         """Render an ASG node or AST structure into HTML markup.
 
         [parameters]
         `asg_root` (Any):: AST Node or ASG dictionary representation of document or fragment.
         `search_paths` (Any, optional):: Optional directory paths containing template overrides. Defaults to `None`.
-        `highlighter` (Callable[[str, str], Optional[str]] | None, optional):: Syntax highlighter callable. Defaults to `None`.
+        `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
 
         [returns]
         `str`:: Rendered HTML5 body markup.
@@ -32,11 +33,11 @@ class BodyRendererProtocol(Protocol):
         ...
 
 
-_default_renderer: Optional[Union[BodyRendererProtocol, Callable[..., str]]] = None
+_default_renderer: BodyRendererProtocol | Callable[..., str] | None = None
 
 
 def set_default_renderer(
-    renderer: Union[BodyRendererProtocol, Callable[..., str]],
+    renderer: BodyRendererProtocol | Callable[..., str],
 ) -> None:
     """Register the default body renderer callable for views synthesis.
 
@@ -47,7 +48,7 @@ def set_default_renderer(
     _default_renderer = renderer
 
 
-def get_default_renderer() -> Optional[Union[BodyRendererProtocol, Callable[..., str]]]:
+def get_default_renderer() -> BodyRendererProtocol | Callable[..., str] | None:
     """Retrieve the currently registered default body renderer callable.
 
     [returns]

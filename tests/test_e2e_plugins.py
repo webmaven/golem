@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
-from typing import Any, Generator
+from typing import Any
+from collections.abc import Generator
 import click
 import pytest
 from click.testing import CliRunner

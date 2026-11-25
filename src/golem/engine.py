@@ -43,7 +43,8 @@ from __future__ import annotations
 import inspect
 import logging
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 import asciidoctrine
 from asciidoctrine.nodes import Document, Node
@@ -96,7 +97,7 @@ def _invoke_doc_hook(
     arg_name: str,
     arg_val: Any,
     doc_path: Path,
-    cache: "BuildCache | None" = None,
+    cache: BuildCache | None = None,
 ) -> Any:
     """Invoke document hook implementation with Pluggy argument filtering."""
 

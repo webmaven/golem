@@ -4,7 +4,8 @@ import hashlib
 import logging
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
 
 from asciidoctrine.nodes import Admonition, Paragraph, Text
 import click
@@ -79,7 +80,7 @@ class ApidocMacroTransformer(AsgTransformer):
     def __init__(
         self,
         search_paths: Sequence[str | Path] | None = None,
-        cache: "BuildCache | None" = None,
+        cache: BuildCache | None = None,
     ) -> None:
         super().__init__()
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else list(sys.path)
@@ -97,7 +98,7 @@ class ApidocMacroTransformer(AsgTransformer):
         self._current_doc_path = None
         return result if isinstance(result, Node) else asg
 
-    def _record_module_deps(self, api: "AsciiDocApi", target: str) -> list[Path]:
+    def _record_module_deps(self, api: AsciiDocApi, target: str) -> list[Path]:
         """Record the backing Python module file (and transitive import closure) as doc dependencies."""
         if self.cache is None or self._current_doc_path is None:
             return []
@@ -121,11 +122,22 @@ class ApidocMacroTransformer(AsgTransformer):
         return module_list
 
     def _python_module_files(self, obj: Any, loader: Any = None) -> set[Path]:
-        """Walk a Griffe object and its transitive Python import closure, collecting module file paths."""
+        """Walk a Griffe object and its transitive Python import closure, collecting module file paths.
+
+        The walk is bounded and cycle-safe: module identities are tracked by both
+        object id and module path so that import cycles (e.g. a module importing its
+        own submodules or transitive dependencies) cannot drive the traversal into an
+        endless loop, and it stops after a fixed number of visited objects.
+        """
         files: set[Path] = set()
         stack: list[Any] = [obj]
         visited: set[int] = set()
+        module_paths: set[str] = set()
+        iterations = 0
+        max_objects = 10_000
         while stack:
+            if iterations >= max_objects:
+                break
             current = stack.pop()
             if current is None:
                 continue
@@ -133,6 +145,7 @@ class ApidocMacroTransformer(AsgTransformer):
             if current_id in visited:
                 continue
             visited.add(current_id)
+            iterations += 1
             try:
                 filepath = getattr(current, "filepath", None) or getattr(current, "file", None)
             except Exception:
@@ -140,18 +153,36 @@ class ApidocMacroTransformer(AsgTransformer):
             if filepath is not None:
                 files.add(Path(filepath).resolve())
             module = getattr(current, "module", None)
+            module_key: str | None = None
+            module_seen = False
             if module is not None:
+                module_key = str(getattr(module, "path", None) or getattr(module, "name", None) or "")
+                module_seen = bool(module_key) and module_key in module_paths
+                if module_key and not module_seen:
+                    module_paths.add(module_key)
+            if module is not None and not module_seen:
                 stack.append(module)
             module_imports = getattr(module, "imports", None) if module is not None else None
             if module_imports:
                 for alias in module_imports.values():
                     alias_obj = getattr(alias, "target", alias)
                     if isinstance(alias_obj, str):
+                        alias_key: str = alias_obj
+                        loaded: Any = alias_obj
+                    else:
+                        alias_key = str(getattr(alias_obj, "path", None) or getattr(alias_obj, "name", None) or "")
+                        loaded = alias_obj
+                    if alias_key and alias_key in module_paths:
+                        continue
+                    module_paths.add(alias_key)
+                    if isinstance(loaded, str):
                         try:
-                            alias_obj = loader.load(alias_obj) if loader is not None else None
+                            loaded = loader.load(loaded) if loader is not None else None
                         except Exception:
-                            alias_obj = None
-                    stack.append(alias_obj)
+                            loaded = None
+                    if loaded is None:
+                        continue
+                    stack.append(loaded)
             bases = getattr(current, "bases", None)
             if bases:
                 for base in bases:
@@ -244,7 +275,7 @@ class ApidocMacroTransformer(AsgTransformer):
 def on_asg_created(
     asg: Node,
     doc_path: Path | None = None,
-    cache: "BuildCache | None" = None,
+    cache: BuildCache | None = None,
 ) -> Node:
     """ASG transform hook: splices golem.apidoc block macros into the document ASG."""
     if not isinstance(asg, Node):

@@ -1427,13 +1427,13 @@ def test_apidoc_format_composite_types(tmp_path):
     pkg_dir.mkdir()
     (pkg_dir / "__init__.py").write_text(
         '''"""Typed module."""
-from typing import Union, Optional
+from typing import Any
 
-def process_data(data: Union[dict[str, int], list[str]], timeout: Optional[float] = None) -> dict[str, Any]:
+def process_data(data: dict[str, int] | list[str], timeout: float | None = None) -> dict[str, Any]:
     """Process incoming data payload.
 
     Args:
-        data (dict[str, int] or list[str]): Input payload.
+        data (dict[str, int] | list[str]): Input payload.
         timeout (float, optional): Optional timeout in seconds. Defaults to 1.0.
 
     Returns:
@@ -1449,8 +1449,8 @@ def process_data(data: Union[dict[str, int], list[str]], timeout: Optional[float
         api = AsciiDocApi(search_paths=[tmp_path])
         res = _node_text(api.render_symbol("typed_pkg.process_data"))
         assert "process_data" in res
-        assert "Union[dict[str, int], list[str]]" in res
-        assert "Optional[float]" in res
+        assert "dict[str, int] | list[str]" in res
+        assert "float | None" in res
         assert "dict[str, Any]" in res
         assert "Processed result mapping." in res
     finally:
@@ -1465,24 +1465,24 @@ def test_format_docstring_composite_types_and_named_returns():
     doc = """Process incoming data payload.
 
 Args:
-    payload (Union[dict[str, int], list[str]]): Input payload data.
-    timeout (Optional[float]): Optional timeout in seconds.
+    payload (dict[str, int] | list[str]): Input payload data.
+    timeout (float | None): Optional timeout in seconds.
 
 Returns:
     result (dict[str, Any]): Processed result mapping.
 
 Yields:
-    item (Union[str, int]): Streamed progress item.
+    item (str | int): Streamed progress item.
 """
     sections = griffe.parse(griffe.Docstring(doc), parser="google")
     adoc = asciidocstring.to_asciidoc(sections)
     assert "[parameters]" in adoc
-    assert "`payload`:: (Union[dict[str, int], list[str]]) Input payload data." in adoc
-    assert "`timeout`:: (Optional[float]) Optional timeout in seconds." in adoc
+    assert "`payload`:: (dict[str, int] | list[str]) Input payload data." in adoc
+    assert "`timeout`:: (float | None) Optional timeout in seconds." in adoc
     assert "[returns]" in adoc
     assert "`result` (dict[str, Any]):: Processed result mapping." in adoc
     assert "[yields]" in adoc
-    assert "`item` (Union[str, int]):: Streamed progress item." in adoc
+    assert "`item` (str | int):: Streamed progress item." in adoc
 
 
 def test_on_asg_created_composite_types(tmp_path):
@@ -1496,13 +1496,13 @@ def test_on_asg_created_composite_types(tmp_path):
     pkg_dir.mkdir()
     (pkg_dir / "__init__.py").write_text(
         '''"""Typed module."""
-from typing import Union, Optional
+from typing import Any
 
-def process_data(data: Union[dict[str, int], list[str]], timeout: Optional[float] = None) -> dict[str, Any]:
+def process_data(data: dict[str, int] | list[str], timeout: float | None = None) -> dict[str, Any]:
     """Process incoming data payload.
 
     Args:
-        data (dict[str, int] or list[str]): Input payload.
+        data (dict[str, int] | list[str]): Input payload.
         timeout (float, optional): Optional timeout in seconds. Defaults to 1.0.
 
     Returns:
@@ -2216,7 +2216,7 @@ def test_interlinked_token_unresolved_stays_plain(tmp_path):
     pkg_dir.mkdir()
     (pkg_dir / "__init__.py").write_text(
         '''"""Unresolved fixture."""
-def process(data: dict[str, int], timeout: Optional[float] = None) -> dict[str, Any]:
+def process(data: dict[str, int], timeout: float | None = None) -> dict[str, Any]:
     """Process data."""
     return {}
 ''',
@@ -2228,10 +2228,10 @@ def process(data: dict[str, int], timeout: Optional[float] = None) -> dict[str, 
         nodes = api.get_asg_nodes("unresolved_pkg.process")
         html = "\n".join(render_body(n) for n in nodes)
 
-        # `dict`, `Optional`, `float`, `Any` are not members of this package —
+        # `dict`, `float | None`, `Any` are not members of this package —
         # they render as plain spans without links (full generic captured as one token).
         assert '<span class="ast-token">dict[str, int]</span>' in html, html
-        assert '<span class="ast-token">Optional[float]</span>' in html, html
+        assert '<span class="ast-token">float | None</span>' in html, html
         assert '<span class="ast-token">dict[str, Any]</span>' in html, html
         assert '<a href="' not in html, "unresolved types must not get links: " + html
     finally:
