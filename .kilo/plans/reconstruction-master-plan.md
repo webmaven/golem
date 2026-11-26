@@ -55,7 +55,7 @@ None — working tree is clean; no untracked files remain (the former `check_api
 - **Wave 5 — #21 member cards + #17 tiered parameter disclosure:** ✅ DONE (`7422d0a`, plus follow-through `6da4014`, `0a913e5`, `85f1cd1`).
 - **Wave 6 — interlinking (#22 → #18/#25 → #31):** ✅ COMPLETE (#22 `8f50695`; #18 Returns/Raises + #25 type popovers `b8a04b4` through `c7ea556`; #31 intersphinx `9c1da71`; intersphinx URI-prefixing bug fix in `87c6a74` plus new integration tests in `tests/test_intersphinx.py`).
 - **Wave 7 — composites:** ✅ COMPLETE (#29 member index ✅ via `07e46f4`/`db42d90`; #26 split-screen ✅ complete — prose-page split-screen sidebar authoring verified via `[role="sidebar-track"]`, and the split-screen layout now lives in the default theme so it renders without the apidoc plugin).
-- **Wave 8 — housekeeping:** 🔄 IN PROGRESS — #2 ✅ complete (theme/plugin scaffolding now documented), #15 ✅ complete (plugin ordering now documented), #35 ✅ complete (TemplateContext TypedDict + `on_template_context` hook typing), #34 ✅ complete (aggregator page invalidation via `golem_mark_stale` in `IndexPlugin`/`GlossaryPlugin`; landed `6d557e3`); #36 ✅ COMPLETE this increment (Python-module DAG deps: apidoc `golem.apidoc::` module-dep recording + staleness cache merge + Red/Green regressions); remaining #6, #8, #38, `release.yml` ⏳ NOT STARTED.
+- **Wave 8 — housekeeping:** 🔄 IN PROGRESS — #2 ✅ complete (theme/plugin scaffolding now documented), #15 ✅ complete (plugin ordering now documented), #35 ✅ complete (TemplateContext TypedDict + `on_template_context` hook typing), #34 ✅ complete (aggregator page invalidation via `golem_mark_stale` in `IndexPlugin`/`GlossaryPlugin`; landed `6d557e3`); #36 ✅ COMPLETE this increment (Python-module DAG deps: apidoc `golem.apidoc::` module-dep recording + staleness cache merge + Red/Green regressions); **#6 — i18n/RTL: ✅ RFC WRITTEN (`.kilo/plans/i18n-rtl-rfc.md`) — implementation pending**; remaining #8, #38, `release.yml` ⏳ NOT STARTED.
 
 ### 1.4 Latest landed work (post-Wave-4 follow-through)
 
@@ -157,9 +157,9 @@ None — working tree is clean; no untracked files remain (the former `check_api
 - **Fix landed:** split-screen layout (doc-grid / prose-column / aside.sidebar-track + sidebar-content / child-slot / trailing) mirrored into the default theme's `src/golem/templates/default/section.html`; the apidoc template is retained as the apidoc-flavored override for API pages (registered dirs win when the plugin is enabled).
 - **New default-theme TDD test:** `tests/test_renderer.py::test_render_section_with_sidebar_track_uses_default_doc_grid` (fresh renderer + cleared plugin template dirs; a level-2 heading is required to produce a `Section`).
 
-### Wave 8 — independent / housekeeping ⏳ NOT STARTED
+### Wave 8 — independent / housekeeping 🔄 IN PROGRESS (RFCs written; implementation pending)
 
-- #2 new theme/plugin scaffolding ✅ · #15 plugin ordering ✅ · #35 `TemplateContext` TypedDict ✅ · #34 aggregator page invalidation ✅ (`6d557e3`) · #36 Python-module DAG deps · #6 i18n/RTL (RFC) · #8 `golem ingest` · #38 asset cache-busting · add `release.yml` (tag → PyPI **and** GitHub Release; copy `.github/workflows/deploy-docs.yml`).
+- #2 new theme/plugin scaffolding ✅ · #15 plugin ordering ✅ · #35 `TemplateContext` TypedDict ✅ · #34 aggregator page invalidation ✅ (`6d557e3`) · #36 Python-module DAG deps · #6 i18n/RTL — ✅ RFC written (`.kilo/plans/i18n-rtl-rfc.md`); implementation pending · #8 `golem ingest` · #38 asset cache-busting · add `release.yml` (tag → PyPI **and** GitHub Release; copy `.github/workflows/deploy-docs.yml`).
 
 ---
 
@@ -229,6 +229,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 - Next increment: **Wave 7** (#26 split-screen; #29 member index ✅ landed via `db42d90`/`07e46f4`). #26 implementation unblocked — prose-side `[role="sidebar-track"]` authoring verified this increment; the split-screen layout was subsequently moved into the default theme (`src/golem/templates/default/section.html`) so basic sidebar behavior works without the apidoc plugin. **Remaining:** none — source-drawer → split-screen sidebar placement for API pages landed (source drawer now wraps in `Sidebar(blocks=[drawer])`; split-screen layout lives in the default theme).
 - Tracking issues to keep current: #16, #19, #20, #21, #22, #23, #24, #25, #26, #27, #28, #29, #30, #31, #34, #35, #36, #37, #38, #2, #6, #8, #15, #17, #18. Waves 1–5 complete; Wave 6 (#22, #18, #25) done with final polish in progress; #31 intersphinx and Waves 7–8 remain.
+- **#6 i18n/RTL:** RFC written this increment (`.kilo/plans/i18n-rtl-rfc.md`) — investigated ✅, implementation ⏳. Next pending Wave-8 implementation item: #8 `golem ingest`, then #38 asset cache-busting, then add `release.yml`.
 
 ---
 
