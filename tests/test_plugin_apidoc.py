@@ -2577,6 +2577,66 @@ def test_apidoc_macro_records_transitive_import_dependency(tmp_path):
         sys.path.remove(str(tmp_path))
 
 
+def test_apidoc_macro_records_module_dependency_for_module_with_collections_abc_generic(tmp_path):
+    """Regression: module import walks must tolerate PEP 585 generics from collections.abc (e.g. Sequence[str]).
+
+    Modules that annotate with ``collections.abc`` generics (such as ``Sequence[str]``)
+    previously made the griffe import walk raise ``CyclicAliasError``; the swallowed
+    error left module dependencies unrecorded, so source-module changes never
+    invalidated the generated API docs during incremental builds.
+    """
+
+    import asciidoctrine
+    from asciidoctrine.resolver import ASGResolver
+    from golem.cache import BuildCache
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    pkg_dir = tmp_path / "seq_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text(
+        '"""Seq package."""\n\nfrom collections.abc import Sequence\n\n\ndef first(seq: Sequence[str]) -> str:\n    """Return the first item."""\n    return seq[0]\n',
+        encoding="utf-8",
+    )
+
+    import sys
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        cache = BuildCache(tmp_path / "cache.json")
+        transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
+        doc_path = tmp_path / "page.adoc"
+        raw_doc = "= Seq Page\n\ngolem.apidoc::seq_pkg.first[]\n"
+        ast = asciidoctrine.parse_to_ast(raw_doc)
+        asg = ASGResolver(ast).resolve_to_ast(ast)
+        result = transformer.transform(asg, doc_path=doc_path)
+        assert result is not None
+        deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
+        dep_strs = [str(dep) for dep in deps]
+        assert any("seq_pkg" in d for d in dep_strs), "Module deps must be recorded for modules using collections.abc generics"
+    finally:
+        sys.path.remove(str(tmp_path))
+
+
+def test_apidoc_module_file_resolution_survives_typing_generic_imports(tmp_path) -> None:
+    """Regression: module file resolution must tolerate cyclic typing-alias walks (e.g. collections.abc generics)."""
+
+    from pathlib import Path
+
+    from golem.cache import BuildCache
+    from golem.plugins.apidoc import ApidocMacroTransformer, AsciiDocApi, ApiGenOptions
+
+    repo_src = Path(__file__).resolve().parents[2] / "src"
+    api = AsciiDocApi(
+        search_paths=[repo_src],
+        options=ApiGenOptions(docstring_style="auto", source_drawers_in_sidebars=False),
+    )
+    obj = api.resolve_symbol("golem.staleness")
+    obj = getattr(obj, "target", obj)
+    transformer = ApidocMacroTransformer(search_paths=[repo_src], cache=BuildCache(tmp_path / "cache.json"))
+    module_files = transformer._python_module_files(obj, loader=api._loader)
+    assert module_files, "Module file resolution must not silently fail for modules using typing generics"
+
+
 def test_staleness_tracker_marks_embedded_doc_stale_for_module_change(tmp_path):
     """Green-phase regression (#36): a doc with a recorded Python module dep goes stale when the module changes."""
 

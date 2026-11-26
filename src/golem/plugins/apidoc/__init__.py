@@ -152,38 +152,49 @@ class ApidocMacroTransformer(AsgTransformer):
                 filepath = None
             if filepath is not None:
                 files.add(Path(filepath).resolve())
-            module = getattr(current, "module", None)
+            module: Any = None
             module_key: str | None = None
             module_seen = False
-            if module is not None:
-                module_key = str(getattr(module, "path", None) or getattr(module, "name", None) or "")
-                module_seen = bool(module_key) and module_key in module_paths
-                if module_key and not module_seen:
-                    module_paths.add(module_key)
-            if module is not None and not module_seen:
-                stack.append(module)
-            module_imports = getattr(module, "imports", None) if module is not None else None
-            if module_imports:
-                for alias in module_imports.values():
-                    alias_obj = getattr(alias, "target", alias)
-                    if isinstance(alias_obj, str):
-                        alias_key: str = alias_obj
-                        loaded: Any = alias_obj
-                    else:
-                        alias_key = str(getattr(alias_obj, "path", None) or getattr(alias_obj, "name", None) or "")
-                        loaded = alias_obj
-                    if alias_key and alias_key in module_paths:
-                        continue
-                    module_paths.add(alias_key)
-                    if isinstance(loaded, str):
-                        try:
-                            loaded = loader.load(loaded) if loader is not None else None
-                        except Exception:
-                            loaded = None
-                    if loaded is None:
-                        continue
-                    stack.append(loaded)
-            bases = getattr(current, "bases", None)
+            module_imports: Any = None
+            bases: Any = None
+            try:
+                module = getattr(current, "module", None)
+                if module is not None:
+                    module_key = str(getattr(module, "path", None) or getattr(module, "name", None) or "")
+                    module_seen = bool(module_key) and module_key in module_paths
+                    if module_key and not module_seen:
+                        module_paths.add(module_key)
+                if module is not None and not module_seen:
+                    stack.append(module)
+                module_imports = getattr(module, "imports", None) if module is not None else None
+                if module_imports:
+                    for alias in module_imports.values():
+                        alias_obj = getattr(alias, "target", alias)
+                        if isinstance(alias_obj, str):
+                            alias_key: str = alias_obj
+                            loaded: Any = alias_obj
+                        else:
+                            alias_key = str(getattr(alias_obj, "path", None) or getattr(alias_obj, "name", None) or "")
+                            loaded = alias_obj
+                        if alias_key and alias_key in module_paths:
+                            continue
+                        module_paths.add(alias_key)
+                        if isinstance(loaded, str):
+                            try:
+                                loaded = loader.load(loaded) if loader is not None else None
+                            except Exception:
+                                loaded = None
+                        if loaded is None:
+                            continue
+                        stack.append(loaded)
+                bases = getattr(current, "bases", None)
+            except Exception:
+                # Griffe can raise cyclic-alias errors while resolving typing-generic
+                # imports (e.g. ``collections.abc.Sequence``); skip the remaining traversal
+                # for this object instead of aborting the module-file walk.
+                module = None
+                module_imports = None
+                bases = None
             if bases:
                 for base in bases:
                     stack.append(getattr(base, "target", base))

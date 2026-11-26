@@ -264,6 +264,34 @@ def test_update_cache_for_file_preserves_module_dependencies(tmp_path):
     assert str(module_file.resolve()) in [str(Path(d).resolve()) for d in deps]
 
 
+def test_staleness_tracker_module_change_marks_doc_outdated(tmp_path) -> None:
+    """Regression: source module changes must invalidate documents that depend on them."""
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "page.adoc"
+    doc.write_text("= Page\n\nContent\n", encoding="utf-8")
+    module_file = tmp_path / "base_mod.py"
+    module_file.write_text("def answer() -> int:\n    return 42\n", encoding="utf-8")
+
+    cache = BuildCache(tmp_path / "cache.json")
+    config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
+    tracker = StalenessTracker(config, cache, content)
+
+    tracker.update_cache_for_file(doc, included_files=[str(module_file.resolve())])
+    assert str(module_file.resolve()) in tracker.cache.data.get("files", {})
+
+    # Settle the initial (uncached-template) state with a committed run.
+    assert doc.resolve() in tracker.get_outdated_files(commit=True)
+    assert tracker.get_outdated_files(commit=True) == set()
+
+    # Modify the backing source module.
+    module_file.write_text("def answer() -> int:\n    return 43\n", encoding="utf-8")
+
+    outdated = tracker.get_outdated_files(commit=False)
+    assert doc.resolve() in outdated
+
+
 def test_staleness_tracker_purges_deleted_files_on_commit(tmp_path) -> None:
     """Verify deleted file cache entries are purged from the DAG cache on committed staleness runs."""
 
