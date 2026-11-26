@@ -9,7 +9,7 @@ import click
 import importlib.metadata
 from click.testing import CliRunner
 import pytest
-from golem.cli import main, report_engine_diagnostics
+from golem.cli import GolemGroup, _load_config_for_plugins, main, report_engine_diagnostics
 from golem.config import GolemConfig
 from golem.diagnostics import Diagnostic
 from golem.engine import BuildEngine
@@ -199,6 +199,47 @@ def test_cli_version_falls_back_to_dev_when_package_missing(monkeypatch) -> None
     assert result.exit_code == 0
     assert "Golem" in result.output
     assert "vdev" in result.output
+
+
+def test_load_config_for_plugins_missing_file_returns_defaults(tmp_path, monkeypatch) -> None:
+    """Verify plugin config plumbing falls back to default configuration when no file exists."""
+
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: tmp_path / "missing.toml")
+
+    config = _load_config_for_plugins()
+    assert config.content_dir == "content"
+
+
+def test_load_config_for_plugins_invalid_file_falls_back_to_defaults(tmp_path, monkeypatch) -> None:
+    """Verify plugin config plumbing falls back to default configuration when parsing fails."""
+
+    bad_path = tmp_path / "golem.toml"
+    bad_path.write_text("[build\ninvalid toml [[[", encoding="utf-8")
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: bad_path)
+
+    config = _load_config_for_plugins()
+    assert config.content_dir == "content"
+
+
+def test_load_config_for_plugins_valid_file_returns_parsed_config(tmp_path, monkeypatch) -> None:
+    """Verify plugin config plumbing loads a valid configuration file when present."""
+
+    good_path = tmp_path / "golem.toml"
+    good_path.write_text('[site]\ntitle = "My Site"\n\n[build]\ncontent_dir = "content"\n', encoding="utf-8")
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: good_path)
+
+    config = _load_config_for_plugins()
+    assert config.site_title == "My Site"
+
+
+def test_golem_group_load_plugin_subcommands_uses_default_config(tmp_path, monkeypatch) -> None:
+    """Verify plugin subcommand registration tolerates a missing configuration file."""
+
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: tmp_path / "missing.toml")
+    monkeypatch.setattr("golem.cli.load_config", lambda *args: object)
+
+    group = GolemGroup()
+    group._load_plugin_subcommands()
 
 
 def test_cli_init_prompt_abort_fallbacks(tmp_path, monkeypatch) -> None:

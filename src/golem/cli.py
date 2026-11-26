@@ -52,15 +52,35 @@ def change_working_dir(directory: Path | str | None) -> Iterator[None]:
         os.chdir(old_cwd)
 
 
+def _load_config_for_plugins() -> GolemConfig:
+    """Load the site configuration used for plugin plumbing, with graceful fallbacks.
+
+    Plugin discovery and scaffolding flows treat a missing or malformed configuration
+    file as an empty site instead of failing, so best-effort plugin flows can proceed
+    against default configuration.
+
+    [returns]
+    `GolemConfig`:: Resolved site configuration, or defaults when unavailable.
+
+    [source,python]
+    ----
+    from golem.cli import _load_config_for_plugins
+
+    config = _load_config_for_plugins()
+    ----
+    """
+    config_path = find_default_config_path()
+    try:
+        return load_config(config_path) if config_path.exists() else GolemConfig()
+    except Exception:
+        return GolemConfig()
+
+
 class GolemGroup(click.Group):
     """Click Group that dynamically loads plugins for subcommands."""
 
     def _load_plugin_subcommands(self) -> None:
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
         pm = get_plugin_manager(config)
         pm.hook.golem_add_subcommands(cli=self)
 
@@ -134,11 +154,7 @@ def main(version: bool = False, directory: str | None = None) -> None:
     ----
     """
     with change_working_dir(directory):
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
         pm = get_plugin_manager(config)
         pm.hook.golem_add_subcommands(cli=main)
 
@@ -620,11 +636,7 @@ def new_theme(ctx: click.Context, name: str, directory: str | None = None) -> No
         if target_dir.exists() and any(target_dir.iterdir()):
             raise click.ClickException(f"Theme directory '{target_dir}' already exists and is not empty.")
 
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
 
         author = getattr(config, "site_author", None) or _get_git_author()
 
@@ -907,11 +919,7 @@ def new_plugin(ctx: click.Context, name: str, directory: str | None = None) -> N
         if not mod_name or not mod_name.isidentifier():
             raise click.ClickException(f"Invalid plugin name: '{name}'. Must result in a valid Python identifier.")
 
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
 
         plugins_dir = Path(getattr(config, "plugins_dir", "plugins") or "plugins")
         target_file = plugins_dir / f"{mod_name}.py"
