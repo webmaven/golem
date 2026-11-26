@@ -20,9 +20,7 @@
 - **Execution resumed** on branch `reconstruction-plan` on 2026-10-12.
 - **Consolidated** on 2026-10-22; branch HEAD at consolidation was `1a1e2df` (`Fix CSS layout for API doc
   pages`, 2026-10-21). Current HEAD is `87c6a74` (`fix(apidoc): fix intersphinx popovers not appearing in built docs`).
-- **Re-verified on 2026-11-17:** actual HEAD on `reconstruction-plan` is now `2ddab77` (`Apply source drawer open
-  background, sticky header, and relative containing block fix`); 41 commits have landed since the plan-recorded
-  `87c6a74`; branch is 130 commits ahead of `main` (merge base still `4ebfb5b`).
+- **Re-verified on 2026-11-26:** actual HEAD on `reconstruction-plan` is now `195f0a8` (`docs: mark #8 and #38 deferred in master plan; commit ingest and asset-busting proposals`); branch HEAD at last plan-record was `2ddab77` (`Apply source drawer open background, sticky header, and relative containing block fix`); branch is 130 commits ahead of `main` (merge base still `4ebfb5b`).
 
 | Pre-consolidation file | Role |
 |---|---|
@@ -38,7 +36,7 @@
 ### 1.1 Branch & HEAD
 
 - Branch: `reconstruction-plan`
-- HEAD: `2ddab77` — `Apply source drawer open background, sticky header, and relative containing block fix`
+- HEAD: `195f0a8` — `docs: mark #8 and #38 deferred in master plan; commit ingest and asset-busting proposals`
 - Merge base with `main`: `4ebfb5b` (`fix(paths): validate page paths for stylesheet URLs`)
 - 130 commits ahead of `main`; `main` has no commits this branch lacks.
 
@@ -217,7 +215,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 ## 8. Caveats (consolidated)
 
-1. Static verification anchored at `HEAD` `2ddab77`.
+1. Static verification anchored at `HEAD` `195f0a8`.
 2. Earlier `golem build --clean` producing zero HTML.
 3. Absence-of-trace ≠ never-done.
 4. 🎚 items: behavior specified, constants lost.
