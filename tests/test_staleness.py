@@ -324,7 +324,7 @@ def test_staleness_tracker_global_config_change_triggers_full_rebuild(tmp_path) 
     doc = content / "index.adoc"
     doc.write_text("= Home\n\nContent\n", encoding="utf-8")
     config_path = tmp_path / "golem.toml"
-    config_path.write_text("[site]\ntitle = \"Original\"\n", encoding="utf-8")
+    config_path.write_text('[site]\ntitle = "Original"\n', encoding="utf-8")
 
     cache = BuildCache(tmp_path / "cache.json")
     config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
@@ -340,5 +340,5 @@ def test_staleness_tracker_global_config_change_triggers_full_rebuild(tmp_path) 
     assert tracker.get_outdated_files(commit=True) == set()
 
     # Modifying the global config file invalidates all documents again.
-    config_path.write_text("[site]\ntitle = \"Updated\"\n", encoding="utf-8")
+    config_path.write_text('[site]\ntitle = "Updated"\n', encoding="utf-8")
     assert doc.resolve() in tracker.get_outdated_files(commit=True)

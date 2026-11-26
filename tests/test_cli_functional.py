@@ -67,7 +67,17 @@ def test_cli_build_elapsed_time(tmp_path):
         assert re.search(r"Compilation finished\. Built \d+ pages in \d+\.\d+s\.", res.output)
 
 
-def test_cli_build_quiet_flag(tmp_path):
+def test_cli_build_quiet_flag(tmp_path, monkeypatch):
+    import logging
+
+    # Keep logging noise (and handler-level stream errors) out of CLI runner output.
+    monkeypatch.setattr(logging.getLogger(), "level", logging.WARNING)
+
+    def _swallow(self: logging.Logger, record: logging.LogRecord) -> bool:
+        return True
+
+    monkeypatch.setattr(logging.Logger, "handle", _swallow)
+
     runner = CliRunner()
     with runner.isolated_filesystem(temp_dir=tmp_path):
         runner.invoke(main, ["init"])

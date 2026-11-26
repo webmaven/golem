@@ -2702,3 +2702,83 @@ def test_apidoc_macro_replaces_module_dependency_on_target_change(tmp_path):
                 assert not any("pkg_alpha" in d for d in dep_strs)
     finally:
         sys.path.remove(str(tmp_path))
+
+
+def test_apidoc_module_walk_error_falls_back_gracefully(tmp_path, monkeypatch):
+    """Module dependency walk failures must not break API doc rendering.
+
+    A failing module file walk (e.g. cyclic aliases surfacing outside the bounded
+    traversal) should degrade to "no module deps" with a warning, not abort the
+    macro expansion.
+    """
+
+    import asciidoctrine
+    from asciidoctrine.resolver import ASGResolver
+    from golem.cache import BuildCache
+    from golem.plugins.apidoc import ApidocMacroTransformer
+    from golem.renderer import render_body
+
+    pkg_dir = tmp_path / "walk_err_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Walk error fixture."""\n', encoding="utf-8")
+
+    import sys
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+
+        def _boom(_self, _obj, loader=None):
+            raise RuntimeError("simulated module walk failure")
+
+        monkeypatch.setattr(ApidocMacroTransformer, "_python_module_files", _boom)
+
+        cache = BuildCache(tmp_path / "cache.json")
+        transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
+        doc_path = tmp_path / "page.adoc"
+        raw_doc = "= Walk Error Page\n\ngolem.apidoc::walk_err_pkg[]\n"
+        ast = asciidoctrine.parse_to_ast(raw_doc)
+        asg = ASGResolver(ast).resolve_to_ast(ast)
+
+        result = transformer.transform(asg, doc_path=doc_path)
+        assert result is not None, "Macro expansion must survive a module-walk failure without raising"
+        rendered = render_body(result) if not isinstance(result, list) else "\n".join(render_body(n) for n in result)
+        assert "Walk error fixture." in rendered, "Module content must still render after a walk failure"
+    finally:
+        sys.path.remove(str(tmp_path))
+
+
+def test_apidoc_module_walk_error_strict_raises(tmp_path, monkeypatch):
+    """With strict=True, module dependency walk failures must propagate."""
+
+    import asciidoctrine
+    from asciidoctrine.resolver import ASGResolver
+    from golem.cache import BuildCache
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    pkg_dir = tmp_path / "walk_err_strict_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Strict walk error fixture."""\n', encoding="utf-8")
+
+    import sys
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+
+        def _boom(_self, _obj, loader=None):
+            raise RuntimeError("simulated module walk failure")
+
+        monkeypatch.setattr(ApidocMacroTransformer, "_python_module_files", _boom)
+
+        cache = BuildCache(tmp_path / "cache.json")
+        transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache, strict=True)
+        doc_path = tmp_path / "page.adoc"
+        raw_doc = "= Strict Walk Error Page\n\ngolem.apidoc::walk_err_strict_pkg[]\n"
+        ast = asciidoctrine.parse_to_ast(raw_doc)
+        asg = ASGResolver(ast).resolve_to_ast(ast)
+
+        import pytest
+
+        with pytest.raises(RuntimeError):
+            transformer.transform(asg, doc_path=doc_path)
+    finally:
+        sys.path.remove(str(tmp_path))

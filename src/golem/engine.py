@@ -98,6 +98,7 @@ def _invoke_doc_hook(
     arg_val: Any,
     doc_path: Path,
     cache: BuildCache | None = None,
+    strict: bool = False,
 ) -> Any:
     """Invoke document hook implementation with Pluggy argument filtering."""
 
@@ -123,6 +124,8 @@ def _invoke_doc_hook(
         hook_kwargs["doc_path"] = doc_path
     if _accepts("cache"):
         hook_kwargs["cache"] = cache
+    if _accepts("strict"):
+        hook_kwargs["strict"] = strict
     return impl.function(**hook_kwargs)
 
 
@@ -193,6 +196,8 @@ class BuildEngine:
         asg_spec = getattr(getattr(self.pm.hook, "on_asg_created", None), "spec", None)
         if asg_spec and "doc_path" not in asg_spec.argnames:
             asg_spec.argnames = (*asg_spec.argnames, "doc_path")
+        if asg_spec and "strict" not in asg_spec.argnames:
+            asg_spec.argnames = (*asg_spec.argnames, "strict")
         self._inject_plugin_cache()
 
         self.staleness_tracker = StalenessTracker(
@@ -576,7 +581,9 @@ class BuildEngine:
                 _asg_modifiers: list[str] = []
                 for impl in self.pm.hook.on_asg_created.get_hookimpls():
                     try:
-                        result = _invoke_doc_hook(impl, "asg", asg, doc_path, cache=self.cache)
+                        result = _invoke_doc_hook(
+                            impl, "asg", asg, doc_path, cache=self.cache, strict=getattr(self.config, "strict", False)
+                        )
                     except Exception as e:
                         logging.warning(
                             "[Plugin] %s raised an exception in on_asg_created for %s: %s",

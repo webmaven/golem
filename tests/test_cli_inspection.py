@@ -25,6 +25,13 @@ class MockEntryPoint:
         self.group = group
         self.dist = dist
 
+    def load(self) -> object:
+        """Load a dummy plugin instance so tests can exercise the enable path."""
+
+        from golem.plugins import GolemPlugin
+
+        return GolemPlugin()
+
 
 def test_cli_plugins_help():
     runner = CliRunner()
@@ -466,7 +473,7 @@ def test_cli_themes_custom_active_theme(tmp_path) -> None:
 
     runner = CliRunner()
     with runner.isolated_filesystem(temp_dir=tmp_path):
-        Path("golem.toml").write_text("[build]\ntheme = \"mystery\"\n", encoding="utf-8")
+        Path("golem.toml").write_text('[build]\ntheme = "mystery"\n', encoding="utf-8")
 
         result = runner.invoke(main, ["themes"])
         assert result.exit_code == 0

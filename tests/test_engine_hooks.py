@@ -81,6 +81,11 @@ def test_invoke_doc_hook_direct(tmp_path: Path) -> None:
     res_partial_cache = _invoke_doc_hook(impl_partial_cache, "context", {"old": 1}, Path("dummy.adoc"), cache=cache_obj)
     assert res_partial_cache == {"k": None}
 
+    # Strict flag must be forwarded when the impl accepts it
+    impl_strict = DummyImpl(lambda asg, strict: f"strict_{strict}", ("asg", "strict"))
+    res_strict = _invoke_doc_hook(impl_strict, "asg", "test_val", Path("dummy.adoc"), strict=True)
+    assert res_strict == "strict_True"
+
 
 def test_partial_signature_plugins_dispatch(tmp_path: Path) -> None:
     content_dir = tmp_path / "content"

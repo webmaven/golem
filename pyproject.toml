@@ -112,6 +112,15 @@ filterwarnings = [
 [tool.ruff]
 line-length = 127
 target-version = "py312"
+exclude = [
+    "dist",
+    "design-docs",
+    ".golem",
+    ".kilo",
+    ".superpowers",
+    ".vs",
+    ".pytest-tmp",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "C90"]

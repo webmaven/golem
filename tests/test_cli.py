@@ -320,7 +320,7 @@ def test_cli_serve_invalid_config_raises_click_exception(tmp_path, monkeypatch) 
 
     runner = CliRunner()
     with runner.isolated_filesystem(temp_dir=tmp_path):
-        Path("golem.toml").write_text("[build]\ncontent_dir = \"content\"\noutput_dir = \"dist\"\n", encoding="utf-8")
+        Path("golem.toml").write_text('[build]\ncontent_dir = "content"\noutput_dir = "dist"\n', encoding="utf-8")
         result = runner.invoke(main, ["serve"])
     assert result.exit_code != 0
     assert "Configuration Error" in result.output

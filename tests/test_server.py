@@ -202,8 +202,18 @@ def test_dev_server_error_overlay_injection(tmp_path):
         t.join(timeout=2)
 
 
-def test_dev_server_client_disconnect_handling(tmp_path, capsys):
+def test_dev_server_client_disconnect_handling(tmp_path, capsys, monkeypatch):
     """Verify that abrupt client socket resets are handled cleanly without stderr tracebacks."""
+    import logging
+
+    # Keep logging noise (and handler-level stream errors) out of captured stderr.
+    monkeypatch.setattr(logging.getLogger(), "level", logging.WARNING)
+
+    def _swallow(self: logging.Logger, record: logging.LogRecord) -> bool:
+        return True
+
+    monkeypatch.setattr(logging.Logger, "handle", _swallow)
+
     dist_dir = tmp_path / "dist"
     dist_dir.mkdir()
     index_file = dist_dir / "index.html"

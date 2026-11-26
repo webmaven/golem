@@ -479,7 +479,9 @@ def test_format_diagnostic_file_read_error_falls_back_to_context(tmp_path, monke
 
     monkeypatch.setattr("builtins.open", _failing_open)
 
-    err = Diagnostic(file=str(tmp_path / "bad.adoc"), line=2, column=1, message="Broken attribute", context="Context detail here")
+    err = Diagnostic(
+        file=str(tmp_path / "bad.adoc"), line=2, column=1, message="Broken attribute", context="Context detail here"
+    )
     (tmp_path / "bad.adoc").write_text("Intro\nBody line\n", encoding="utf-8")
 
     formatted = format_diagnostic(err)

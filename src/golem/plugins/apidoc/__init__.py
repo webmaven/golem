@@ -81,11 +81,15 @@ class ApidocMacroTransformer(AsgTransformer):
         self,
         search_paths: Sequence[str | Path] | None = None,
         cache: BuildCache | None = None,
+        strict: bool = False,
     ) -> None:
         super().__init__()
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else list(sys.path)
         self.cache = cache
+        self.strict: bool = strict
         self._current_doc_path: Path | None = None
+        self._module_walk_error: Exception | None = None
+        self._module_walk_error_module: str | None = None
         self._node_cache: dict[tuple[str, str, str, str, int, bool, bool, bool], list[Node]] = {}
 
     def transform(self, asg: Node, doc_path: Path | None = None) -> Node:
@@ -103,6 +107,8 @@ class ApidocMacroTransformer(AsgTransformer):
         if self.cache is None or self._current_doc_path is None:
             return []
         module_list: list[Path] = []
+        error: Exception | None = None
+        module_context: str | None = None
         try:
             obj = api.resolve_symbol(target)
             obj = getattr(obj, "target", obj)
@@ -116,7 +122,25 @@ class ApidocMacroTransformer(AsgTransformer):
                 for module_str in sorted(module_strs, key=str):
                     if module_str not in deps:
                         deps.append(module_str)
-        except Exception:
+            error = self._module_walk_error
+            module_context = self._module_walk_error_module
+            self._module_walk_error = None
+            self._module_walk_error_module = None
+        except Exception as e:
+            error = self._module_walk_error if self._module_walk_error is not None else e
+            module_context = self._module_walk_error_module if self._module_walk_error_module is not None else None
+
+        if error is not None:
+            logger.warning(
+                "Golem ApiDoc: module dependency walk failed for target '%s' (doc: %s, module: %s): %s: %s. Source-change staleness tracking for this target may be incomplete.",
+                target,
+                self._current_doc_path,
+                module_context or "<unknown>",
+                type(error).__name__,
+                error,
+            )
+            if self.strict:
+                raise error
             # Module resolution must never break API doc rendering; fall back to no module deps.
             return []
         return module_list
@@ -135,6 +159,8 @@ class ApidocMacroTransformer(AsgTransformer):
         module_paths: set[str] = set()
         iterations = 0
         max_objects = 10_000
+        self._module_walk_error = None
+        self._module_walk_error_module = None
         while stack:
             if iterations >= max_objects:
                 break
@@ -188,10 +214,14 @@ class ApidocMacroTransformer(AsgTransformer):
                             continue
                         stack.append(loaded)
                 bases = getattr(current, "bases", None)
-            except Exception:
+            except Exception as e:
                 # Griffe can raise cyclic-alias errors while resolving typing-generic
                 # imports (e.g. ``collections.abc.Sequence``); skip the remaining traversal
-                # for this object instead of aborting the module-file walk.
+                # for this object instead of aborting the module-file walk. The failure is
+                # captured on the transformer so `_record_module_deps` can report it with
+                # the module context instead of failing silently.
+                self._module_walk_error = e
+                self._module_walk_error_module = module_key
                 module = None
                 module_imports = None
                 bases = None
@@ -273,6 +303,8 @@ class ApidocMacroTransformer(AsgTransformer):
             self._node_cache[cache_key] = nodes
             return nodes
         except Exception as e:
+            if self.strict:
+                raise
             logger.warning("Golem ApiDoc macro error for target '%s': %s", target, e)
             return [
                 Admonition(
@@ -287,11 +319,12 @@ def on_asg_created(
     asg: Node,
     doc_path: Path | None = None,
     cache: BuildCache | None = None,
+    strict: bool = False,
 ) -> Node:
     """ASG transform hook: splices golem.apidoc block macros into the document ASG."""
     if not isinstance(asg, Node):
         return asg
-    return ApidocMacroTransformer(cache=cache).transform(asg, doc_path=doc_path)
+    return ApidocMacroTransformer(cache=cache, strict=strict).transform(asg, doc_path=doc_path)
 
 
 @hookimpl
