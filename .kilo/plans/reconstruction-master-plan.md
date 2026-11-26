@@ -196,7 +196,7 @@ Both covered by strict `xfail` tripwires in `tests/test_upstream_tripwires.py`; 
 
 - Strict Red/Green TDD throughout.
 - Relevant tests: `tests/test_design_tokens.py`, `tests/test_plugin_apidoc.py`, `tests/test_upstream_tripwires.py`.
-- **Test state:** full `tests/` — **797 passed / 3 xfailed** (2026-11-17 run; includes the new default-theme split-screen test `test_render_section_with_sidebar_track_uses_default_doc_grid`). `ruff check` / `ruff format --check` clean; `mypy src tests` → only the pre-existing repo-wide `asciidoctype` missing-stubs errors. The previously-stale `test_modifier_pills_render_after_heading` assertions were fixed in `85f1cd1`/`6da4014`.
+- **Test state:** full `tests/` — **874 passed / 1 skipped / 3 xfailed / 0 failed** (latest full-suite run, 2026-11-26; includes logging-neutralization and `MockEntryPoint.load()` flakiness fixes). `ruff check` / `ruff format --check` clean; full-repo `ruff format --check .` crash resolved via `[tool.ruff] exclude` for generated dirs (**82 files already formatted** ✅); `mypy src tests` → Success (81 source files). The previously-stale `test_modifier_pills_render_after_heading` assertions were fixed in `85f1cd1`/`6da4014`.
 
 ---
 
