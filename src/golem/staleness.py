@@ -355,6 +355,167 @@ class StalenessTracker:
                             current_templates[key] = self.cache.get_sha256(tpl_file)
         return current_templates
 
+    def _find_deleted_files(self) -> set[str]:
+        """Identify cached file entries whose backing files no longer exist on disk.
+
+        [returns]
+        `set[str]`:: Cached absolute path strings for files deleted since the last build.
+        """
+        cached_files = set(self.cache.data.get("files", {}).keys())
+        deleted_files: set[str] = set()
+        for f_abs_str in cached_files:
+            if not Path(f_abs_str).exists():
+                deleted_files.add(f_abs_str)
+        return deleted_files
+
+    def _detect_changed_files(self, all_files: list[Path], deleted_files: set[str]) -> tuple[set[Path], set[Path]]:
+        """Compare on-disk SHA-256 digests against cached hashes and collect change sets.
+
+        [parameters]
+        `all_files` (list[Path]):: Source files evaluated for staleness changes.
+        `deleted_files` (set[str]):: Cached keys whose backing files are missing on disk.
+
+        [returns]
+        `tuple[set[Path], set[Path]]`:: Tuple of `(changed_directly, changed_docs)`. `changed_directly`
+            holds deleted paths and changed files (including partials); `changed_docs` holds only the
+            non-partial changed documents that require recompilation.
+
+        """
+        changed_directly: set[Path] = set()
+        for d in deleted_files:
+            changed_directly.add(Path(d).resolve())
+
+        changed_docs: set[Path] = set()
+        cached_files = set(self.cache.data.get("files", {}).keys())
+
+        for f in all_files:
+            f_abs = f.resolve()
+            try:
+                h = self.cache.get_sha256(f)
+                cached_hash = self.cache.data.get("files", {}).get(str(f_abs))
+                if cached_hash != h:
+                    changed_directly.add(f_abs)
+                    if not self.is_partial(f):
+                        changed_docs.add(f_abs)
+            except Exception:
+                changed_directly.add(f_abs)
+                if not self.is_partial(f):
+                    changed_docs.add(f_abs)
+
+        # Check all non-adoc files listed in cached_files that are still on disk
+        for f_abs_str in cached_files:
+            if f_abs_str in deleted_files:
+                continue
+            f_path = Path(f_abs_str).resolve()
+            if f_path.suffix != ".adoc":
+                try:
+                    h = self.cache.get_sha256(f_path)
+                    cached_hash = self.cache.data.get("files", {}).get(f_abs_str)
+                    if cached_hash != h:
+                        changed_directly.add(f_path)
+                except Exception:
+                    changed_directly.add(f_path)
+
+        return changed_directly, changed_docs
+
+    def _apply_mark_stale_hook(self, changed_directly: set[Path]) -> set[Path]:
+        """Invoke the plugin `golem_mark_stale` hook with the current change set.
+
+        [parameters]
+        `changed_directly` (set[Path]):: Files identified as changed or deleted this build cycle.
+
+        [returns]
+        `set[Path]`:: Resolved stale document paths reported by plugins that were accepted.
+
+        """
+        marked: set[Path] = set()
+        if self.pm:
+            for plugin in self.pm.get_plugins():
+                if hasattr(plugin, "cache") and getattr(plugin, "cache", None) is None:
+                    plugin.cache = self.cache
+            results = self.pm.hook.golem_mark_stale(
+                changed_files=list(changed_directly),
+                cache_metadata=self.cache.data.get("metadata", {}),
+            )
+            for res in results:
+                if res and isinstance(res, list):
+                    for path in res:
+                        path_p = Path(path).resolve()
+                        if path_p.exists() and not self.is_partial(path_p):
+                            marked.add(path_p)
+        return marked
+
+    def _detect_global_changes(self, commit: bool) -> tuple[bool, bool, set[str]]:
+        """Detect global configuration and template changes since the previous build.
+
+        [parameters]
+        `commit` (bool, optional):: Whether to persist updated template digests into the cache. Defaults to `True`.
+
+        [returns]
+        `tuple[bool, bool, set[str]]`:: Tuple of `(global_changed, templates_changed, changed_granular_nodes)`.
+            `global_changed` reports whether the site configuration or a master layout template changed;
+            `templates_changed` reports whether any template digest differed; `changed_granular_nodes` holds
+            stems of changed component templates requiring granular invalidation.
+
+        """
+        global_changed = False
+        if self.config_path.exists():
+            h_config = self.cache.get_sha256(self.config_path)
+            cached_config = self.cache.data.get("meta", {}).get("config_file")
+            if cached_config != h_config:
+                global_changed = True
+                if commit:
+                    self.cache.data.setdefault("meta", {})["config_file"] = h_config
+
+        current_templates = self._get_template_fingerprints()
+
+        cached_templates = self.cache.data.get("meta", {}).get("theme_templates")
+        if cached_templates is None and "skeleton_pt" in self.cache.data.get("meta", {}):
+            cached_templates = {"skeleton.pt": self.cache.data["meta"]["skeleton_pt"]}
+
+        templates_changed = False
+        master_layout_keys = {"skeleton.pt", "page.pt", "layout.pt", "skeleton.html", "page.html", "layout.html"}
+        master_layout_stems = {"skeleton", "page", "layout"}
+        changed_granular_nodes: set[str] = set()
+
+        if cached_templates is not None:
+            all_tpl_keys = set(cached_templates.keys()) | set(current_templates.keys())
+            for tpl_key in all_tpl_keys:
+                old_h = cached_templates.get(tpl_key)
+                new_h = current_templates.get(tpl_key)
+                if old_h != new_h:
+                    templates_changed = True
+                    stem = Path(tpl_key).stem.lower()
+                    if tpl_key in master_layout_keys or stem in master_layout_stems:
+                        global_changed = True
+                    else:
+                        changed_granular_nodes.add(stem)
+        elif self.cache.data.get("files"):
+            templates_changed = True
+            if current_templates:
+                global_changed = True
+
+        if commit:
+            self.cache.data.setdefault("meta", {})["theme_templates"] = current_templates
+
+        return global_changed, templates_changed, changed_granular_nodes
+
+    def _purge_deleted_files(self, deleted_files: set[str]) -> None:
+        """Remove deleted file entries from the DAG cache database.
+
+        [parameters]
+        `deleted_files` (set[str]):: Cached keys of files that no longer exist on disk.
+
+        [returns]
+        `None`:: Cache entries for deleted files are dropped and the cache is persisted.
+
+        """
+        for d in deleted_files:
+            self.cache.data.get("files", {}).pop(d, None)
+            self.cache.data.get("dependencies", {}).pop(d, None)
+            self.cache.data.get("metadata", {}).pop(d, None)
+        self.cache.save_cache()
+
     def get_outdated_files(
         self,
         commit: bool = True,
@@ -401,109 +562,22 @@ class StalenessTracker:
         if not self.content_dir.exists():
             return outdated
 
-        # 1. Get all actual files present on disk
         if adoc_files is not None:
             all_files = list(adoc_files)
         else:
             all_files = list(self.content_dir.glob("**/*.adoc"))
 
-        # 2. Identify deleted files (present in cache but missing from disk)
-        cached_files = set(self.cache.data.get("files", {}).keys())
-        deleted_files = set()
-        for f_abs_str in cached_files:
-            if not Path(f_abs_str).exists():
-                deleted_files.add(f_abs_str)
-
-        changed_directly: set[Path] = set()
-
-        # Mark deleted files as directly changed to trigger parent invalidation
-        for d in deleted_files:
-            changed_directly.add(Path(d).resolve())
-
-        # 3. Map current file hashes and identify immediately changed files
-        for f in all_files:
-            f_abs = f.resolve()
-            try:
-                h = self.cache.get_sha256(f)
-                cached_hash = self.cache.data.get("files", {}).get(str(f_abs))
-                if cached_hash != h:
-                    changed_directly.add(f_abs)
-                    if not self.is_partial(f):
-                        outdated.add(f_abs)
-            except Exception:
-                changed_directly.add(f_abs)
-                if not self.is_partial(f):
-                    outdated.add(f_abs)
-
-        # Check all non-adoc files listed in cached_files that are still on disk
-        for f_abs_str in cached_files:
-            if f_abs_str in deleted_files:
-                continue
-            f_path = Path(f_abs_str).resolve()
-            if f_path.suffix != ".adoc":
-                try:
-                    h = self.cache.get_sha256(f_path)
-                    cached_hash = self.cache.data.get("files", {}).get(f_abs_str)
-                    if cached_hash != h:
-                        changed_directly.add(f_path)
-                except Exception:
-                    changed_directly.add(f_path)
+        deleted_files = self._find_deleted_files()
+        changed_directly, changed_docs = self._detect_changed_files(all_files, deleted_files)
+        outdated |= changed_docs
 
         if self.pm:
-            for plugin in self.pm.get_plugins():
-                if hasattr(plugin, "cache") and getattr(plugin, "cache", None) is None:
-                    plugin.cache = self.cache
-            results = self.pm.hook.golem_mark_stale(
-                changed_files=list(changed_directly),
-                cache_metadata=self.cache.data.get("metadata", {}),
-            )
-            for res in results:
-                if res and isinstance(res, list):
-                    for path in res:
-                        path_p = Path(path).resolve()
-                        if path_p.exists() and not self.is_partial(path_p):
-                            outdated.add(path_p)
-                            changed_directly.add(path_p)
+            marked = self._apply_mark_stale_hook(changed_directly)
+            if marked:
+                outdated |= marked
+                changed_directly |= marked
 
-        # Check if the global config file or layout template has changed.
-        global_changed = False
-
-        if self.config_path.exists():
-            h_config = self.cache.get_sha256(self.config_path)
-            cached_config = self.cache.data.get("meta", {}).get("config_file")
-            if cached_config != h_config:
-                global_changed = True
-                if commit:
-                    self.cache.data.setdefault("meta", {})["config_file"] = h_config
-
-        # Check theme and layout templates
-        current_templates = self._get_template_fingerprints()
-
-        cached_templates = self.cache.data.get("meta", {}).get("theme_templates")
-        if cached_templates is None and "skeleton_pt" in self.cache.data.get("meta", {}):
-            cached_templates = {"skeleton.pt": self.cache.data["meta"]["skeleton_pt"]}
-
-        templates_changed = False
-        master_layout_keys = {"skeleton.pt", "page.pt", "layout.pt", "skeleton.html", "page.html", "layout.html"}
-        master_layout_stems = {"skeleton", "page", "layout"}
-        changed_granular_nodes: set[str] = set()
-
-        if cached_templates is not None:
-            all_tpl_keys = set(cached_templates.keys()) | set(current_templates.keys())
-            for tpl_key in all_tpl_keys:
-                old_h = cached_templates.get(tpl_key)
-                new_h = current_templates.get(tpl_key)
-                if old_h != new_h:
-                    templates_changed = True
-                    stem = Path(tpl_key).stem.lower()
-                    if tpl_key in master_layout_keys or stem in master_layout_stems:
-                        global_changed = True
-                    else:
-                        changed_granular_nodes.add(stem)
-        elif self.cache.data.get("files"):
-            templates_changed = True
-            if current_templates:
-                global_changed = True
+        global_changed, templates_changed, changed_granular_nodes = self._detect_global_changes(commit=commit)
 
         if changed_granular_nodes:
             for f_abs_str, meta in self.cache.data.get("metadata", {}).items():
@@ -516,20 +590,13 @@ class StalenessTracker:
                 if node_types is None or any(node in node_types for node in changed_granular_nodes):
                     outdated.add(f_path)
 
-        if commit:
-            self.cache.data.setdefault("meta", {})["theme_templates"] = current_templates
-
         # If a global layout or config changed, we must mark all existing non-partial .adoc documents as outdated!
         if global_changed:
             logging.info("[StalenessTracker] Global configuration or template change detected. Invalidating all pages...")
             outdated.update(f.resolve() for f in all_files if not self.is_partial(f))
             # Short-circuit and return full re-build
             if commit and (deleted_files or global_changed or templates_changed):
-                for d in deleted_files:
-                    self.cache.data.get("files", {}).pop(d, None)
-                    self.cache.data.get("dependencies", {}).pop(d, None)
-                    self.cache.data.get("metadata", {}).pop(d, None)
-                self.cache.save_cache()
+                self._purge_deleted_files(deleted_files)
             return outdated
 
         # 4. Re-verify the DAG: resolve reverse dependencies (parent links)
@@ -550,11 +617,7 @@ class StalenessTracker:
 
         # 5. Purge deleted files from the cache database
         if commit and (deleted_files or global_changed or templates_changed):
-            for d in deleted_files:
-                self.cache.data.get("files", {}).pop(d, None)
-                self.cache.data.get("dependencies", {}).pop(d, None)
-                self.cache.data.get("metadata", {}).pop(d, None)
-            self.cache.save_cache()
+            self._purge_deleted_files(deleted_files)
 
         return outdated
 

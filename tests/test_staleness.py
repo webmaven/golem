@@ -262,3 +262,55 @@ def test_update_cache_for_file_preserves_module_dependencies(tmp_path):
 
     deps = cache.data.get("dependencies", {}).get(str(doc.resolve()), [])
     assert str(module_file.resolve()) in [str(Path(d).resolve()) for d in deps]
+
+
+def test_staleness_tracker_purges_deleted_files_on_commit(tmp_path) -> None:
+    """Verify deleted file cache entries are purged from the DAG cache on committed staleness runs."""
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nContent\n", encoding="utf-8")
+
+    cache = BuildCache(tmp_path / "cache.json")
+    config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
+    tracker = StalenessTracker(config, cache, content, config_path=tmp_path / "missing.toml")
+
+    tracker.update_cache_for_file(doc)
+    cache.save_cache()
+    assert str(doc.resolve()) in cache.data.get("files", {})
+
+    doc.unlink()
+
+    tracker.get_outdated_files(commit=True)
+
+    assert str(doc.resolve()) not in cache.data.get("files", {})
+    assert str(doc.resolve()) not in cache.data.get("dependencies", {})
+
+
+def test_staleness_tracker_global_config_change_triggers_full_rebuild(tmp_path) -> None:
+    """Verify global configuration changes invalidate all documents and template digests get committed."""
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nContent\n", encoding="utf-8")
+    config_path = tmp_path / "golem.toml"
+    config_path.write_text("[site]\ntitle = \"Original\"\n", encoding="utf-8")
+
+    cache = BuildCache(tmp_path / "cache.json")
+    config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
+    tracker = StalenessTracker(config, cache, content, config_path=config_path)
+
+    tracker.update_cache_for_file(doc)
+
+    # Initial uncached config hash invalidates everything and gets persisted.
+    assert doc.resolve() in tracker.get_outdated_files(commit=True)
+    assert tracker.cache.data.get("meta", {}).get("config_file")
+
+    # No further changes: a subsequent run is clean.
+    assert tracker.get_outdated_files(commit=True) == set()
+
+    # Modifying the global config file invalidates all documents again.
+    config_path.write_text("[site]\ntitle = \"Updated\"\n", encoding="utf-8")
+    assert doc.resolve() in tracker.get_outdated_files(commit=True)
