@@ -1960,3 +1960,110 @@ def test_extract_page_title_falls_back_to_first_heading_for_handauthored_docs(tm
 
     title = engine._extract_page_title(cast(Node, _Asg()), content_dir / "guides" / "custom-page.adoc")
     assert title == "Hand Authored Heading"
+
+
+def test_asg_cache_miss_then_hit_reuses_resolved_asg(tmp_path, monkeypatch) -> None:
+    """Resolved ASG cache must miss on first resolve and hit (skipping reparse/resolve) afterwards."""
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    doc = content_dir / "index.adoc"
+    content = "= Home\n\nHome content\n"
+    doc.write_text(content, encoding="utf-8")
+
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+
+    asg1, included1 = engine._get_or_resolve_asg(doc, content)
+    cache_key = str(doc.resolve())
+    assert cache_key in engine._asg_cache
+    assert len(engine._asg_cache[cache_key][0]) == 64
+    assert asg1 is not None
+    assert isinstance(included1, list)
+
+    def _fail_parse(text, base_dir=None):
+        raise AssertionError("parse_to_ast must not run on an ASG cache hit")
+
+    def _fail_resolve(ast):
+        raise AssertionError("ASGResolver must not run on an ASG cache hit")
+
+    import asciidoctrine
+
+    monkeypatch.setattr(asciidoctrine, "parse_to_ast", _fail_parse)
+    monkeypatch.setattr("golem.engine.ASGResolver", _fail_resolve)
+
+    asg2, included2 = engine._get_or_resolve_asg(doc, content)
+
+    assert asg2 is asg1
+    assert included2 == included1
+
+
+def test_asg_cache_miss_on_changed_content_reparses(tmp_path, monkeypatch) -> None:
+    """A changed source digest must miss the ASG cache and trigger a fresh parse/resolve."""
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    doc = content_dir / "index.adoc"
+    content_v1 = "= Home\n\nHome content\n"
+    content_v2 = "= Home\n\nHome content, updated.\n"
+    doc.write_text(content_v1, encoding="utf-8")
+
+    import asciidoctrine
+
+    orig_parse = asciidoctrine.parse_to_ast
+    parse_calls: list[str] = []
+
+    def _counting_parse(text, base_dir=None):
+        parse_calls.append(text)
+        return orig_parse(text, base_dir=base_dir)
+
+    monkeypatch.setattr(asciidoctrine, "parse_to_ast", _counting_parse)
+
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+
+    asg1, _ = engine._get_or_resolve_asg(doc, content_v1)
+    assert len(parse_calls) == 1
+
+    asg2, _ = engine._get_or_resolve_asg(doc, content_v2)
+    assert len(parse_calls) == 2
+    assert asg2 is not asg1
+
+
+def test_asg_cache_reused_for_template_only_rebuild(tmp_path, monkeypatch) -> None:
+    """Template-only rebuilds must reuse the cached resolved ASG without reparsing unchanged sources."""
+    monkeypatch.chdir(tmp_path)
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    doc = content_dir / "index.adoc"
+    doc.write_text("= Welcome\n\nContent here\n", encoding="utf-8")
+
+    theme_dir = tmp_path / "themes" / "default"
+    theme_dir.mkdir(parents=True)
+    skeleton_pt = theme_dir / "skeleton.pt"
+    skeleton_pt.write_text("<html><body>${body_html}</body></html>", encoding="utf-8")
+
+    config = GolemConfig(content_dir="content", output_dir="dist", theme="default")
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+
+    compiled = engine.build_site()
+    assert len(compiled) == 1
+    assert len(engine.staleness_tracker.get_outdated_files()) == 0
+
+    skeleton_pt.write_text("<html><body>NEW ${body_html}</body></html>", encoding="utf-8")
+    assert doc.resolve() in engine.staleness_tracker.get_outdated_files(commit=False)
+
+    import asciidoctrine
+
+    orig_parse = asciidoctrine.parse_to_ast
+    parse_calls: list[str] = []
+
+    def _counting_parse(text, base_dir=None):
+        parse_calls.append(text)
+        return orig_parse(text, base_dir=base_dir)
+
+    monkeypatch.setattr(asciidoctrine, "parse_to_ast", _counting_parse)
+
+    compiled = engine.build_site()
+    assert len(compiled) == 1
+    assert len([t for t in parse_calls if "Content here" in t]) == 0
+    assert (tmp_path / "dist" / "index.html").read_text(encoding="utf-8").find("NEW") >= 0

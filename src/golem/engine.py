@@ -40,6 +40,7 @@ The compilation pipeline proceeds through sequential phases:
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import logging
 from pathlib import Path
@@ -173,6 +174,7 @@ class BuildEngine:
     nav_builder: NavigationBuilder
     diagnostics: list[Diagnostic]
     _nav_tree_cache: list[dict[str, Any]] | None
+    _asg_cache: dict[str, tuple[str, Node, list[str]]]
 
     def __init__(self, config: GolemConfig, cache_file: Path | None = None) -> None:
         """Initialize the build engine with configuration and cache storage.
@@ -216,6 +218,7 @@ class BuildEngine:
         )
         self.diagnostics: list[Diagnostic] = []
         self._nav_tree_cache: list[dict[str, Any]] | None = None
+        self._asg_cache: dict[str, tuple[str, Node, list[str]]] = {}
 
     def _inject_plugin_cache(self) -> None:
         """Inject the BuildCache instance into registered plugins that accept it."""
@@ -370,6 +373,95 @@ class BuildEngine:
         if not parts:
             return ""
         return Path(*parts).stem
+
+    def _get_or_resolve_asg(self, doc_path: Path, content: str) -> tuple[Node, list[str]]:
+        """Resolve the ASG for a document, reusing a cached ASG when the source is unchanged.
+
+        Returns the resolved ASG node and its included-file dependency list. When the SHA-256
+        digest of the (post pre-parse) source content matches a previously resolved ASG cached for
+        this document, the parse/AST/resolve/ASG-hook chain is skipped and the cached ASG is reused.
+        This allows template-only rebuilds to reuse the resolved semantic graph instead of reparsing
+        unchanged AsciiDoc sources.
+
+        [parameters]
+        `doc_path` (Path):: Absolute source document path being compiled.
+
+        `content` (str):: Post pre-parse source content for the document.
+
+        [returns]
+        `tuple[Node, list[str]]`:: Resolved ASG node and included-file dependency list.
+
+        [raises]
+        `Exception`:: Propagates parse/resolution failures to the caller for diagnostics handling.
+        """
+        source_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        cached_key = str(doc_path.resolve())
+        cached_entry = self._asg_cache.get(cached_key)
+        if cached_entry is not None and cached_entry[0] == source_sha:
+            return cached_entry[1], list(cached_entry[2])
+
+        ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
+        _ast_modifiers: list[str] = []
+        for impl in self.pm.hook.on_ast_created.get_hookimpls():
+            try:
+                result = impl.function(ast=ast)
+            except Exception as e:
+                logging.warning(
+                    "[Plugin] %s raised an exception in on_ast_created for %s: %s",
+                    impl.plugin_name,
+                    doc_path.name,
+                    e,
+                )
+                continue
+            if isinstance(result, Document) and result is not ast:
+                _ast_modifiers.append(impl.plugin_name or str(impl.function))
+                ast = result
+        if len(_ast_modifiers) > 1:
+            logging.warning(
+                "[Plugin] Multiple plugins modified ast in on_ast_created for %s: %s. "
+                "The final result depends on their order in config.plugins. "
+                "Consider whether your transforms are additive.",
+                doc_path.name,
+                _ast_modifiers,
+            )
+
+        resolver = ASGResolver(ast)
+        asg: Node = resolver.resolve_to_ast(ast)
+
+        if hasattr(resolver, "warnings") and resolver.warnings:
+            for warn in resolver.warnings:
+                warn_diag = Diagnostic.from_resolver_warning(warn, file=str(doc_path), content=content)
+                self.diagnostics.append(warn_diag)
+
+        _asg_modifiers = []
+        for impl in self.pm.hook.on_asg_created.get_hookimpls():
+            try:
+                result = _invoke_doc_hook(
+                    impl, "asg", asg, doc_path, cache=self.cache, strict=getattr(self.config, "strict", False)
+                )
+            except Exception as e:
+                logging.warning(
+                    "[Plugin] %s raised an exception in on_asg_created for %s: %s",
+                    impl.plugin_name,
+                    doc_path.name,
+                    e,
+                )
+                continue
+            if isinstance(result, Node) and result is not asg:
+                _asg_modifiers.append(impl.plugin_name or str(impl.function))
+                asg = result
+        if len(_asg_modifiers) > 1:
+            logging.warning(
+                "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "
+                "The final result depends on their order in config.plugins. "
+                "Consider whether your transforms are additive.",
+                doc_path.name,
+                _asg_modifiers,
+            )
+
+        included_files = list(getattr(ast, "included_files", []) or [])
+        self._asg_cache[str(doc_path.resolve())] = (source_sha, asg, included_files)
+        return asg, included_files
 
     def build_site(self, partial_targets: Sequence[Path | str] | None = None) -> list[Path]:
         """Orchestrate the incremental compilation pipeline for outdated AsciiDoc documents.
@@ -540,69 +632,8 @@ class BuildEngine:
                         _pre_parse_modifiers,
                     )
 
-                # 1. Parse using asciidoctrine
-                ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
-
-                # Trigger AST hooks sequentially (chain modifications)
-                _ast_modifiers: list[str] = []
-                for impl in self.pm.hook.on_ast_created.get_hookimpls():
-                    try:
-                        result = impl.function(ast=ast)
-                    except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_ast_created for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
-                        continue
-                    if isinstance(result, Document) and result is not ast:
-                        _ast_modifiers.append(impl.plugin_name or str(impl.function))
-                        ast = result
-                if len(_ast_modifiers) > 1:
-                    logging.warning(
-                        "[Plugin] Multiple plugins modified ast in on_ast_created for %s: %s. "
-                        "The final result depends on their order in config.plugins. "
-                        "Consider whether your transforms are additive.",
-                        doc_path.name,
-                        _ast_modifiers,
-                    )
-
-                # 2. Resolve AST to ASG
-                resolver = ASGResolver(ast)
-                asg: Node = resolver.resolve_to_ast(ast)
-
-                if hasattr(resolver, "warnings") and resolver.warnings:
-                    for warn in resolver.warnings:
-                        warn_diag = Diagnostic.from_resolver_warning(warn, file=str(doc_path), content=content)
-                        self.diagnostics.append(warn_diag)
-
-                # Trigger ASG hooks sequentially (chain modifications)
-                _asg_modifiers: list[str] = []
-                for impl in self.pm.hook.on_asg_created.get_hookimpls():
-                    try:
-                        result = _invoke_doc_hook(
-                            impl, "asg", asg, doc_path, cache=self.cache, strict=getattr(self.config, "strict", False)
-                        )
-                    except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_asg_created for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
-                        continue
-                    if isinstance(result, Node) and result is not asg:
-                        _asg_modifiers.append(impl.plugin_name or str(impl.function))
-                        asg = result
-                if len(_asg_modifiers) > 1:
-                    logging.warning(
-                        "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "
-                        "The final result depends on their order in config.plugins. "
-                        "Consider whether your transforms are additive.",
-                        doc_path.name,
-                        _asg_modifiers,
-                    )
+                # 1. Parse using asciidoctrine, or reuse the cached resolved ASG when source is unchanged.
+                asg, included_files = self._get_or_resolve_asg(doc_path, content)
 
                 page_node_types = collect_node_types(asg)
 
@@ -724,9 +755,7 @@ class BuildEngine:
                     f_out.write(final_html)
 
                 # 7. Update file dependency hash in DAG cache
-                self.staleness_tracker.update_cache_for_file(
-                    doc_path, getattr(ast, "included_files", []), node_types=page_node_types
-                )
+                self.staleness_tracker.update_cache_for_file(doc_path, included_files, node_types=page_node_types)
                 compiled_files.append(out_path)
 
                 # Progress logging
