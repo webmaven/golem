@@ -125,12 +125,21 @@ def run_path(
 
     if target.is_dir():
         adoc_files = sorted(set(list(target.rglob("*.adoc")) + list(target.rglob("*.asciidoc"))))
+        py_files = sorted(target.rglob("*.py"))
         total_passed = 0
         total_failed = 0
         all_errors: list[str] = []
 
         for adoc_file in adoc_files:
             passed, failed, errors = run_adoc_file(adoc_file, mode=mode, split_sections=split_sections)
+            total_passed += passed
+            total_failed += failed
+            all_errors.extend(errors)
+            if fail_fast and failed > 0:
+                break
+
+        for py_file in py_files:
+            passed, failed, errors = run_docstring_tests(py_file, mode=mode)
             total_passed += passed
             total_failed += failed
             all_errors.extend(errors)

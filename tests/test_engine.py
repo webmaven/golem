@@ -31,6 +31,13 @@ def test_incremental_rebuild_logic(tmp_path):
     assert Path(file_a).resolve() in rebuild_set
     assert Path(file_b).resolve() in rebuild_set
 
+    # Simulate a completed build: create the HTML outputs so the next
+    # staleness check is clean (matches what `build_site` would write).
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+    (dist / "sidebar.html").write_text("<html></html>", encoding="utf-8")
+
     # Update cache mock state
     engine.staleness_tracker.update_cache_for_file(file_a)
     engine.staleness_tracker.update_cache_for_file(file_b)
