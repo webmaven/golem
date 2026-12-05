@@ -89,6 +89,17 @@ golem build [--config=<path>] [--clean] [--strict] [-v] [-q] [-C <dir>]
 * `-q, --quiet`: Silence non-error compilation output.
 * `-C, --directory`: Working directory context.
 
+The build command prints a short cache status line before compilation begins:
+
+* `Cache is empty – rebuilding all documents from scratch.` — first build or cache was cleared with `--clean`.
+* `Cache has N entries – only rebuilding changed files.` — incremental rebuild with a populated cache.
+
+While documents compile, each page prints an in-place progress line that overwrites the previous one (unless `--quiet` is set), for example:
+
+`[content/index.adoc] -> index.html (42.3% complete, 3.2s)`
+
+The percentage is the count of documents finished so far; the elapsed time is wall‑clock seconds since the start of the build. A blank line is printed after the final document so the summary line (`Compilation finished. Built X pages in Y.YYs.`) starts on its own line.
+
 == `golem serve`
 
 Start the multi-threaded live-reload dev server with Server-Sent Events (SSE) and in-browser error overlays.

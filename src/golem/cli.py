@@ -1041,6 +1041,46 @@ def report_engine_diagnostics(engine: BuildEngine, strict: bool = False) -> None
         raise click.ClickException("Compilation failed due to build diagnostics in strict mode.")
 
 
+class _ProgressReporter:
+    """Small helper that renders rate-limited, in-place progress lines for staleness stages."""
+
+    def __init__(self, enabled: bool = True, min_interval: float = 0.15) -> None:
+        self.enabled = enabled
+        self.min_interval = min_interval
+        self._stage: str | None = None
+        self._last_emit = 0.0
+        self._wrote_line = False
+
+    def __call__(self, stage: str, current: int, total: int, message: str) -> None:
+        if not self.enabled:
+            return
+        import time
+
+        now = time.perf_counter()
+        stage_changed = stage != self._stage
+        if stage_changed:
+            self._flush()
+            self._stage = stage
+        if stage_changed or now - self._last_emit >= self.min_interval:
+            if total > 0:
+                pct = min(current / total * 100.0, 100.0)
+                line = f"  {message} [{pct:3.0f}%]"
+            else:
+                line = f"  {message}"
+            click.echo(f"\r{line:<80}", nl=False, err=True)
+            self._last_emit = now
+            self._wrote_line = True
+
+    def _flush(self) -> None:
+        if self._wrote_line:
+            click.echo("", err=True)
+            self._wrote_line = False
+
+    def finish(self) -> None:
+        self._flush()
+        self._stage = None
+
+
 @main.command()
 @click.option(
     "--config",
@@ -1118,6 +1158,9 @@ def build(config, clean, partial_targets, strict, verbose, quiet, directory=None
         if not quiet:
             click.echo("Building static site...")
 
+        # Progress reporter for staleness tracking
+        progress_reporter = _ProgressReporter(enabled=not quiet)
+
         config_path = Path(config)
         if config == "golem.toml" and not config_path.exists():
             config_path = find_default_config_path()
@@ -1141,9 +1184,21 @@ def build(config, clean, partial_targets, strict, verbose, quiet, directory=None
             if cache_file.exists():
                 cache_file.unlink()
 
-        engine = BuildEngine(golem_config)
+        engine = BuildEngine(golem_config, progress_callback=progress_reporter)
+
+        # Informative cache status
+        if not quiet:
+            cache_files = engine.cache.data.get("files", {})
+            if not cache_files:
+                click.echo("Cache is empty – rebuilding all documents from scratch.")
+            elif len(cache_files) == 0:
+                click.echo("Cache exists but has no file records – rebuilding everything.")
+            else:
+                click.echo(f"Cache has {len(cache_files)} entries – only rebuilding changed files.")
+
         try:
             compiled = engine.build_site(partial_targets=partial_targets)
+            progress_reporter.finish()
         except click.ClickException:
             raise
         except Exception as e:

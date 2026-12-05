@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import logging
+import time
 from pathlib import Path
 from typing import Any
 from collections.abc import Sequence
@@ -176,7 +177,7 @@ class BuildEngine:
     _nav_tree_cache: list[dict[str, Any]] | None
     _asg_cache: dict[str, tuple[str, Node, list[str]]]
 
-    def __init__(self, config: GolemConfig, cache_file: Path | None = None) -> None:
+    def __init__(self, config: GolemConfig, cache_file: Path | None = None, progress_callback: Any = None) -> None:
         """Initialize the build engine with configuration and cache storage.
 
         Resolves content and configuration paths, loads existing cache records,
@@ -185,6 +186,7 @@ class BuildEngine:
         [parameters]
         `config` (GolemConfig):: Site configuration specifying directories, theme, and build parameters.
         `cache_file` (Path | None, optional):: Explicit path to the DAG cache file. Defaults to `<content_dir>/../.golem/cache.json`.
+        `progress_callback` (callable, optional):: Function called with (stage: str, current: int, total: int, message: str) for progress reporting. Defaults to `None`.
         """
         self.config = config
         self.content_dir = Path(config.content_dir).resolve()
@@ -208,6 +210,7 @@ class BuildEngine:
             content_dir=self.content_dir,
             plugin_manager=self.pm,
             config_path=self.config_path,
+            progress_callback=progress_callback,
         )
         self.compiler = PageCompiler(config)
         self.nav_builder = NavigationBuilder(
@@ -505,6 +508,7 @@ class BuildEngine:
         self._nav_tree_cache = None
         self._inject_plugin_cache()
         compiled_files = []
+        start_time = time.perf_counter()
 
         # Execute on_build_start lifecycle hooks with collect-all-errors pattern
         abort_errors: list[GolemBuildAbortError] = []
@@ -578,11 +582,16 @@ class BuildEngine:
                 if self.content_dir.exists()
                 else []
             )
-            to_build = (
-                {f for f in outdated if not is_partial(f, self.content_dir)}
-                if (outdated or self.cache.data["files"])
-                else set(all_docs)
-            )
+            if outdated:
+                to_build = {f for f in outdated if not is_partial(f, self.content_dir)}
+            elif all_docs and not self.cache.data.get("files"):
+                # First build ever (or cache was cleared without --clean):
+                # no cached file records exist, so build every non‑partial
+                # document from scratch.
+                to_build = {f for f in all_docs if not is_partial(f, self.content_dir)}
+            else:
+                # Cache is populated and nothing is outdated — site is up to date.
+                to_build = set()
 
         def _get_build_priority(doc_p: Path) -> tuple[int, str]:
             meta = self.get_file_metadata(doc_p)
@@ -600,7 +609,7 @@ class BuildEngine:
 
         search_paths = self.staleness_tracker._get_template_search_paths()
 
-        for doc_path in sorted_to_build:
+        for idx, doc_path in enumerate(sorted_to_build, start=1):
             if is_partial(doc_path, self.content_dir):
                 continue
             try:
@@ -769,7 +778,9 @@ class BuildEngine:
                     except ValueError:
                         rel_out = out_path.relative_to(output_dir) if output_dir in out_path.parents else out_path
 
-                    click.echo(f"  [COMPILE] {rel_doc} -> {rel_out}")
+                    elapsed_so_far = time.perf_counter() - start_time
+                    pct = (idx / len(sorted_to_build)) * 100 if sorted_to_build else 0
+                    click.echo(f"\r  [{rel_doc}] -> {rel_out} ({pct:.1f}% complete, {elapsed_so_far:.1f}s)")
             except Exception as e:
                 error_info = Diagnostic.from_exception(e, file=str(doc_path))
                 self.diagnostics.append(error_info)
@@ -777,6 +788,8 @@ class BuildEngine:
                 if getattr(self.config, "strict", False):
                     raise e
 
+        if not getattr(self.config, "quiet", False) and sorted_to_build:
+            click.echo()
         result = BuildResult(
             compiled_files=compiled_files,
             output_dir=output_dir,

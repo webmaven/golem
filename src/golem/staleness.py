@@ -117,6 +117,7 @@ class StalenessTracker:
         content_dir: Path,
         plugin_manager: Any = None,
         config_path: Path | None = None,
+        progress_callback: Any = None,
     ) -> None:
         """Initialize the staleness tracker with configuration, cache database, and content path.
 
@@ -126,6 +127,7 @@ class StalenessTracker:
         `content_dir` (Path):: Base path to the documentation content directory.
         `plugin_manager` (Any, optional):: Pluggy plugin manager instance. Defaults to `None`.
         `config_path` (Path | None, optional):: Path to the site configuration file. Defaults to `golem.toml`.
+        `progress_callback` (callable, optional):: Function called with (stage: str, current: int, total: int, message: str) for progress reporting. Defaults to `None`.
         """
         self.config = config
         self.cache = cache
@@ -138,6 +140,32 @@ class StalenessTracker:
             self.config_path = Path(config.config_path)
         else:
             self.config_path = Path("golem.toml")
+
+        # Resolved output directory — used to detect missing compiled HTML
+        # files so that interrupted builds (e.g. a crash during --clean)
+        # automatically resume on the next invocation.
+        self.output_dir = Path(getattr(config, "output_dir", "dist")).resolve()
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+
+        # Progress reporting callback
+        self._progress_callback = progress_callback
+
+    def _report_progress(self, stage: str, current: int, total: int, message: str) -> None:
+        """Call the user-provided progress callback if given.
+
+        Parameters
+        ----------
+        stage: str
+            The phase being reported on (e.g. "scan", "hash", ...).
+        current: int
+            Number of items processed so far for this stage.
+        total: int
+            Total number of items expected for this stage.
+        message: str
+            Human-readable description of what is being done.
+        """
+        if self._progress_callback is not None:
+            self._progress_callback(stage, current, total, message)
 
     def is_partial(self, path: Path) -> bool:
         """Check whether a path is designated as a partial within this tracker's content directory.
@@ -173,13 +201,21 @@ class StalenessTracker:
             disk_files = {str(f.resolve()) for f in self.content_dir.glob("**/*.adoc")} if self.content_dir.exists() else set()
             file_keys = cached_files | disk_files
 
-        for f_str in file_keys:
+        # Progress: building dependency graph
+        self._report_progress("depgraph", 0, len(file_keys), "Building dependency graph...")
+
+        for i, f_str in enumerate(file_keys):
             f_path = Path(f_str).resolve()
             cached_deps = self.cache.data.get("dependencies", {}).get(f_str, [])
             dep_paths = {Path(dep).resolve() for dep in cached_deps}
             forward_deps[f_path] = dep_paths
             for dep_path in dep_paths:
                 reverse_deps.setdefault(dep_path, set()).add(f_path)
+            # Report progress every 25 files
+            if (i + 1) % 25 == 0 or (i + 1) == len(file_keys):
+                self._report_progress(
+                    "depgraph", i + 1, len(file_keys), f"Building dependency graph... {i + 1}/{len(file_keys)}"
+                )
 
         return forward_deps, reverse_deps
 
@@ -340,10 +376,24 @@ class StalenessTracker:
         ----
         """
         current_templates: dict[str, str] = {}
+
+        # Collect all template files first for accurate progress reporting
+        all_tpl_files: list[Path] = []
+        for search_dir in self._get_template_search_paths():
+            if search_dir.exists() and search_dir.is_dir():
+                all_tpl_files.extend(f for f in search_dir.rglob("*") if f.is_file() and f.suffix in (".html", ".pt"))
+
+        total_tpls = len(all_tpl_files)
+
+        # Progress: scanning template directories
+        self._report_progress("templatescan", 0, total_tpls, "Collecting template directories...")
+
+        i = 0
         for search_dir in self._get_template_search_paths():
             if search_dir.exists() and search_dir.is_dir():
                 for tpl_file in search_dir.rglob("*"):
                     if tpl_file.is_file() and tpl_file.suffix in (".html", ".pt"):
+                        i += 1
                         try:
                             rel = tpl_file.relative_to(search_dir)
                         except ValueError:
@@ -353,6 +403,14 @@ class StalenessTracker:
                         key = rel.as_posix()
                         if key not in current_templates:
                             current_templates[key] = self.cache.get_sha256(tpl_file)
+                        # Report progress every 10 templates
+                        if i % 10 == 0 or i == total_tpls:
+                            self._report_progress(
+                                "templatescan",
+                                i,
+                                total_tpls,
+                                f"Fingerprinting templates... {i}/{total_tpls}",
+                            )
         return current_templates
 
     def _find_deleted_files(self) -> set[str]:
@@ -388,7 +446,7 @@ class StalenessTracker:
         changed_docs: set[Path] = set()
         cached_files = set(self.cache.data.get("files", {}).keys())
 
-        for f in all_files:
+        for i, f in enumerate(all_files):
             f_abs = f.resolve()
             try:
                 h = self.cache.get_sha256(f)
@@ -401,20 +459,27 @@ class StalenessTracker:
                 changed_directly.add(f_abs)
                 if not self.is_partial(f):
                     changed_docs.add(f_abs)
+            # Progress for the hash check loop
+            if (i + 1) % 25 == 0 or (i + 1) == len(all_files):
+                self._report_progress("hash", i + 1, len(all_files), f"Checking file hashes... {i + 1}/{len(all_files)}")
 
         # Check all non-adoc files listed in cached_files that are still on disk
-        for f_abs_str in cached_files:
+        cached_non_adoc = [f for f in cached_files if Path(f).suffix != ".adoc"]
+        for i, f_abs_str in enumerate(cached_non_adoc):
             if f_abs_str in deleted_files:
                 continue
             f_path = Path(f_abs_str).resolve()
-            if f_path.suffix != ".adoc":
-                try:
-                    h = self.cache.get_sha256(f_path)
-                    cached_hash = self.cache.data.get("files", {}).get(f_abs_str)
-                    if cached_hash != h:
-                        changed_directly.add(f_path)
-                except Exception:
+            try:
+                h = self.cache.get_sha256(f_path)
+                cached_hash = self.cache.data.get("files", {}).get(f_abs_str)
+                if cached_hash != h:
                     changed_directly.add(f_path)
+            except Exception:
+                changed_directly.add(f_path)
+            if (i + 1) % 25 == 0 or (i + 1) == len(cached_non_adoc):
+                self._report_progress(
+                    "hash", i + 1, len(cached_non_adoc), f"Checking template hashes... {i + 1}/{len(cached_non_adoc)}"
+                )
 
         return changed_directly, changed_docs
 
@@ -567,16 +632,58 @@ class StalenessTracker:
         else:
             all_files = list(self.content_dir.glob("**/*.adoc"))
 
+        # Progress: scanning source files
+        self._report_progress("scan", 0, len(all_files), "Scanning source files...")
+
         deleted_files = self._find_deleted_files()
+
+        # Progress: detecting changed files (hash comparison)
+        self._report_progress("hash", 0, len(all_files), "Checking file hashes against cache...")
         changed_directly, changed_docs = self._detect_changed_files(all_files, deleted_files)
         outdated |= changed_docs
 
+        # Progress: checking for missing output files
+        self._report_progress("output", 0, len(all_files), "Verifying output files...")
+        # Detect documents whose compiled HTML output is missing from
+        # output_dir.  This enables automatic recovery after interrupted
+        # builds: if `golem build --clean` crashes part-way through, the
+        # cache contains entries only for pages that finished writing, and
+        # the remaining pages have no .html file on disk.  Without this
+        # check the next `golem build` would report "up to date" and
+        # leave the site half-built.
+        if self.output_dir.exists():
+            for i, f in enumerate(all_files):
+                if self.is_partial(f):
+                    continue
+                try:
+                    rel_path = f.resolve().relative_to(self.content_dir)
+                except ValueError:
+                    continue
+                expected_out = self.output_dir / rel_path.with_suffix(".html")
+                if not expected_out.exists():
+                    outdated.add(f.resolve())
+                # Report progress every 25 files or so
+                if i % 25 == 0:
+                    self._report_progress(
+                        "output", i + 1, len(all_files), f"Verifying output files... ({i + 1}/{len(all_files)})"
+                    )
+        else:
+            # Output directory does not exist at all — every non-partial
+            # document needs to be compiled.
+            for f in all_files:
+                if not self.is_partial(f):
+                    outdated.add(f.resolve())
+
+        # Progress: applying plugin stale hooks
+        self._report_progress("hooks", 0, 1, "Applying plugin invalidation hooks...")
         if self.pm:
             marked = self._apply_mark_stale_hook(changed_directly)
             if marked:
                 outdated |= marked
                 changed_directly |= marked
 
+        # Progress: detecting global/template changes
+        self._report_progress("templates", 0, 1, "Checking templates and configuration...")
         global_changed, templates_changed, changed_granular_nodes = self._detect_global_changes(commit=commit)
 
         if changed_granular_nodes:

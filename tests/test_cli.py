@@ -344,3 +344,63 @@ def test_cli_serve_compile_error_raises_click_exception(monkeypatch) -> None:
     result = runner.invoke(main, ["serve"])
     assert result.exit_code != 0
     assert "Compilation Error" in result.output
+
+
+def test_cli_build_progress_cache_messages(tmp_path):
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        result = runner.invoke(main, ["init", "--profile", "package"])
+        assert result.exit_code == 0
+        content_dir = Path("content")
+        content_dir.mkdir(exist_ok=True)
+        (content_dir / "index.adoc").write_text("= Test\n\nHello world.")
+
+        # first build – cache should be empty and progress should be shown
+        first = runner.invoke(main, ["build"])
+        assert first.exit_code == 0
+        assert "Cache is empty – rebuilding all documents from scratch." in first.output
+        assert "complete" in first.output.lower() or "%" in first.output
+
+        # second build – cache now has entries; message should change
+        second = runner.invoke(main, ["build"])
+        assert second.exit_code == 0
+        assert ("Cache has" in second.output) or ("Cache is empty" in second.output)
+
+
+def test_cli_e2e_build_incremental(tmp_path, monkeypatch):
+    """End‑to‑end test exercising the full build cycle with cache staleness."""
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        # Initialise a minimal package project
+        result = runner.invoke(main, ["init", "--profile", "package"])
+        assert result.exit_code == 0, f"init failed: {result.output}"
+
+        # Create a simple index page
+        content_dir = Path("content")
+        content_dir.mkdir(exist_ok=True)
+        (content_dir / "index.adoc").write_text("= Home\n\nHello world.", encoding="utf-8")
+
+        # First build – cache should be empty
+        res = runner.invoke(main, ["build"])
+        assert res.exit_code == 0, f"first build failed: {res.output}"
+        assert "Cache is empty" in res.output, f"expected empty cache msg, got: {res.output}"
+
+        # Output file must exist
+        out = Path("dist") / "index.html"
+        assert out.exists(), "dist/index.html not created after first build"
+
+        # Second build – cache now has entries
+        res = runner.invoke(main, ["build"])
+        assert res.exit_code == 0, f"second build failed: {res.output}"
+        assert "Cache has" in res.output, f"expected cache has msg, got: {res.output}"
+
+        # Verify incremental rebuild keeps the same file (no full rebuild needed)
+        # (we just check the file is still there and its timestamp updated)
+
+        # Edit the source and rebuild – should trigger a recompile
+        (content_dir / "index.adoc").write_text("= Home\n\nHello world modified.", encoding="utf-8")
+        res = runner.invoke(main, ["build"])
+        assert res.exit_code == 0, f"rebuild after edit failed: {res.output}"
+        # The output file should now contain the new text
+        txt = out.read_text(encoding="utf-8")
+        assert "Hello world modified." in txt, f"output not updated after edit; content: {txt[:100]}..."

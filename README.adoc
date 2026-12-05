@@ -131,6 +131,30 @@ nav = [
 
 ---
 
+=== Staleness Tracking Progress
+
+Before compilation begins, Golem performs staleness detection (scanning source files, comparing hashes against the cache, verifying output files exist, and checking templates/configuration). During this phase the CLI prints rate-limited progress lines, for example:
+
+* `Checking file hashes... [42%]`
+* `Verifying output files... (5/50)`
+* `Checking templates and configuration...`
+
+These messages appear on stderr so they can be mixed with regular output; they are suppressed entirely by `--quiet`.
+
 == License
 
 Licensed under the link:LICENSE[Apache License, Version 2.0].
+
+=== Build Progress Indicators
+
+When running `golem build`, the CLI prints:
+
+* A cache status line before compilation starts:
+    * "Cache is empty – rebuilding all documents from scratch." (first build or cache cleared)
+    * "Cache has N entries – only rebuilding changed files." (incremental rebuild)
+
+* While compiling each document, an in‑place progress line such as:
+    `\r  [content/index.adoc] -> index.html (42.3% complete, 3.2s)`
+
+This gives immediate feedback that work is progressing instead of leaving the terminal blank. Use `--quiet` to suppress per‑document lines; only the final summary will be printed.
+
