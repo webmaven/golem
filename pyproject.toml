@@ -93,6 +93,7 @@ home_title = "Home"
 [tool.golem.api]
 packages = ["golem"]
 output_dir = "api"
+max_resolve_depth = 0
 
 [tool.golem.api.intersphinx]
 python = ["https://docs.python.org/3/objects.inv", ""]

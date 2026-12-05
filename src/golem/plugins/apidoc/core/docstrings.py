@@ -42,6 +42,55 @@ from .primitives import (
 )
 
 
+import re as _re
+
+# Docstrings that contain AsciiDoc block or inline constructs need the native
+# Lark parser; plain prose docstrings are handled fine by the Griffe bridge.
+_AuthoredAsciiDocIndicators = frozenset(
+    {
+        "[parameters]",
+        "[returns]",
+        "[raises]",
+        "[receives]",
+        "[warns]",
+        "[deprecated]",
+        "[examples]",
+        "xref:",
+        "link:",
+        "image:",
+        "video:",
+        "include::",
+        "if::",
+        "ifdef::",
+        "ifndef::",
+        "ifeval::",
+        "|=== ",  # table opening
+        "----",  # listing block
+        "....",  # literal block
+        "****",  # sidebar block
+        "____",  # quote block
+        "=====",  # example block
+    }
+)
+
+
+def _looks_like_authored_asciidoc(raw: str) -> bool:
+    """Return True when the raw docstring contains AsciiDoc constructs that
+    require the native Lark parser (e.g. ``[source,python]``, ``----``, ``|===``
+    tables, admonitions, etc.).  Plain prose returns False so that the Griffe
+    bridge can be used instead."""
+    # Quick check for admonition/source blocks [name] on their own line
+    if _re.search(r"^\s*\[(parameters|returns|raises|receives|warns|deprecated|examples)\s*\].*$", raw, _re.MULTILINE):
+        return True
+    # Check for block delimiters (lines that start with 4+ repeat chars, or |===)
+    if _re.search(r"^\s*[\-\=\*\<\>]\s*\n|^\s*\|=== ", raw, _re.MULTILINE):
+        return True
+    # Check for AsciiDoc inline macro prefixes on their own line
+    if _re.search(r"^\s*(include|if|ifdef|ifndef|ifeval)::", raw, _re.MULTILINE):
+        return True
+    return False
+
+
 class DocstringsMixin:
     """Interpret docstrings and emit typed ASG blocks for documented members."""
 
@@ -196,21 +245,39 @@ class DocstringsMixin:
         every downstream builder sees one uniform representation.
         """
         style = self._docstring_style()
+        cache = getattr(self, "_docstring_parse_cache", None)
+        if cache is None:
+            cache = {}
+            self._docstring_parse_cache = cache
+        if raw in cache:
+            return cache[raw]
         try:
             if style in ("google", "numpy", "sphinx"):
-                return asciidocstring.from_griffe(raw, style=cast(BridgeStyle, style))
+                doc = asciidocstring.from_griffe(raw, style=cast(BridgeStyle, style))
+                cache[raw] = doc
+                return doc
             if style == "auto":
                 # Try the Griffe bridge before native AsciiDoc parsing. Style-shaped
                 # docstrings (Google/NumPy/Sphinx) use dash underlines that the native
                 # AsciiDoc parser treats as unclosed listing blocks, so prefer the
                 # bridge when it recognises semantic sections and only fall back to
                 # native parsing for authored AsciiDoc content.
+                bridge_doc = None
                 try:
                     bridge_doc = asciidocstring.from_griffe(raw, style="auto")
                     if self._has_semantic_sections(bridge_doc):
+                        cache[raw] = bridge_doc
                         return bridge_doc
                 except Exception:
-                    pass
+                    bridge_doc = None
+                # Plain prose docstrings (no authored AsciiDoc constructs) are
+                # fully handled by the Griffe bridge.  The native Lark parser is
+                # extremely slow on docstrings of any size (O(n^3) Earley), so
+                # skip it unless the raw text contains AsciiDoc block syntax that
+                # the bridge does not model.
+                if bridge_doc is not None and not _looks_like_authored_asciidoc(raw):
+                    cache[raw] = bridge_doc
+                    return bridge_doc
             doc = asciidocstring.parse(raw, safe_mode=True)
             if style == "auto" and not self._has_semantic_sections(doc):
                 # Native AsciiDoc parsing found nothing structured; the docstring is
@@ -218,9 +285,11 @@ class DocstringsMixin:
                 try:
                     alternate = asciidocstring.from_griffe(raw, style="auto")
                     if self._has_semantic_sections(alternate):
+                        cache[raw] = alternate
                         return alternate
                 except Exception:
                     pass
+            cache[raw] = doc
             return doc
         except Exception:
             return None

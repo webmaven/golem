@@ -121,3 +121,36 @@ def test_kind_label_variants():
     assert SymbolsMixin._kind_label(_Member(_KindStr(), bases=["TypedDict"])) == "Type"
 
     assert SymbolsMixin._kind_label(_Member("function")) == "Function"
+
+
+def test_python_module_files_memoization():
+    """_python_module_files caches import closure walks by module path."""
+    from golem.plugins.apidoc import ApidocMacroTransformer
+    from pathlib import Path
+
+    ApidocMacroTransformer._module_file_cache.clear()
+
+    class DummyModule:
+        def __init__(self, path):
+            self.path = path
+            self.filepath = path
+
+    class DummyObj:
+        def __init__(self, filepath, module_path):
+            self.filepath = filepath
+            self.module = DummyModule(module_path)
+
+    t = ApidocMacroTransformer()
+
+    # First call with module_path "/tmp/mod.py"
+    obj1 = DummyObj("/tmp/a.py", "/tmp/mod.py")
+    files1 = t._python_module_files(obj1)
+    assert files1 == {Path("/tmp/a.py").resolve(), Path("/tmp/mod.py").resolve()}
+
+    # Second call with different object but same module path
+    obj2 = DummyObj("/tmp/b.py", "/tmp/mod.py")
+    files2 = t._python_module_files(obj2)
+
+    # Should return the cached closure (doesn't include /tmp/b.py)
+    assert files2 == files1
+    # memoized: /tmp/b.py must NOT have been walked again

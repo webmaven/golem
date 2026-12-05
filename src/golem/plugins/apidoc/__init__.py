@@ -77,6 +77,12 @@ logger = logging.getLogger("golem.plugins.apidoc")
 class ApidocMacroTransformer(AsgTransformer):
     """AST transformer that splices `golem.apidoc::target[...]` block macros into document ASG."""
 
+    # Class-level memoization cache for module-file walks, keyed by (module path, max_depth).
+    # Shared across all ApidocMacroTransformer instances so that the stdlib import
+    # closure (e.g. typing, io, abc, sqlite3) is walked only once per build, no matter
+    # how many API doc targets reference the same module.
+    _module_file_cache: dict[tuple[str, int | None], set[Path]] = {}
+
     def __init__(
         self,
         search_paths: Sequence[str | Path] | None = None,
@@ -112,7 +118,7 @@ class ApidocMacroTransformer(AsgTransformer):
         try:
             obj = api.resolve_symbol(target)
             obj = getattr(obj, "target", obj)
-            module_files = self._python_module_files(obj, loader=api._loader)
+            module_files = self._python_module_files(obj, loader=api._loader, max_depth=api.options.max_resolve_depth)
             if module_files:
                 module_list = sorted(module_files, key=str)
                 key = str(self._current_doc_path.resolve())
@@ -145,16 +151,34 @@ class ApidocMacroTransformer(AsgTransformer):
             return []
         return module_list
 
-    def _python_module_files(self, obj: Any, loader: Any = None) -> set[Path]:
+    def _python_module_files(self, obj: Any, loader: Any = None, max_depth: int | None = None) -> set[Path]:
         """Walk a Griffe object and its transitive Python import closure, collecting module file paths.
 
         The walk is bounded and cycle-safe: module identities are tracked by both
         object id and module path so that import cycles (e.g. a module importing its
         own submodules or transitive dependencies) cannot drive the traversal into an
         endless loop, and it stops after a fixed number of visited objects.
+
+        `max_depth` bounds how many import edges to follow beyond the starting
+        object; ``None`` walks the full closure.  Limiting the depth avoids the
+        deep stdlib walks (and ``AliasResolutionError`` side effects) that Griffe
+        can trigger while resolving imports such as ``sqlite3.dbapi2._deprecated_version``.
+
+        Memoization: results are cached by (module path, max_depth) so that the same
+        stdlib module (e.g. typing, io, abc) is walked only once per build,
+        regardless of how many API doc targets import it.
         """
+        # Memoization lookup — return cached import closure if we have already
+        # walked this module.  Prevents re-walking stdlib modules across targets.
+        _memo_key = ""
+        obj_module = getattr(obj, "module", None)
+        if obj_module is not None:
+            _memo_key = str(getattr(obj_module, "path", None) or getattr(obj_module, "name", None) or "")
+            memo_cache_key = (_memo_key, max_depth)
+            if memo_cache_key in self._module_file_cache:
+                return set(self._module_file_cache[memo_cache_key])
         files: set[Path] = set()
-        stack: list[Any] = [obj]
+        stack: list[tuple[Any, int]] = [(obj, 0)]
         visited: set[int] = set()
         module_paths: set[str] = set()
         iterations = 0
@@ -164,7 +188,7 @@ class ApidocMacroTransformer(AsgTransformer):
         while stack:
             if iterations >= max_objects:
                 break
-            current = stack.pop()
+            current, depth = stack.pop()
             if current is None:
                 continue
             current_id = id(current)
@@ -191,7 +215,7 @@ class ApidocMacroTransformer(AsgTransformer):
                     if module_key and not module_seen:
                         module_paths.add(module_key)
                 if module is not None and not module_seen:
-                    stack.append(module)
+                    stack.append((module, depth + 1))
                 module_imports = getattr(module, "imports", None) if module is not None else None
                 if module_imports:
                     for alias in module_imports.values():
@@ -212,7 +236,7 @@ class ApidocMacroTransformer(AsgTransformer):
                                 loaded = None
                         if loaded is None:
                             continue
-                        stack.append(loaded)
+                        stack.append((loaded, depth + 1))
                 bases = getattr(current, "bases", None)
             except Exception as e:
                 # Griffe can raise cyclic-alias errors while resolving typing-generic
@@ -227,7 +251,12 @@ class ApidocMacroTransformer(AsgTransformer):
                 bases = None
             if bases:
                 for base in bases:
-                    stack.append(getattr(base, "target", base))
+                    stack.append((getattr(base, "target", base), depth + 1))
+        # Memoize the result so the same module closure is not re-walked for
+        # another API doc target that imports the same modules.
+        memo_cache_key = (_memo_key, max_depth)
+        if _memo_key:
+            self._module_file_cache[memo_cache_key] = files
         return files
 
     def generic_visit(self, node: Node, **kwargs: Any) -> Any:
@@ -354,15 +383,17 @@ def on_build_start(config: GolemConfig) -> None:
                 options=ApiGenOptions(
                     docstring_style=getattr(config, "api_docstring_style", "auto"),
                     source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
+                    max_resolve_depth=getattr(config, "max_resolve_depth", None),
                 ),
             )
             intersphinx_inventory: dict[str, dict[str, str]] = {}
             intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
             if intersphinx_mapping:
+                intersphinx_cache_dir = Path(config.content_dir).parent / ".golem" / "cache" / "intersphinx"
                 from .core.intersphinx import fetch_objects_inv
 
                 for _name, (url, _local_path) in intersphinx_mapping.items():
-                    inventory, _error = fetch_objects_inv(url)
+                    inventory, _error = fetch_objects_inv(url, cache_dir=intersphinx_cache_dir)
                     if inventory:
                         intersphinx_inventory.update(inventory)
             api.intersphinx_inventory.update(intersphinx_inventory)
@@ -422,10 +453,11 @@ def golem_add_subcommands(cli: click.Group) -> None:
         intersphinx_inventory: dict[str, dict[str, str]] = {}
         intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
         if intersphinx_mapping:
+            intersphinx_cache_dir = Path(config.content_dir).parent / ".golem" / "cache" / "intersphinx"
             from .core.intersphinx import fetch_objects_inv
 
             for _name, (url, _local_path) in intersphinx_mapping.items():
-                inventory, _error = fetch_objects_inv(url)
+                inventory, _error = fetch_objects_inv(url, cache_dir=intersphinx_cache_dir)
                 if inventory:
                     intersphinx_inventory.update(inventory)
         api.intersphinx_inventory.update(intersphinx_inventory)

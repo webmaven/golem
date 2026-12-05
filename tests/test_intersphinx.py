@@ -102,7 +102,7 @@ def test_parse_objects_inv_file_missing(tmp_path):
     assert result == {}
 
 
-def test_fetch_objects_inv_network_error(monkeypatch):
+def test_fetch_objects_inv_network_error(monkeypatch, tmp_path):
     """Network errors return empty dict without crashing."""
     from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
 
@@ -110,7 +110,7 @@ def test_fetch_objects_inv_network_error(monkeypatch):
         raise OSError("connection refused")
 
     monkeypatch.setattr("urllib.request.urlopen", boom)
-    result, error = fetch_objects_inv("https://example.com/objects.inv")
+    result, error = fetch_objects_inv("https://example.com/objects.inv", cache_dir=tmp_path)
     assert result == {}
     assert error is not None
 
@@ -349,7 +349,7 @@ def test_render_member_index_asciidoc_empty():
 # ---------------------------------------------------------------------------
 
 
-def test_fetch_objects_inv_success_prefixes_relative_uris(monkeypatch):
+def test_fetch_objects_inv_success_prefixes_relative_uris(monkeypatch, tmp_path):
     """fetch_objects_inv prefixes relative inventory URIs with the base URL."""
     from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
 
@@ -376,7 +376,7 @@ def test_fetch_objects_inv_success_prefixes_relative_uris(monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
 
-    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3", cache_dir=tmp_path)
 
     assert error is None
     assert "pathlib.Path" in inventory
@@ -385,7 +385,7 @@ def test_fetch_objects_inv_success_prefixes_relative_uris(monkeypatch):
     assert inventory["os.path"]["uri"] == "https://docs.python.org/3/lib/os.html"
 
 
-def test_fetch_objects_inv_success_absolute_uris_unchanged(monkeypatch):
+def test_fetch_objects_inv_success_absolute_uris_unchanged(monkeypatch, tmp_path):
     """fetch_objects_inv leaves already-absolute URIs untouched."""
     from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
 
@@ -412,14 +412,14 @@ def test_fetch_objects_inv_success_absolute_uris_unchanged(monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
 
-    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3", cache_dir=tmp_path)
 
     assert error is None
     assert "SomeClass" in inventory
     assert inventory["SomeClass"]["uri"] == "https://example.com/someclass.html"
 
 
-def test_fetch_objects_inv_strips_objects_inv_from_base_url(monkeypatch):
+def test_fetch_objects_inv_strips_objects_inv_from_base_url(monkeypatch, tmp_path):
     """fetch_objects_inv strips a trailing /objects.inv from the base URL so
     that relative inventory URIs do not end up with objects.inv in the path."""
     from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
@@ -447,7 +447,7 @@ def test_fetch_objects_inv_strips_objects_inv_from_base_url(monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
 
-    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv", cache_dir=tmp_path)
 
     assert error is None
     assert "TypedDict" in inventory
@@ -576,7 +576,7 @@ def test_parse_objects_inv_raw_deflate_fallback():
     assert result["RawDeflateClass"]["uri"] == "page.html#raw"
 
 
-def test_fetch_objects_inv_http_error_returns_message(monkeypatch):
+def test_fetch_objects_inv_http_error_returns_message(monkeypatch, tmp_path):
     """HTTP errors from the inventory fetch produce a descriptive error."""
     import urllib.error
 
@@ -586,14 +586,14 @@ def test_fetch_objects_inv_http_error_returns_message(monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", None, None)
 
     monkeypatch.setattr("urllib.request.urlopen", boom)
-    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv", cache_dir=tmp_path)
 
     assert inventory == {}
     assert error is not None
     assert "HTTP 404" in error
 
 
-def test_fetch_objects_inv_url_error_returns_message(monkeypatch):
+def test_fetch_objects_inv_url_error_returns_message(monkeypatch, tmp_path):
     """URLError from the inventory fetch produces a descriptive error."""
     import urllib.error
 
@@ -603,14 +603,14 @@ def test_fetch_objects_inv_url_error_returns_message(monkeypatch):
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr("urllib.request.urlopen", boom)
-    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv", cache_dir=tmp_path)
 
     assert inventory == {}
     assert error is not None
     assert "cannot reach" in error
 
 
-def test_fetch_objects_inv_parse_failure_returns_error(monkeypatch):
+def test_fetch_objects_inv_parse_failure_returns_error(monkeypatch, tmp_path):
     """A parse failure while fetching the inventory produces a descriptive error."""
     from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
 
@@ -618,14 +618,14 @@ def test_fetch_objects_inv_parse_failure_returns_error(monkeypatch):
         raise ValueError("bad inventory")
 
     monkeypatch.setattr("golem.plugins.apidoc.core.intersphinx.parse_objects_inv", boom)
-    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3/objects.inv", cache_dir=tmp_path)
 
     assert inventory == {}
     assert error is not None
     assert "failed to parse" in error
 
 
-def test_fetch_objects_inv_absolute_path_uri_prefixes_base(monkeypatch):
+def test_fetch_objects_inv_absolute_path_uri_prefixes_base(monkeypatch, tmp_path):
     """Absolute-path inventory URIs are prefixed with the base URL origin."""
     from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
 
@@ -652,14 +652,14 @@ def test_fetch_objects_inv_absolute_path_uri_prefixes_base(monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
 
-    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3", cache_dir=tmp_path)
 
     assert error is None
     assert "SomeClass" in inventory
     assert inventory["SomeClass"]["uri"] == "https://docs.python.org/library/someclass.html#someclass"
 
 
-def test_fetch_objects_inv_skips_entries_with_empty_uri(monkeypatch):
+def test_fetch_objects_inv_skips_entries_with_empty_uri(monkeypatch, tmp_path):
     """Inventory entries whose URI is empty are skipped."""
     from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
 
@@ -686,10 +686,169 @@ def test_fetch_objects_inv_skips_entries_with_empty_uri(monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
 
-    inventory, error = fetch_objects_inv("https://docs.python.org/3")
+    inventory, error = fetch_objects_inv("https://docs.python.org/3", cache_dir=tmp_path)
 
     assert error is None
     assert "SomeClass" in inventory
     assert inventory["SomeClass"]["uri"] == "https://docs.python.org/3/page.html#someclass"
     # Entries with an empty URI are skipped during prefixing.
     assert inventory["EmptyThing"]["uri"] == ""
+
+
+def _fake_urlopen_for(inventory_data: bytes):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return inventory_data
+
+    def fake_urlopen(req, timeout=30):
+        return FakeResponse()
+
+    return fake_urlopen
+
+
+def test_fetch_objects_inv_writes_cache_on_success(tmp_path, monkeypatch):
+    """First successful fetch persists the inventory into cache_dir."""
+    import zlib
+
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"SomeClass py:class 1 page.html#someclass -\n"
+    data = header + zlib.compress(body)
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen_for(data))
+    inventory, error = fetch_objects_inv("https://example.com/inv", cache_dir=tmp_path)
+    assert error is None
+    assert "SomeClass" in inventory
+
+    # A cache file should now exist in cache_dir
+    cache_files = list(tmp_path.glob("*.json"))
+    assert len(cache_files) == 1
+
+
+def test_fetch_objects_inv_cache_hit_avoids_network(tmp_path, monkeypatch):
+    """A fresh cache hit is returned without touching the network."""
+    import zlib
+
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"SomeClass py:class 1 page.html#someclass -\n"
+    data = header + zlib.compress(body)
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen_for(data))
+    inventory, error = fetch_objects_inv("https://example.com/inv", cache_dir=tmp_path)
+    assert error is None
+    assert "SomeClass" in inventory
+
+    # Second call: block the network and expect the cached inventory.
+    def boom(req, timeout=30):
+        raise OSError("network blocked")
+
+    monkeypatch.setattr("urllib.request.urlopen", boom)
+    inventory2, error2 = fetch_objects_inv("https://example.com/inv", cache_dir=tmp_path)
+    assert error2 is None
+    assert "SomeClass" in inventory2
+    assert inventory2["SomeClass"]["uri"] == "https://example.com/inv/page.html#someclass"
+
+
+def test_fetch_objects_inv_stale_cache_used_on_network_error(tmp_path, monkeypatch):
+    """When the network fails and the cache is stale, the stale inventory is returned with an error."""
+    import zlib
+    import os
+    import time
+
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"SomeClass py:class 1 page.html#someclass -\n"
+    data = header + zlib.compress(body)
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen_for(data))
+    inventory, error = fetch_objects_inv("https://example.com/inv", cache_dir=tmp_path)
+    assert error is None
+
+    # Age the cache entry beyond the TTL
+    cache_files = list(tmp_path.glob("*.json"))
+    assert len(cache_files) == 1
+    old = time.time() - 10 * 86400
+    os.utime(cache_files[0], (old, old))
+
+    # Now the network is blocked
+    def boom(req, timeout=30):
+        raise OSError("network blocked")
+
+    monkeypatch.setattr("urllib.request.urlopen", boom)
+    inventory2, error2 = fetch_objects_inv("https://example.com/inv", cache_dir=tmp_path)
+    # Stale inventory is returned, but an error is reported
+    assert inventory2, "stale cache inventory should be returned"
+    assert "SomeClass" in inventory2
+    assert error2 is not None
+
+
+def test_fetch_objects_inv_corrupt_cache_falls_back_to_network(tmp_path, monkeypatch):
+    """A corrupt cache file is ignored and the fetch is retried over the network."""
+    import zlib
+    import hashlib
+    import json
+
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body = b"SomeClass py:class 1 page.html#someclass -\n"
+    data = header + zlib.compress(body)
+
+    # Compute cache file name and write a corrupt cache file
+    url = "https://example.com/inv/objects.inv"
+    key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    cache_file = tmp_path / f"{key}.json"
+    cache_file.write_text("not json", encoding="utf-8")
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen_for(data))
+    inventory, error = fetch_objects_inv("https://example.com/inv", cache_dir=tmp_path)
+    assert error is None
+    assert "SomeClass" in inventory
+    # Cache should now contain valid JSON
+    with open(cache_file, encoding="utf-8") as f:
+        loaded = json.load(f)
+    assert "SomeClass" in loaded
+
+
+def test_fetch_objects_inv_different_urls_independent_cache(tmp_path, monkeypatch):
+    """Different inventory URLs are cached separately."""
+    import zlib
+
+    from golem.plugins.apidoc.core.intersphinx import fetch_objects_inv
+
+    header = (
+        b"# Sphinx inventory version 2\n# Project: test\n# Version: 1.0\n# The remainder of this file is zlib-compressed.\n"
+    )
+    body1 = b"SomeClass py:class 1 page.html#someclass -\n"
+    body2 = b"OtherClass py:class 1 other.html#otherclass -\n"
+    data1 = header + zlib.compress(body1)
+    data2 = header + zlib.compress(body2)
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen_for(data1))
+    inv1, err1 = fetch_objects_inv("https://example.com/inv1", cache_dir=tmp_path)
+    assert err1 is None
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen_for(data2))
+    inv2, err2 = fetch_objects_inv("https://example.com/inv2", cache_dir=tmp_path)
+    assert err2 is None
+    assert "SomeClass" in inv1
+    assert "OtherClass" in inv2
+    # Two cache files
+    assert len(list(tmp_path.glob("*.json"))) == 2

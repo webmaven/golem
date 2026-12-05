@@ -119,14 +119,28 @@ def parse_objects_inv_file(path: str | Path) -> dict[str, dict[str, str]]:
     return parse_objects_inv(data)
 
 
-def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, str]], str | None]:
+def fetch_objects_inv(
+    url: str,
+    cache_dir: Path | str,
+    timeout: int = 30,
+    cache_ttl: int = 86400,
+) -> tuple[dict[str, dict[str, str]], str | None]:
     """Download and parse an ``objects.inv`` inventory from a URL.
 
     Appends ``/objects.inv`` to *url* if it does not already end with it.
 
+    When *cache_dir* is provided, the parsed inventory is cached to disk
+    (as JSON) and reused on subsequent builds without a network round‑trip.
+    The cache entry is considered valid for *cache_ttl* seconds (default
+    24 hours).  If the network fetch fails but a stale cache entry exists,
+    the stale entry is returned as a fallback so that a flaky connection
+    does not break the build.
+
     [parameters]
     `url` (str):: Base URL of the documentation (e.g. ``https://docs.python.org/3``).
+    `cache_dir` (str | Path):: Directory for on‑disk inventory cache.
     `timeout` (int):: HTTP request timeout in seconds.
+    `cache_ttl` (int):: Cache time‑to‑live in seconds. Defaults to 86400 (24 h).
 
     [returns]
     `tuple[dict[str, dict[str, str]], str | None]`:: A tuple of (symbol → info mapping, error message).
@@ -134,6 +148,9 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, 
         and the error message describes what went wrong (HTTP status, connection
         error, parse failure, etc.).
     """
+    import hashlib
+    import json
+    import time
     import urllib.request
     import urllib.error
 
@@ -141,6 +158,33 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, 
     if not inventory_url.endswith("/objects.inv"):
         inventory_url = inventory_url.rstrip("/") + "/objects.inv"
 
+    # ------------------------------------------------------------------
+    # Disk cache lookup
+    # ------------------------------------------------------------------
+    cache_key = hashlib.sha256(inventory_url.encode("utf-8")).hexdigest()[:16]
+    cache_file = Path(cache_dir) / f"{cache_key}.json"
+
+    def _read_cache(path: Path) -> dict[str, dict[str, str]] | None:
+        try:
+            with open(path, "r", encoding="utf-8") as cf:
+                return json.load(cf)
+        except Exception:
+            return None
+
+    # Fresh cache hit?
+    if cache_file.exists():
+        try:
+            age = time.time() - cache_file.stat().st_mtime
+            if age < cache_ttl:
+                cached = _read_cache(cache_file)
+                if cached is not None:
+                    return cached, None
+        except Exception:
+            pass  # corrupt cache — fall through to network
+
+    # ------------------------------------------------------------------
+    # Network fetch
+    # ------------------------------------------------------------------
     try:
         req = urllib.request.Request(
             inventory_url,
@@ -149,16 +193,19 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, 
         with urllib.request.urlopen(req, timeout=timeout) as response:
             data = response.read()
     except urllib.error.HTTPError as e:
-        return {}, f"HTTP {e.code} {e.reason} fetching {inventory_url}"
+        stale = _read_cache(cache_file) if cache_file.exists() else None
+        return (stale or {}, f"HTTP {e.code} {e.reason} fetching {inventory_url}")
     except urllib.error.URLError as e:
-        return {}, f"cannot reach {inventory_url}: {e.reason}"
+        stale = _read_cache(cache_file) if cache_file.exists() else None
+        return (stale or {}, f"cannot reach {inventory_url}: {e.reason}")
     except (OSError, ValueError, TimeoutError) as e:
-        return {}, f"{type(e).__name__}: {e}"
+        stale = _read_cache(cache_file) if cache_file.exists() else None
+        return (stale or {}, f"{type(e).__name__}: {e}")
 
     try:
         inventory = parse_objects_inv(data)
-    except Exception as e:
-        return {}, f"failed to parse inventory from {inventory_url}: {e}"
+    except Exception:
+        return {}, f"failed to parse inventory from {inventory_url}"
 
     # Prefix relative URIs with the base URL so they become absolute URLs
     # that can be used directly as link targets in generated HTML.
@@ -187,5 +234,16 @@ def fetch_objects_inv(url: str, timeout: int = 30) -> tuple[dict[str, dict[str, 
             else:
                 # Relative path — join with base URL.
                 info["uri"] = base_url + "/" + uri
+
+    # ------------------------------------------------------------------
+    # Persist to disk cache
+    # ------------------------------------------------------------------
+    if inventory:
+        try:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            with open(cache_file, "w", encoding="utf-8") as cf:
+                json.dump(inventory, cf)
+        except Exception:
+            pass  # cache write failure is non‑fatal
 
     return inventory, None

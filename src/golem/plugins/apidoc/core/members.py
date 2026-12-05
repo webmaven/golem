@@ -29,9 +29,9 @@ class MembersMixin(NodesMixin):
         finally:
             clear_griffe_context()
 
-    def resolve_symbol(self, symbol_path: str) -> griffe.Object | griffe.Alias:
+    def resolve_symbol(self, symbol_path: str, max_depth: int | None = None) -> griffe.Object | griffe.Alias:
         """Resolve a fully qualified symbol path to a Griffe object or alias."""
-        return resolve_symbol(self._loader, symbol_path)
+        return resolve_symbol(self._loader, symbol_path, max_depth=max_depth)
 
     def collect_all_members(
         self,
@@ -252,7 +252,7 @@ class MembersMixin(NodesMixin):
         """
         try:
             target_depth = depth if depth is not None else self.options.depth
-            obj = self.resolve_symbol(symbol)
+            obj = self.resolve_symbol(symbol, max_depth=self.options.max_resolve_depth)
             obj = self._unwrap_member(obj)
 
             level = max(1, min(6, 2 + heading_level_offset + self.options.heading_level_offset))

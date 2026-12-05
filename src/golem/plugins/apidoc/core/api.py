@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 from collections.abc import Sequence
 
 from asciidoctrine.nodes import Node, Section
@@ -35,6 +35,14 @@ class ApiGenOptions:
     source_drawers_in_sidebars: bool = False
     extra_options: dict[str, str] = field(default_factory=dict)
 
+    # Maximum number of symbol-resolution levels Griffe may traverse when resolving
+    # imported symbols. ``None`` (default) means no limit: it walks the full import
+    # closure and can descend deep into the standard library, which can be slow and
+    # emit ``AliasResolutionError`` warnings for stdlib aliases such as
+    # ``sqlite3.dbapi2._deprecated_version``.  Set to ``0`` to stop after the top
+    # level module, or to a small positive integer to bound the walk.
+    max_resolve_depth: Optional[int] = None
+
 
 class AsciiDocApi(MembersMixin):
     """Standalone engine for extracting Python package structure and formatting it into AsciiDoc."""
@@ -53,7 +61,7 @@ class AsciiDocApi(MembersMixin):
     def render_symbol(self, symbol_path: str, depth: str | None = None) -> Node | list[Node]:
         """Resolve and render any symbol (module, class, function, attribute) to AsciiDoc."""
         target_depth = depth if depth is not None else self.options.depth
-        obj = self.resolve_symbol(symbol_path)
+        obj = self.resolve_symbol(symbol_path, max_depth=self.options.max_resolve_depth)
 
         if isinstance(obj, griffe.Alias):
             obj = obj.target
@@ -201,7 +209,7 @@ class AsciiDocApi(MembersMixin):
         intersphinx_inventory: dict[str, dict[str, str]] = {}
         if intersphinx_mapping:
             for name, (url, _local_path) in intersphinx_mapping.items():
-                inventory, error = fetch_objects_inv(url)
+                inventory, error = fetch_objects_inv(url, cache_dir=Path.cwd() / ".golem" / "cache" / "intersphinx")
                 if inventory:
                     intersphinx_inventory.update(inventory)
         self.intersphinx_inventory.update(intersphinx_inventory)

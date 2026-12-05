@@ -15,6 +15,7 @@ Configuration options can be organized in `golem.toml` or `pyproject.toml`:
 `[build]` / `[tool.golem.build]`:: Configures build settings including `content_dir`, `output_dir`, `theme`, `templates_dir`, `static_dir`, `plugins_dir`, and `strict` mode.
 `[navigation]` / `[tool.golem.navigation]`:: Declares custom navigation order and page lists via `nav`.
 `[api]` / `[tool.golem.api]`:: Configures API documentation generation including target `packages`, `output_dir`, and `docstring_style`.
+`[doctest]` / `[tool.golem.doctest]`:: Configures doctest source directories to scan via `source_dirs` for non-API Python docstring doctests.
 `[plugins]` / `[tool.golem.plugins]`:: Declares plugin extensions via `plugins` or `enabled` lists.
 
 Flattened keys directly under `[tool.golem]` in `pyproject.toml` or top-level keys in `golem.toml` are also supported.

@@ -66,10 +66,18 @@ def create_griffe_loader(
 def resolve_symbol(
     loader: griffe.GriffeLoader,
     symbol_path: str,
+    max_depth: int | None = None,
 ) -> griffe.Object | griffe.Alias:
     """Resolve a fully qualified symbol path (module, class, function, or attribute)
 
     using the provided GriffeLoader.
+
+    `max_depth` bounds how many remaining path components may be resolved after
+    the top-level module is loaded.  ``None`` (default) walks the full path;
+    ``0`` returns the loaded module without descending into its members; a
+    positive integer stops after that many levels.  Bounding the walk avoids
+    deep transitive stdlib imports (and their ``AliasResolutionError`` warnings)
+    when callers only need a shallow target.
     """
     parts = symbol_path.strip().split(".")
     if not parts or not parts[0]:
@@ -95,6 +103,13 @@ def resolve_symbol(
 
     if loaded_mod is None:
         raise ValueError(f"Could not load or resolve module for symbol path: '{symbol_path}'")
+
+    # Enforce the caller's resolution-depth bound before descending into members.
+    if max_depth is not None:
+        if max_depth <= 0:
+            remaining_parts = []
+        elif len(remaining_parts) > max_depth:
+            remaining_parts = remaining_parts[:max_depth]
 
     current: griffe.Object | griffe.Alias = loaded_mod
     try:
