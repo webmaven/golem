@@ -989,6 +989,28 @@ def test_run_doctests_auto_discovery_docs_fallback(tmp_path: Path, monkeypatch):
     assert result == 0
 
 
+def test_run_doctests_auto_discovery_doctest_source_dirs(tmp_path: Path, monkeypatch):
+    """Verify run_doctests() auto-discovers doctest_source_dirs from golem.toml config."""
+    from golem.plugins.doctest import run_doctests
+
+    monkeypatch.chdir(tmp_path)
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "mylib.py").write_text(
+        '"""\n[source,python,role="test"]\n----\n>>> 1 + 1\n2\n----\n"""',
+        encoding="utf-8",
+    )
+
+    config_file = tmp_path / "golem.toml"
+    config_file.write_text(
+        '[doctest]\nsource_dirs = ["src"]\n',
+        encoding="utf-8",
+    )
+
+    result = run_doctests()
+    assert result == 0
+
+
 def test_runner_uses_toplevel_asciidoctest_imports():
     """Verify runner.py uses top-level PEP 561 public imports from asciidoctest."""
     import ast

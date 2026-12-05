@@ -22,6 +22,9 @@ toc::[]
 * *Three-Layer CSS Design Token System:* Refactored `golem.css` around semantic design tokens (primitive palette, semantic theme variables, and component-level tokens).
 * *Visual Showcase & Accessibility:* Added a visual showcase page (`docs/about/showcase.adoc`), normalized contrast ratios, unified syntax highlighting tokens, and eliminated redundant padding in source drawers and signature blocks.
 
+==== Doctest Configuration
+* *Configurable Doctest Source Directories:* Added `[tool.golem.doctest]` config namespace with `source_dirs` option so projects without `api_packages` can explicitly configure Python source directories to scan for docstring doctests (e.g., for papers or plain documentation sites with code examples).
+
 ==== Incremental Builds & Staleness Tracking
 * *Aggregator Page Invalidation (Issue #34):* Added `golem_mark_stale` hook invocation to automatically mark aggregator pages (such as index and glossary) stale on incremental builds when indexed terms or definitions change.
 * *Plugin Template Directory Discovery (Issue #37):* Extended `StalenessTracker._get_template_search_paths()` to query and prioritize template directories registered through `AsciiDoctypeRenderer.get_registered_template_directories()`.

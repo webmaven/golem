@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from collections.abc import Sequence
 import click
+import importlib
 
 from golem.plugins import hookimpl
 from .runner import (
@@ -49,6 +50,7 @@ def run_doctests(
         # Fallback to config content_dir or docs directory
         from golem.config import find_default_config_path, load_config
 
+        config = None
         config_path = find_default_config_path()
         if config_path.exists():
             try:
@@ -62,8 +64,32 @@ def run_doctests(
             docs_dir = Path("docs")
             if docs_dir.exists():
                 target_paths.append(docs_dir)
-            else:
-                return 0
+
+        # When no explicit paths/source were given, also scan the Python source tree
+        # for docstring doctests when an API build context is configured.
+        # Apidoc-published doctests live in source docstrings (they are NOT rendered
+        # as >>> blocks in .adoc files), so scanning docs/ alone would miss them.
+        # Only do this if api_packages is configured — otherwise skip source directories
+        # entirely so Golem can be used as a generic documentation engine for other projects.
+        if config is not None and hasattr(config, "api_packages") and config.api_packages:
+            for pkg in config.api_packages:
+                try:
+                    mod = importlib.import_module(pkg)
+                    if mod.__file__ is None:
+                        continue
+                    src_dir = Path(mod.__file__).parent.resolve()
+                    if src_dir.exists():
+                        target_paths.append(src_dir)
+                except Exception:
+                    continue
+
+        # Explicitly configured doctest source directories (for non-API use cases
+        # like papers or plain documentation sites with Python code examples).
+        if config is not None and hasattr(config, "doctest_source_dirs"):
+            for configured_src_dir in config.doctest_source_dirs:
+                p = Path(configured_src_dir)
+                if p.exists():
+                    target_paths.append(p)
 
     return run_all(
         paths=target_paths,

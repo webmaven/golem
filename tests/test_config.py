@@ -358,6 +358,51 @@ def test_config_api_defaults():
     assert config.api_docstring_style == "auto"
 
 
+def test_config_doctest_source_dirs_default():
+    config = GolemConfig()
+    assert config.doctest_source_dirs == []
+
+
+def test_config_doctest_source_dirs_from_golem_toml(tmp_path):
+    config_file = tmp_path / "golem.toml"
+    config_file.write_text(
+        """
+[doctest]
+source_dirs = ["src", "scripts"]
+""",
+        encoding="utf-8",
+    )
+    config = load_config(config_file)
+    assert config.doctest_source_dirs == ["src", "scripts"]
+
+
+def test_config_doctest_source_dirs_from_pyproject_toml(tmp_path):
+    config_file = tmp_path / "pyproject.toml"
+    config_file.write_text(
+        """
+[tool.golem]
+[tool.golem.doctest]
+source_dirs = ["src/lib", "examples"]
+""",
+        encoding="utf-8",
+    )
+    config = load_config(config_file)
+    assert config.doctest_source_dirs == ["src/lib", "examples"]
+
+
+def test_config_doctest_source_dirs_single_string(tmp_path):
+    config_file = tmp_path / "golem.toml"
+    config_file.write_text(
+        """
+[doctest]
+source_dirs = "src"
+""",
+        encoding="utf-8",
+    )
+    config = load_config(config_file)
+    assert config.doctest_source_dirs == ["src"]
+
+
 def test_config_api_source_drawers_in_sidebars_default() -> None:
     config = GolemConfig()
     assert config.api_source_drawers_in_sidebars is False
@@ -467,6 +512,8 @@ def test_extract_config_values_defaults():
         "api_docstring_style": "auto",
         "api_source_drawers_in_sidebars": False,
         "intersphinx_mapping": {},
+        "max_resolve_depth": None,
+        "doctest_source_dirs": [],
     }
 
 
