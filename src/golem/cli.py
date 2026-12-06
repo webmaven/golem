@@ -1124,11 +1124,11 @@ class _ProgressReporter:
 )
 def build(config, clean, partial_targets, strict, verbose, quiet, directory=None):
     """
-
+    
     Run the incremental compiler, building static pages.
-
+    
     === Examples
-
+    
     [source,python]
     ----
     >>> from click.testing import CliRunner
@@ -1139,8 +1139,21 @@ def build(config, clean, partial_targets, strict, verbose, quiet, directory=None
     ...     result = runner.invoke(main, ["build"])
     ...     result.exit_code == 0
     True
-
+    
     ----
+    
+    Parameters
+    ----------
+    `partial_targets` (tuple of `str`): One or more file or directory paths to rebuild
+        without cleaning the output. Mutually exclusive with ``--clean``. See the
+        ``--partial`` CLI option.
+    `clean` (bool): If ``True``, purge cache and output directory before building.
+        Incompatible with ``--partial``.
+    `strict` (bool): If ``True``, treat warnings as fatal errors (CI pipelines).
+    `verbose` (bool): If ``True``, enable verbose diagnostic logging output.
+    `quiet` (bool): If ``True``, silence non-error compilation output.
+    `directory` (str | None): Change working directory before executing the build.
+    
     """
     with change_working_dir(directory):
         if clean and partial_targets:

@@ -1,8 +1,15 @@
 """Provide index and glossary accumulation and compilation plugins for Golem documentation.
 
-Collects AsciiDoc index terms (`indexterm:[...]`, `((term))`, `(((primary, secondary, tertiary)))`)
-and glossary definition list blocks (`[glossary]`) across compiled documents, providing
-structured alphabetized indexes and glossaries.
+Collects AsciiDoc index terms:
+
+[source,asciidoc]
+----
+indexterm:[...]
+((term))
+(((primary, secondary, tertiary)))
+----
+
+and glossary definition list blocks (`[glossary]`) across compiled documents, providing structured alphabetized indexes and glossaries.
 """
 
 from __future__ import annotations

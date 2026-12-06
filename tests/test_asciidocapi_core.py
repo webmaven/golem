@@ -446,21 +446,15 @@ def compute() -> None:
 
 
 def test_get_asg_nodes_collapses_long_docstring_into_details(tmp_path):
-    """Long docstrings (>3 content rows) are wrapped in a collapsible details element."""
-    from asciidoctrine.nodes import Collapsible
-
+    """Long docstrings are rendered inline (no collapse) — source-drawer fold remains separate."""
     from golem.plugins.apidoc.core import AsciiDocApi
 
     pkg_dir = tmp_path / "collapse_pkg"
     pkg_dir.mkdir()
+    # Docstring with 25 non-empty content rows (previously would have been collapsed)
+    docstring_lines = "\n\n".join(f"    Row {i}." for i in range(1, 26))
     (pkg_dir / "__init__.py").write_text(
-        '"""Collapse fixture."""\n\ndef long_description() -> None:\n'
-        '    """First row.\n\n'
-        "    Second row.\n\n"
-        "    Third row.\n\n"
-        "    Fourth row.\n"
-        '    """\n'
-        "    return None\n",
+        f'"""Collapse fixture."""\n\ndef long_description() -> None:\n    """\n{docstring_lines}\n    """\n    return None\n',
         encoding="utf-8",
     )
 
@@ -471,12 +465,19 @@ def test_get_asg_nodes_collapses_long_docstring_into_details(tmp_path):
     blocks = list(getattr(section, "blocks", None) or [])
     doc_blocks = blocks[1:]  # Skip the leading signature listing block.
     assert doc_blocks, "Expected docstring blocks after the signature listing"
-    assert any(getattr(b, "name", "") == "collapsible" for b in doc_blocks), (
-        "Long docstring should collapse into a details element"
+    # No collapsible wrapper: all blocks passed through unchanged
+    assert not any(getattr(b, "name", "") == "collapsible" for b in doc_blocks), (
+        "Long docstrings must NOT be wrapped in a collapsible element anymore"
     )
+    # Verify the docstring text appears directly (as Paragraph blocks)
+    para_blocks = [b for b in doc_blocks if getattr(b, "name", "") == "paragraph"]
+    assert len(para_blocks) > 0, "Expected paragraph blocks from the docstring content"
+    # Check first paragraph contains some content
+    first_para = para_blocks[0]
+    first_text = "".join(inlines.value if hasattr(inlines, 'value') else str(inlines) for inlines in first_para.inlines)
+    assert len(first_text) > 0, "Expected first paragraph to have content"
 
-    collapsible = next((b for b in doc_blocks if getattr(b, "name", "") == "collapsible"), None)
-    assert isinstance(collapsible, Collapsible)
+
 
 
 def test_get_asg_nodes_does_not_collapse_short_docstring(tmp_path):

@@ -79,11 +79,12 @@ Compile AsciiDoc source files into static HTML via incremental DAG caching.
 .Terminal
 [source,bash]
 ----
-golem build [--config=<path>] [--clean] [--strict] [-v] [-q] [-C <dir>]
+golem build [--config=<path>] [--clean] [--partial <path>...] [--strict] [-v] [-q] [-C <dir>]
 ----
 
 * `--config`: Path to primary configuration file (default: `golem.toml` or `pyproject.toml`).
 * `--clean`: Purge `.golem/cache.json` and output directory prior to building.
+* `--partial <path>...`: Rebuild only the specified file or directory paths without wiping other outputs (can specify multiple paths, e.g. `--partial content/guide.adoc content/section`). Mutually exclusive with `--clean`.
 * `--strict`: Treat warnings as fatal errors (exit code 1) for CI pipelines.
 * `-v, --verbose`: Enable verbose debug logging output.
 * `-q, --quiet`: Silence non-error compilation output.

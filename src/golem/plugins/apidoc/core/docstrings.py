@@ -32,7 +32,6 @@ from .primitives import (
     _EXAMPLE_BLOCKS,
     _inline_text,
     _iter_nodes,
-    _MAX_COLLAPSED_DOCSTRING_ROWS,
     _node_text,
     _semantic_role,
     _shift_headings,
@@ -133,50 +132,7 @@ class DocstringsMixin:
         for block in blocks:
             nodes.extend(self._docstring_block_nodes(block, doc, heading_offset, link_map=link_map))
         nodes.extend(self._docstring_attribute_nodes(doc, heading_offset))
-        return self._collapse_long_docstring_blocks(nodes, raw)
-
-    @staticmethod
-    def _docstring_content_rows(raw: str) -> int:
-        """Count the non-empty content rows of a cleaned docstring."""
-        if not raw:
-            return 0
-        cleaned = textwrap.dedent(str(raw)).strip()
-        return len([line for line in cleaned.splitlines() if line.strip()])
-
-    @classmethod
-    def _collapse_long_docstring_blocks(cls, blocks: Sequence[Node], raw: str) -> list[Node]:
-        """Collapse docstrings longer than the row threshold into a details element.
-
-        Docstrings whose cleaned content spans more than ``_MAX_COLLAPSED_DOCSTRING_ROWS``
-        rows are wrapped in a ``Collapsible`` node (rendered as a ``<details>`` element with
-        a summary) so long-form documentation collapses behind progressive disclosure. Docstrings
-        authored with heading structure are returned untouched.
-
-        [parameters]
-        `blocks` (list[Node]):: Typed ASG blocks emitted for the docstring.
-
-        `raw` (str):: Cleaned raw docstring text.
-
-        [returns]
-        `list[Node]`:: Blocks, optionally wrapped in a collapsible details element.
-        """
-        if not blocks:
-            return list(blocks)
-        if cls._docstring_content_rows(raw) <= _MAX_COLLAPSED_DOCSTRING_ROWS:
-            return list(blocks)
-        if any(getattr(block, "name", "") == "section" for block in blocks):
-            # Authored heading structure takes precedence over auto-collapse.
-            return list(blocks)
-        if any(not isinstance(block, Paragraph) for block in blocks):
-            # Structured content (parameters, returns cards, example sidebars, admonitions)
-            # keeps its top-level placement so progressive disclosure layouts stay intact.
-            return list(blocks)
-        title_text = next((line.strip() for line in str(raw).splitlines() if line.strip()), "Description")
-        if len(title_text) > 80:
-            title_text = title_text[:77].rstrip() + "..."
-        collapsible = Collapsible(title=Title(inlines=[Text(title_text)]), blocks=list(blocks))
-        collapsible.name = "collapsible"
-        return [collapsible]
+        return nodes
 
     def _docstring_rot_warnings(
         self,

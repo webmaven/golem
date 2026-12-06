@@ -50,6 +50,8 @@ _DEPRECATED_LABELS: frozenset[str] = frozenset({"admonition"})
 
 # Docstrings whose cleaned content spans more than this many rows are auto-collapsed
 # into a collapsible <details> element when emitted as object documentation.
+# This only applies to source drawers (sources.py); member-level docstrings are now
+# always rendered inline.
 _MAX_COLLAPSED_DOCSTRING_ROWS = 3
 # One-line collapsed-state label substituted for docstrings longer than the
 # collapse threshold inside source listings (source drawers). The label carries
