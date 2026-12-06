@@ -2658,6 +2658,11 @@ def test_staleness_tracker_marks_embedded_doc_stale_for_module_change(tmp_path):
     cache.data.setdefault("files", {})[str(doc.resolve())] = cache.get_sha256(doc)
     cache.data.setdefault("meta", {})["theme_templates"] = tracker._get_template_fingerprints()
 
+    # Ensure output dir exists so the missing-output check does not flag the doc
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    (dist / "page.html").write_text("<html></html>", encoding="utf-8")
+
     assert doc.resolve() not in tracker.get_outdated_files()
 
     module_file.write_text("def answer() -> int:\n    return 43\n", encoding="utf-8")

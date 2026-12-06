@@ -277,18 +277,6 @@ class StalenessTracker:
         ----
         """
         paths: list[Path] = []
-        try:
-            import asciidoctype
-
-            if hasattr(asciidoctype.AsciiDoctypeRenderer, "get_registered_template_directories"):
-                for reg_path in asciidoctype.AsciiDoctypeRenderer.get_registered_template_directories():
-                    p = Path(reg_path)
-                    p_res = p.resolve() if p.exists() else p
-                    if p_res not in paths:
-                        paths.append(p_res)
-        except Exception:
-            pass
-
         if hasattr(self.config, "templates_dir") and self.config.templates_dir:
             tpl_path = Path(self.config.templates_dir)
             p_res = tpl_path.resolve() if tpl_path.exists() else tpl_path
@@ -300,6 +288,18 @@ class StalenessTracker:
             p_res = theme_path.resolve() if theme_path.exists() else theme_path
             if p_res not in paths:
                 paths.append(p_res)
+
+        try:
+            import asciidoctype
+
+            if hasattr(asciidoctype.AsciiDoctypeRenderer, "get_registered_template_directories"):
+                for reg_path in asciidoctype.AsciiDoctypeRenderer.get_registered_template_directories():
+                    p = Path(reg_path)
+                    p_res = p.resolve() if p.exists() else p
+                    if p_res not in paths:
+                        paths.append(p_res)
+        except Exception:
+            pass
 
         pkg_theme = Path(__file__).parent / "templates" / getattr(self.config, "theme", "default")
         if pkg_theme.exists() and pkg_theme.is_dir():
