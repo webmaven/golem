@@ -1540,7 +1540,7 @@ def test_format_docstring_defensive_fallback():
     doc = "Some plain text docstring."
 
     # Parsing failures degrade to no docstring nodes instead of raising.
-    with patch("asciidocstring.parse", side_effect=RuntimeError("Parsing error")):
+    with patch("asciidocstring.parse", side_effect=RuntimeError("Parsing error")), patch("asciidocstring.from_griffe", side_effect=RuntimeError("Parsing error")):
         assert api._parse_docstring(doc) is None
 
     # Empty or whitespace-only docstrings produce no nodes.
@@ -2727,7 +2727,7 @@ def test_apidoc_module_walk_error_falls_back_gracefully(tmp_path, monkeypatch):
     sys.path.insert(0, str(tmp_path))
     try:
 
-        def _boom(_self, _obj, loader=None):
+        def _boom(_self, _obj, loader=None, max_depth=None):
             raise RuntimeError("simulated module walk failure")
 
         monkeypatch.setattr(ApidocMacroTransformer, "_python_module_files", _boom)
@@ -2764,7 +2764,7 @@ def test_apidoc_module_walk_error_strict_raises(tmp_path, monkeypatch):
     sys.path.insert(0, str(tmp_path))
     try:
 
-        def _boom(_self, _obj, loader=None):
+        def _boom(_self, _obj, loader=None, max_depth=None):
             raise RuntimeError("simulated module walk failure")
 
         monkeypatch.setattr(ApidocMacroTransformer, "_python_module_files", _boom)
