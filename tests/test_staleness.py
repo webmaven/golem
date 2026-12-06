@@ -643,3 +643,118 @@ def test_cli_build_reports_staleness_progress(tmp_path, monkeypatch):
         # them on either stream so the test is robust to click's stderr handling.
         combined = res.output + (res.stderr or "")
         assert "Building static site" in combined or "Scanning source files" in combined
+def _clear_asciidoctype_plugin_dirs() -> None:
+    import asciidoctype
+
+    if hasattr(asciidoctype.AsciiDoctypeRenderer, "clear_registered_template_directories"):
+        asciidoctype.AsciiDoctypeRenderer.clear_registered_template_directories()
+    elif hasattr(asciidoctype.AsciiDoctypeRenderer, "_PLUGIN_TEMPLATE_DIRS"):
+        asciidoctype.AsciiDoctypeRenderer._PLUGIN_TEMPLATE_DIRS.clear()
+
+
+def test_staleness_tracker_rebuild_on_plugin_template_added(tmp_path):
+    """Adding a plugin-registered template (new component) invalidates docs that use it."""
+    from golem.config import GolemConfig
+    from golem.cache import BuildCache
+    from golem.staleness import StalenessTracker
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nContent", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist))
+    cache = BuildCache(tmp_path / "cache.json")
+    tracker = StalenessTracker(config, cache, content)
+
+    # Baseline fingerprints without the plugin
+    tracker.get_outdated_files(commit=True)
+    tracker.update_cache_for_file(doc, node_types=["document", "signature"])
+
+    # Now register a plugin template dir containing signature.html
+    plugin_tpls = tmp_path / "plugin_templates"
+    plugin_tpls.mkdir()
+    (plugin_tpls / "signature.html").write_text("<div>plugin</div>", encoding="utf-8")
+    import asciidoctype
+    asciidoctype.AsciiDoctypeRenderer.register_template_directory(plugin_tpls)
+    try:
+        outdated = tracker.get_outdated_files()
+        assert doc.resolve() in outdated, f"doc should be outdated after plugin template added: {outdated}"
+    finally:
+        _clear_asciidoctype_plugin_dirs()
+
+
+def test_staleness_tracker_rebuild_on_new_theme_added(tmp_path):
+    """Adding a theme not present earlier causes full rebuild of all pages."""
+    from golem.config import GolemConfig
+    from golem.cache import BuildCache
+    from golem.staleness import StalenessTracker
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nContent", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist), theme="mytheme")
+    cache = BuildCache(tmp_path / "cache.json")
+    tracker = StalenessTracker(config, cache, content)
+
+    # baseline
+    tracker.get_outdated_files(commit=True)
+    tracker.update_cache_for_file(doc, node_types=["document"])
+
+    # create themes/mytheme/skeleton.pt override
+    theme_dir = tmp_path / "themes" / "mytheme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "skeleton.pt").write_text("<html></html>", encoding="utf-8")
+
+    # chdir into tmp_path so relative 'themes' resolves correctly
+    import os
+    original_cwd = os.getcwd()
+    try:
+        os.chdir(str(tmp_path))
+        outdated = tracker.get_outdated_files()
+    finally:
+        os.chdir(original_cwd)
+
+    assert doc.resolve() in outdated, "doc should be outdated after adding new theme mytheme"
+
+
+def test_staleness_tracker_rebuild_on_new_custom_template_added(tmp_path):
+    """Adding a custom templates_dir entry (not present earlier) invalidates docs via granular node types."""
+    from golem.config import GolemConfig
+    from golem.cache import BuildCache
+    from golem.staleness import StalenessTracker
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nContent", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist), templates_dir=str(tmp_path / "custom_templates"))
+    cache = BuildCache(tmp_path / "cache.json")
+    tracker = StalenessTracker(config, cache, content)
+
+    # baseline
+    tracker.get_outdated_files(commit=True)
+    tracker.update_cache_for_file(doc, node_types=["document", "signature"])
+
+    # add custom template
+    custom_tpls = tmp_path / "custom_templates"
+    custom_tpls.mkdir()
+    (custom_tpls / "signature.html").write_text("<div>custom</div>", encoding="utf-8")
+
+    outdated = tracker.get_outdated_files()
+    assert doc.resolve() in outdated, "doc should be outdated after adding custom template signature.html"
