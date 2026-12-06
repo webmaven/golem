@@ -253,11 +253,17 @@ class StalenessTracker:
     def _get_template_search_paths(self) -> list[Path]:
         """Collect filesystem search paths for custom, workspace theme, and built-in templates.
 
-        Resolves template search paths in priority order:
+        The returned list is ordered for lookup: for a template with a given
+        relative path, the first search directory that contains it wins.
+        Later directories only supply templates not already found in an
+        earlier (higher-precedence) directory.
+
+        Precedence order (highest first):
         1. Custom template directory (`config.templates_dir`) if configured.
         2. Workspace theme directory (`themes/<theme>`) if configured.
-        3. Built-in package theme templates (`templates/<theme>`).
-        4. Built-in package default templates (`templates/default`).
+        3. Plugin-registered template directories (asciidoctype registrations).
+        4. Built-in package theme templates (`templates/<theme>`).
+        5. Built-in package default templates (`templates/default`).
 
         [returns]
         `list[Path]`:: Ordered list of existing `Path` objects to search for templates.
@@ -357,6 +363,10 @@ class StalenessTracker:
 
         Iterates through template files across template search paths, mapping each
         template's relative POSIX path to its computed SHA-256 hexadecimal hash.
+
+        When the same relative template path is discovered in more than one
+        search directory, the digest is taken from the first (highest
+        precedence) directory that contains it.
 
         [returns]
         `dict[str, str]`:: Dictionary mapping relative template paths to SHA-256 digests.
