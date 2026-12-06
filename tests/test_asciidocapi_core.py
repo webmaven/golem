@@ -624,7 +624,7 @@ def test_generate_all_docs_loads_intersphinx_inventory(monkeypatch, tmp_path):
         },
     }
 
-    def fake_fetch(url, timeout=30):
+    def fake_fetch(url, cache_dir=None, timeout=30, cache_ttl=86400):
         return inventory, None
 
     monkeypatch.setattr(intersphinx_module, "fetch_objects_inv", fake_fetch)
