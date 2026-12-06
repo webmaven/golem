@@ -144,8 +144,8 @@ def test_staleness_tracker_registered_plugin_template_precedence(tmp_path):
 
         search_paths = tracker._get_template_search_paths()
         resolved_paths = [p.resolve() for p in search_paths]
-        # Upstream AsciiDoctypeRenderer puts registered plugin dirs FIRST
-        assert resolved_paths.index(plugin_tpls.resolve()) < resolved_paths.index(custom_tpls.resolve())
+        # Custom templates_dir takes precedence over registered plugin dirs
+        assert resolved_paths.index(custom_tpls.resolve()) < resolved_paths.index(plugin_tpls.resolve())
     finally:
         if hasattr(asciidoctype.AsciiDoctypeRenderer, "clear_registered_template_directories"):
             asciidoctype.AsciiDoctypeRenderer.clear_registered_template_directories()
