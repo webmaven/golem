@@ -643,6 +643,8 @@ def test_cli_build_reports_staleness_progress(tmp_path, monkeypatch):
         # them on either stream so the test is robust to click's stderr handling.
         combined = res.output + (res.stderr or "")
         assert "Building static site" in combined or "Scanning source files" in combined
+
+
 def _clear_asciidoctype_plugin_dirs() -> None:
     import asciidoctype
 
@@ -680,6 +682,7 @@ def test_staleness_tracker_rebuild_on_plugin_template_added(tmp_path):
     plugin_tpls.mkdir()
     (plugin_tpls / "signature.html").write_text("<div>plugin</div>", encoding="utf-8")
     import asciidoctype
+
     asciidoctype.AsciiDoctypeRenderer.register_template_directory(plugin_tpls)
     try:
         outdated = tracker.get_outdated_files()
@@ -718,6 +721,7 @@ def test_staleness_tracker_rebuild_on_new_theme_added(tmp_path):
 
     # chdir into tmp_path so relative 'themes' resolves correctly
     import os
+
     original_cwd = os.getcwd()
     try:
         os.chdir(str(tmp_path))

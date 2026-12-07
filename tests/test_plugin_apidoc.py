@@ -1540,7 +1540,10 @@ def test_format_docstring_defensive_fallback():
     doc = "Some plain text docstring."
 
     # Parsing failures degrade to no docstring nodes instead of raising.
-    with patch("asciidocstring.parse", side_effect=RuntimeError("Parsing error")), patch("asciidocstring.from_griffe", side_effect=RuntimeError("Parsing error")):
+    with (
+        patch("asciidocstring.parse", side_effect=RuntimeError("Parsing error")),
+        patch("asciidocstring.from_griffe", side_effect=RuntimeError("Parsing error")),
+    ):
         assert api._parse_docstring(doc) is None
 
     # Empty or whitespace-only docstrings produce no nodes.

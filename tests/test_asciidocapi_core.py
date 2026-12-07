@@ -474,10 +474,8 @@ def test_get_asg_nodes_collapses_long_docstring_into_details(tmp_path):
     assert len(para_blocks) > 0, "Expected paragraph blocks from the docstring content"
     # Check first paragraph contains some content
     first_para = para_blocks[0]
-    first_text = "".join(inlines.value if hasattr(inlines, 'value') else str(inlines) for inlines in first_para.inlines)
+    first_text = "".join(inlines.value if hasattr(inlines, "value") else str(inlines) for inlines in first_para.inlines)
     assert len(first_text) > 0, "Expected first paragraph to have content"
-
-
 
 
 def test_get_asg_nodes_does_not_collapse_short_docstring(tmp_path):
