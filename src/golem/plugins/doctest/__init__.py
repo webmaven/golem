@@ -91,6 +91,10 @@ def run_doctests(
                 if p.exists():
                     target_paths.append(p)
 
+    if verbose:
+        for p in target_paths:
+            click.echo(f"Processing doctest path: {p}")
+
     return run_all(
         paths=target_paths,
         source=source,
