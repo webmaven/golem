@@ -1152,3 +1152,91 @@ class Container:
     assert failed == 1
     assert len(errors) == 1
     assert "Container.NestedWorker.process" in errors[0]
+
+
+def test_cli_subcommand_quiet(tmp_path: Path):
+    """Verify --quiet suppresses per-path output."""
+    from golem.plugins import doctest
+
+    doc = tmp_path / "sample.adoc"
+    doc.write_text(
+        """= Sample
+
+[source,python,role="test"]
+----
+>>> 1 + 1
+2
+----
+""",
+        encoding="utf-8",
+    )
+
+    @click.group()
+    def cli():
+        pass
+
+    doctest.golem_add_subcommands(cli)
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["doctest", "-q", str(doc)])
+    assert result.exit_code == 0
+    assert "Processing doctest path" not in result.output
+
+
+def test_cli_subcommand_informative(tmp_path: Path):
+    """Verify default (informative) mode shows per-path output."""
+    from golem.plugins import doctest
+
+    doc = tmp_path / "sample.adoc"
+    doc.write_text(
+        """= Sample
+
+[source,python,role="test"]
+----
+>>> 1 + 1
+2
+----
+""",
+        encoding="utf-8",
+    )
+
+    @click.group()
+    def cli():
+        pass
+
+    doctest.golem_add_subcommands(cli)
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["doctest", str(doc)])
+    assert result.exit_code == 0
+    assert "Processing doctest path" in result.output
+
+
+def test_cli_subcommand_verbose_detail(tmp_path: Path):
+    """Verify --verbose shows per-block detail output."""
+    from golem.plugins import doctest
+
+    doc = tmp_path / "sample.adoc"
+    doc.write_text(
+        """= Sample
+
+[source,python,role="test"]
+----
+>>> 1 + 1
+2
+----
+""",
+        encoding="utf-8",
+    )
+
+    @click.group()
+    def cli():
+        pass
+
+    doctest.golem_add_subcommands(cli)
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["doctest", "-v", str(doc)])
+    assert result.exit_code == 0
+    # With verbose_detail, run_adoc_file prints "  Block: ..." for each test block
+    assert "Block:" in result.output

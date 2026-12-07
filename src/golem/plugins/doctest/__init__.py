@@ -30,6 +30,7 @@ def run_doctests(
     verbose: bool = False,
     fail_fast: bool = False,
     split_sections: bool = False,
+    verbose_detail: bool = False,
 ) -> int:
     """Programmatic entry point to run AsciiDoc doctests.
 
@@ -37,9 +38,12 @@ def run_doctests(
         paths (Sequence[Path | str] | None): Paths to test files or directories.
         source (str | None): Python package or source file to extract tests from.
         mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
-        verbose (bool): Whether to print verbose output.
+        verbose (bool): Whether to print per-path verbose output (default: False;
+            the CLI sets this to True unless ``--quiet`` is used).
         fail_fast (bool): Whether to stop on the first failure.
         split_sections (bool): Whether to split tests by section.
+        verbose_detail (bool): Whether to print fine-grained per-block progress
+            (default: False; the CLI sets this when ``--verbose`` is used).
     Returns:
         int: 0 if all tests passed, 1 if any failure occurred.
     """
@@ -100,6 +104,7 @@ def run_doctests(
         source=source,
         mode=mode,
         verbose=verbose,
+        verbose_detail=verbose_detail,
         fail_fast=fail_fast,
         split_sections=split_sections,
     )
@@ -125,6 +130,13 @@ def golem_add_subcommands(cli: click.Group) -> None:
         help="Python package or source file to extract docstring tests from",
     )
     @click.option(
+        "-q",
+        "--quiet",
+        is_flag=True,
+        default=False,
+        help="Suppress verbose output (old behavior)",
+    )
+    @click.option(
         "-v",
         "--verbose",
         is_flag=True,
@@ -148,16 +160,31 @@ def golem_add_subcommands(cli: click.Group) -> None:
         paths: tuple[str, ...],
         mode: str = "explicit",
         source: str | None = None,
+        quiet: bool = False,
         verbose: bool = False,
         fail_fast: bool = False,
         split_sections: bool = False,
     ) -> None:
         """Run interactive AsciiDoc doctests on documentation and source files."""
+        if quiet:
+            # Quiet: minimal output (old behavior)
+            show_per_path = False
+            show_per_block = False
+        elif verbose:
+            # Verbose: per-path + per-block detail
+            show_per_path = True
+            show_per_block = True
+        else:
+            # Informative (default): per-path only
+            show_per_path = True
+            show_per_block = False
+
         exit_code = run_doctests(
             paths=list(paths) if paths else None,
             source=source,
             mode=mode,
-            verbose=verbose,
+            verbose=show_per_path,
+            verbose_detail=show_per_block,
             fail_fast=fail_fast,
             split_sections=split_sections,
         )

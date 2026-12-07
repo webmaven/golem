@@ -14,6 +14,7 @@ def run_adoc_file(
     path: Path | str,
     mode: str = "explicit",
     split_sections: bool = False,
+    verbose_detail: bool = False,
 ) -> tuple[int, int, list[str]]:
     """Execute AsciiDoc doctest blocks extracted from a single .adoc file.
 
@@ -21,6 +22,7 @@ def run_adoc_file(
         path (Path | str): Path to the .adoc file.
         mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
         split_sections (bool): Whether to split tests by section.
+        verbose_detail (bool): Whether to print fine-grained per-block progress.
     Returns:
         tuple[int, int, list[str]]: (passed_count, failed_count, error_messages)
     """
@@ -37,6 +39,10 @@ def run_adoc_file(
         blocks = parse_adoc_tests(content, mode=mode)
     except Exception as e:
         return 0, 1, [f"[{file_path}] AsciiDoc parse error: {e}"]
+
+    if verbose_detail and blocks:
+        for block in blocks:
+            click.echo(f"  Block: {block}")
 
     if not blocks:
         return 0, 0, []
@@ -156,6 +162,7 @@ def run_all(
     source: str | None = None,
     mode: str = "explicit",
     verbose: bool = False,
+    verbose_detail: bool = False,
     fail_fast: bool = False,
     split_sections: bool = False,
 ) -> int:
@@ -165,7 +172,8 @@ def run_all(
         paths (Sequence[Path | str] | None): Paths to test files or directories.
         source (str | None): Python package or source file to extract tests from.
         mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
-        verbose (bool): Whether to print verbose output.
+        verbose (bool): Whether to print per-path verbose output.
+        verbose_detail (bool): Whether to print fine-grained per-file progress.
         fail_fast (bool): Whether to stop on the first failure.
         split_sections (bool): Whether to split tests by section.
     Returns:
@@ -198,7 +206,12 @@ def run_all(
                 if p_path.suffix == ".py":
                     passed, failed, errors = run_docstring_tests(p_path, mode=mode)
                 else:
-                    passed, failed, errors = run_adoc_file(p_path, mode=mode, split_sections=split_sections)
+                    passed, failed, errors = run_adoc_file(
+                        p_path,
+                        mode=mode,
+                        split_sections=split_sections,
+                        verbose_detail=verbose_detail,
+                    )
             else:
                 passed, failed, errors = run_path(
                     p_path,
@@ -219,6 +232,10 @@ def run_all(
                         click.echo(f"SKIP: {p_path} (0 tests)")
                 else:
                     click.echo(f"FAIL: {p_path}")
+
+            if verbose_detail:
+                detail_kind = "directory" if p_path.is_dir() else p_path.suffix or "file"
+                click.echo(f"  [{detail_kind}] {p_path}: {passed} passed, {failed} failed")
 
             if fail_fast and failed > 0:
                 break
