@@ -109,6 +109,7 @@ def run_path(
     mode: str = "explicit",
     fail_fast: bool = False,
     split_sections: bool = False,
+    verbose_detail: bool = False,
 ) -> tuple[int, int, list[str]]:
     """Execute AsciiDoc doctests for a single file or recursively for a directory.
 
@@ -127,7 +128,12 @@ def run_path(
     if target.is_file():
         if target.suffix == ".py":
             return run_docstring_tests(target, mode=mode)
-        return run_adoc_file(target, mode=mode, split_sections=split_sections)
+        return run_adoc_file(
+            target,
+            mode=mode,
+            split_sections=split_sections,
+            verbose_detail=verbose_detail,
+        )
 
     if target.is_dir():
         adoc_files = sorted(set(list(target.rglob("*.adoc")) + list(target.rglob("*.asciidoc"))))
@@ -137,7 +143,12 @@ def run_path(
         all_errors: list[str] = []
 
         for adoc_file in adoc_files:
-            passed, failed, errors = run_adoc_file(adoc_file, mode=mode, split_sections=split_sections)
+            passed, failed, errors = run_adoc_file(
+                adoc_file,
+                mode=mode,
+                split_sections=split_sections,
+                verbose_detail=verbose_detail,
+            )
             total_passed += passed
             total_failed += failed
             all_errors.extend(errors)

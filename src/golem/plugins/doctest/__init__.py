@@ -166,6 +166,8 @@ def golem_add_subcommands(cli: click.Group) -> None:
         split_sections: bool = False,
     ) -> None:
         """Run interactive AsciiDoc doctests on documentation and source files."""
+        if quiet and verbose:
+            raise click.exceptions.BadParameter("--quiet and --verbose are mutually exclusive")
         if quiet:
             # Quiet: minimal output (old behavior)
             show_per_path = False
