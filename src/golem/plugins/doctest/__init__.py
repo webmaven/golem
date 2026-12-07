@@ -97,7 +97,7 @@ def run_doctests(
 
     if verbose:
         for p in target_paths:
-            click.echo(f"Processing doctest path: {p}")
+            click.echo(f"Per file path: {p}")
 
     return run_all(
         paths=target_paths,

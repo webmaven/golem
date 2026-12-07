@@ -1180,7 +1180,7 @@ def test_cli_subcommand_quiet(tmp_path: Path):
     runner = CliRunner()
     result = runner.invoke(cli, ["doctest", "-q", str(doc)])
     assert result.exit_code == 0
-    assert "Processing doctest path" not in result.output
+    assert "Per file path" not in result.output
 
 
 def test_cli_subcommand_informative(tmp_path: Path):
@@ -1209,7 +1209,7 @@ def test_cli_subcommand_informative(tmp_path: Path):
     runner = CliRunner()
     result = runner.invoke(cli, ["doctest", str(doc)])
     assert result.exit_code == 0
-    assert "Processing doctest path" in result.output
+    assert "Per file path" in result.output
 
 
 def test_cli_subcommand_verbose_detail(tmp_path: Path):
