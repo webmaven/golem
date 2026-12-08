@@ -2790,3 +2790,117 @@ def test_apidoc_module_walk_error_strict_raises(tmp_path, monkeypatch):
             transformer.transform(asg, doc_path=doc_path)
     finally:
         sys.path.remove(str(tmp_path))
+
+
+def test_python_module_files_max_depth_zero_skips_transitive_imports(tmp_path):
+    """_python_module_files(..., max_depth=0) records only obj/module files and never calls loader.load()."""
+    from pathlib import Path
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    ApidocMacroTransformer._module_file_cache.clear()
+
+    load_calls: list[str] = []
+
+    class _RecordingLoader:
+        def load(self, name: str):
+            load_calls.append(name)
+            raise AssertionError(f"loader.load({name!r}) must not be called when max_depth=0")
+
+    class _Base:
+        filepath = tmp_path / "base.py"
+        module = None
+
+    class _Module:
+        path = "my_pkg.mod"
+        filepath = tmp_path / "mod.py"
+        imports = {"stdlib_mod": "sqlite3", "third_party": "requests"}
+
+    class _ClassObj:
+        filepath = None
+        module = _Module()
+        bases = [_Base()]
+
+    transformer = ApidocMacroTransformer()
+    files = transformer._python_module_files(_ClassObj(), loader=_RecordingLoader(), max_depth=0)
+
+    assert files == {Path(tmp_path / "mod.py").resolve()}
+    assert load_calls == []
+
+
+def test_python_module_files_max_depth_one_bounds_transitive_walk(tmp_path):
+    """_python_module_files(..., max_depth=1) walks depth-1 imports without descending to depth-2."""
+    from pathlib import Path
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    ApidocMacroTransformer._module_file_cache.clear()
+
+    load_calls: list[str] = []
+
+    class _Depth2Mod:
+        path = "depth2_mod"
+        filepath = tmp_path / "depth2.py"
+        imports = {"depth3_mod": "depth3_mod"}
+
+    class _Depth1Mod:
+        path = "depth1_mod"
+        filepath = tmp_path / "depth1.py"
+        imports = {"depth2_mod": "depth2_mod"}
+
+    _Depth1Mod.module = _Depth1Mod
+    _Depth2Mod.module = _Depth2Mod
+
+    class _RootMod:
+        path = "root_mod"
+        filepath = tmp_path / "root.py"
+        imports = {"depth1_mod": "depth1_mod"}
+
+    _RootMod.module = _RootMod
+
+    class _FakeLoader:
+        def load(self, name: str):
+            load_calls.append(name)
+            if name == "depth1_mod":
+                return _Depth1Mod()
+            if name == "depth2_mod":
+                return _Depth2Mod()
+            return None
+
+    transformer = ApidocMacroTransformer()
+    files = transformer._python_module_files(_RootMod(), loader=_FakeLoader(), max_depth=1)
+
+    assert files == {Path(tmp_path / "root.py").resolve(), Path(tmp_path / "depth1.py").resolve()}
+    assert load_calls == ["depth1_mod"]
+
+
+def test_apidoc_transformer_reuses_api_and_forwards_max_resolve_depth(tmp_path, monkeypatch):
+    """ApidocMacroTransformer forwards max_resolve_depth and reuses AsciiDocApi per (search_paths, options)."""
+    import asciidoctrine
+    from asciidoctrine.nodes import Paragraph, Text
+    from golem.plugins.apidoc import ApidocMacroTransformer
+
+    ApidocMacroTransformer._api_cache.clear()
+
+    seen_apis: list[Any] = []
+    seen_depths: list[int | None] = []
+
+    def fake_get_asg_nodes(self, symbol, depth=None, heading_level_offset=0):
+        seen_apis.append(self)
+        seen_depths.append(self.options.max_resolve_depth)
+        return [Paragraph(inlines=[Text(f"rendered:{symbol}")])]
+
+    monkeypatch.setattr("golem.plugins.apidoc.AsciiDocApi.get_asg_nodes", fake_get_asg_nodes)
+
+    transformer = ApidocMacroTransformer(search_paths=[tmp_path], max_resolve_depth=0)
+    node1 = asciidoctrine.nodes.Node()
+    node1.name = "golem.apidoc"
+    node1.attributes = {"target": "pkg.mod_a", "depth": "all"}
+    node2 = asciidoctrine.nodes.Node()
+    node2.name = "golem.apidoc"
+    node2.attributes = {"target": "pkg.mod_b", "depth": "all"}
+
+    transformer._expand_macro_node(node1)
+    transformer._expand_macro_node(node2)
+
+    assert seen_depths == [0, 0]
+    assert len(seen_apis) == 2
+    assert seen_apis[0] is seen_apis[1]

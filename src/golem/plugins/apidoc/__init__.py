@@ -73,6 +73,10 @@ __all__ = [
 
 logger = logging.getLogger("golem.plugins.apidoc")
 
+# Build-scoped max_resolve_depth configured by on_build_start and forwarded by
+# on_asg_created into ApidocMacroTransformer.
+_configured_max_resolve_depth: int | None = None
+
 
 class ApidocMacroTransformer(AsgTransformer):
     """AST transformer that splices `golem.apidoc::target[...]` block macros into document ASG."""
@@ -83,20 +87,46 @@ class ApidocMacroTransformer(AsgTransformer):
     # how many API doc targets reference the same module.
     _module_file_cache: dict[tuple[str, int | None], set[Path]] = {}
 
+    # Shared AsciiDocApi / GriffeLoader cache keyed by (search_paths, options_key)
+    # so macro expansions across a build do not re-create GriffeLoader per macro.
+    _api_cache: dict[tuple[tuple[str, ...], tuple[Any, ...]], AsciiDocApi] = {}
+
     def __init__(
         self,
         search_paths: Sequence[str | Path] | None = None,
         cache: BuildCache | None = None,
         strict: bool = False,
+        max_resolve_depth: int | None = None,
     ) -> None:
         super().__init__()
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else list(sys.path)
         self.cache = cache
         self.strict: bool = strict
+        self.max_resolve_depth: int | None = max_resolve_depth
         self._current_doc_path: Path | None = None
         self._module_walk_error: Exception | None = None
         self._module_walk_error_module: str | None = None
         self._node_cache: dict[tuple[str, str, str, str, int, bool, bool, bool], list[Node]] = {}
+
+    def _get_api(self, options: ApiGenOptions) -> AsciiDocApi:
+        """Return a shared AsciiDocApi instance for the current search paths and options."""
+        search_paths_key = tuple(str(p) for p in self.search_paths)
+        options_key = (
+            str(options.docstring_style),
+            str(options.depth),
+            options.include_private,
+            options.include_special,
+            options.heading_level_offset,
+            options.source_drawers_in_sidebars,
+            options.max_resolve_depth,
+        )
+        cache_key = (search_paths_key, options_key)
+        api = self._api_cache.get(cache_key)
+        if api is None or type(api) is not AsciiDocApi:
+            api = AsciiDocApi(search_paths=self.search_paths, options=options)
+            if type(api) is AsciiDocApi:
+                self._api_cache[cache_key] = api
+        return api
 
     def transform(self, asg: Node, doc_path: Path | None = None) -> Node:
         """Visit the ASG tree, expanding any ``golem.apidoc`` macro nodes.
@@ -210,6 +240,15 @@ class ApidocMacroTransformer(AsgTransformer):
             try:
                 module = getattr(current, "module", None)
                 if module is not None:
+                    try:
+                        mod_filepath = getattr(module, "filepath", None) or getattr(module, "file", None)
+                    except Exception:
+                        mod_filepath = None
+                    if mod_filepath is not None:
+                        files.add(Path(mod_filepath).resolve())
+                if max_depth is not None and depth >= max_depth:
+                    continue
+                if module is not None:
                     module_key = str(getattr(module, "path", None) or getattr(module, "name", None) or "")
                     module_seen = bool(module_key) and module_key in module_paths
                     if module_key and not module_seen:
@@ -298,8 +337,12 @@ class ApidocMacroTransformer(AsgTransformer):
         except (ValueError, TypeError):
             heading_offset = 0
 
-        options = ApiGenOptions(docstring_style=style, depth=depth)
-        api = AsciiDocApi(search_paths=self.search_paths, options=options)
+        options = ApiGenOptions(
+            docstring_style=style,
+            depth=depth,
+            max_resolve_depth=self.max_resolve_depth,
+        )
+        api = self._get_api(options)
         # Load intersphinx inventory loaded by generate_all_docs
         from .core.api import _intersphinx_inventory
 
@@ -353,7 +396,11 @@ def on_asg_created(
     """ASG transform hook: splices golem.apidoc block macros into the document ASG."""
     if not isinstance(asg, Node):
         return asg
-    return ApidocMacroTransformer(cache=cache, strict=strict).transform(asg, doc_path=doc_path)
+    return ApidocMacroTransformer(
+        cache=cache,
+        strict=strict,
+        max_resolve_depth=_configured_max_resolve_depth,
+    ).transform(asg, doc_path=doc_path)
 
 
 @hookimpl
@@ -375,6 +422,10 @@ def on_build_start(config: GolemConfig) -> None:
     `Exception`:: Re-raised verbatim when `config.strict` is `True` and API
         doc generation fails. Swallowed with a warning when `config.strict` is `False`.
     """
+    global _configured_max_resolve_depth
+    _configured_max_resolve_depth = getattr(config, "max_resolve_depth", None)
+    ApidocMacroTransformer._api_cache.clear()
+    ApidocMacroTransformer._module_file_cache.clear()
     if getattr(config, "api_packages", None):
         try:
             dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
@@ -448,6 +499,7 @@ def golem_add_subcommands(cli: click.Group) -> None:
             options=ApiGenOptions(
                 docstring_style=docstring_style or config.api_docstring_style,
                 source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
+                max_resolve_depth=getattr(config, "max_resolve_depth", None),
             ),
         )
         intersphinx_inventory: dict[str, dict[str, str]] = {}
