@@ -44,13 +44,19 @@ class BuildCache:
 
     === Examples
 
-    [source,python]
+    [source,python,role="test"]
     ----
-    >>> from pathlib import Path
-    >>> from golem.cache import BuildCache
-    >>> cache = BuildCache(Path(".golem/cache.json"))
-    >>> isinstance(cache.data, dict)
-    True
+    from pathlib import Path
+    import tempfile
+    from golem.cache import BuildCache
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        cache_path = Path(tmp_dir) / "cache.json"
+        cache = BuildCache(cache_path)
+        assert isinstance(cache.data, dict)
+        assert "files" in cache.data
+        cache.save_cache()
+        assert cache_path.exists()
     ----
     """
 

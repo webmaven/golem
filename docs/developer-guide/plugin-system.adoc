@@ -98,6 +98,45 @@ def on_template_context(self, context: dict[str, Any], doc_path: Path) -> dict[s
 *Block macro splicing uses `on_asg_created`.* The `golem.plugins.apidoc` plugin expands `golem.apidoc::` block macros in the `on_asg_created` hook via an AST `NodeTransformer` — it operates directly on typed ASG nodes and preserves document structure.
 ====
 
+=== Testing a Hook Implementation in Isolation
+
+You can register any plugin class against a fresh `PluginManager` returned by `get_plugin_manager()` to test hook dispatch without running a full site build:
+
+.test_pre_parse_hook.py
+[source,python,role="test"]
+----
+>>> from golem.plugins import get_plugin_manager, hookimpl
+>>> class BannerPlugin:
+...     @hookimpl
+...     def on_pre_parse(self, raw_content: str) -> str:
+...         return f":banner: draft\n{raw_content}"
+>>> pm = get_plugin_manager()
+>>> _ = pm.register(BannerPlugin())
+>>> ":banner: draft\n= Hello" in pm.hook.on_pre_parse(raw_content="= Hello")
+True
+----
+
+Pre-flight checks implemented via `on_build_start` abort compilation by raising `GolemBuildAbortError`:
+
+.test_build_abort_hook.py
+[source,python,role="test"]
+----
+from golem.config import GolemConfig
+from golem.plugins import GolemBuildAbortError, hookimpl
+
+class RequireTitlePlugin:
+    @hookimpl
+    def on_build_start(self, config: GolemConfig) -> None:
+        if not config.site_title:
+            raise GolemBuildAbortError("Site title must be configured")
+
+try:
+    RequireTitlePlugin().on_build_start(GolemConfig(site_title=""))
+    raise AssertionError("Expected GolemBuildAbortError")
+except GolemBuildAbortError as exc:
+    assert "Site title" in str(exc)
+----
+
 == Stateful Plugin Authoring with `GolemPlugin`
 
 Plugins requiring configuration or persistent state across the build pipeline should inherit from `golem.plugins.GolemPlugin`.
@@ -107,7 +146,7 @@ Plugins requiring configuration or persistent state across the build pipeline sh
 When you inherit from `GolemPlugin`, Golem provides automatic configuration discovery and factory instantiation:
 
 .my_plugin.py
-[source,python]
+[source,python,role="shared"]
 ----
 from pathlib import Path
 from typing import Any
@@ -129,6 +168,19 @@ class AnalyticsPlugin(GolemPlugin):
             context["analytics_tracking_id"] = self.tracking_id
             context["analytics_provider"] = self.provider
         return context
+----
+
+Verify `GolemPlugin.from_config()` unpacks the `[plugins.analytics]` options and populates template context:
+
+.test_analytics_plugin.py
+[source,python,role="shared test"]
+----
+>>> from golem.config import GolemConfig
+>>> cfg = GolemConfig(plugin_configs={"analytics": {"tracking_id": "G-DEMO123", "provider": "google"}})
+>>> plugin = AnalyticsPlugin.from_config(cfg)
+>>> ctx = plugin.on_template_context({}, Path("docs/index.adoc"))
+>>> (ctx["analytics_tracking_id"], ctx["analytics_provider"])
+('G-DEMO123', 'google')
 ----
 
 === Configuration Injection

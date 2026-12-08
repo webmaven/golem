@@ -23,7 +23,7 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
 
     === Examples
 
-    [source,python]
+    [source,python,role="test"]
     ----
     >>> from golem.diagnostics import Diagnostic
     >>> err = Diagnostic(file="docs/02-architecture.adoc", line=14, column=5, message="Unclosed attribute list")

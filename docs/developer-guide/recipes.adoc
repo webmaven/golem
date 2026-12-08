@@ -10,7 +10,7 @@
 Transform custom AsciiDoc roles (like `[.alert]`) into custom CSS-styled admonition blocks during ASG semantic resolution:
 
 .alert_badge_plugin.py
-[source,python]
+[source,python,role="shared"]
 ----
 from pathlib import Path
 from typing import Any
@@ -32,12 +32,48 @@ class AlertBadgePlugin:
         return asg
 ----
 
+Verify how `AlertBadgePlugin` enriches `role="alert"` blocks while leaving regular blocks untouched:
+
+.test_alert_badge_interactive.py
+[source,python,role="shared test"]
+----
+>>> sample_asg = {
+...     "blocks": [
+...         {"name": "paragraph", "role": "alert", "attributes": {"class": "callout"}},
+...         {"name": "paragraph", "attributes": {}},
+...     ]
+... }
+>>> result = AlertBadgePlugin().on_asg_created(sample_asg)
+>>> result["blocks"][0]["attributes"]["class"]
+'callout golem-custom-alert'
+>>> result["blocks"][1]["attributes"]
+{}
+----
+
+You can also verify the plugin end-to-end through Golem's Pluggy `PluginManager`:
+
+.test_alert_badge_hook.py
+[source,python,role="shared test"]
+----
+from golem.plugins import get_plugin_manager
+
+pm = get_plugin_manager()
+pm.register(AlertBadgePlugin())
+asg = {"blocks": [{"name": "paragraph", "role": "alert"}]}
+results = pm.hook.on_asg_created(asg=asg, doc_path=None)
+assert any(
+    r["blocks"][0]["attributes"]["class"] == "golem-custom-alert"
+    for r in results
+    if isinstance(r, dict)
+)
+----
+
 == Recipe 2: Custom CLI Subcommand (Site Statistics Auditor)
 
 Register a new command `golem stats` that scans the output directory and prints a summary report of generated pages and total payload size:
 
 .site_stats_plugin.py
-[source,python]
+[source,python,role="shared"]
 ----
 from pathlib import Path
 import click
@@ -70,12 +106,37 @@ class SiteStatsPlugin:
         cli.add_command(stats_command)
 ----
 
+Test the registered subcommand against a temporary build directory using Click's `CliRunner`:
+
+.test_site_stats_cli.py
+[source,python,role="shared test"]
+----
+import tempfile
+from click.testing import CliRunner
+
+@click.group()
+def demo_cli() -> None:
+    pass
+
+SiteStatsPlugin().golem_add_subcommands(demo_cli)
+
+with tempfile.TemporaryDirectory() as tmp_dir:
+    out = Path(tmp_dir)
+    (out / "index.html").write_text("<h1>Hello</h1>", encoding="utf-8")
+    (out / "style.css").write_text("body { margin: 0; }", encoding="utf-8")
+
+    result = CliRunner().invoke(demo_cli, ["stats", "--output-dir", str(out)])
+    assert result.exit_code == 0, result.output
+    assert "HTML Pages Compiled: 1" in result.output
+    assert "Static Assets:       1" in result.output
+----
+
 == Recipe 3: Post-Render Canonical URL Injector
 
 Inject custom OpenGraph metadata and canonical link tags into the rendered HTML `<head>` prior to writing files to disk:
 
 .canonical_url_plugin.py
-[source,python]
+[source,python,role="shared"]
 ----
 import pluggy
 
@@ -96,4 +157,30 @@ class CanonicalUrlPlugin:
         if "</head>" in html_content:
             return html_content.replace("</head>", f"  {canonical_tag}\n</head>", 1)
         return html_content
+----
+
+Verify both `<head>` injection and pass-through behavior for HTML fragments without a `<head>` tag:
+
+.test_canonical_url.py
+[source,python,role="shared test"]
+----
+>>> plugin = CanonicalUrlPlugin("https://docs.example.com/")
+>>> html = "<html><head><title>Guide</title></head><body>Hi</body></html>"
+>>> '<link rel="canonical" href="https://docs.example.com/guide/intro.html">' in plugin.on_post_render(html, "guide/intro.adoc")
+True
+>>> plugin.on_post_render("<p>Fragment</p>", "snippet.adoc")
+'<p>Fragment</p>'
+----
+
+To verify a clean-slate plugin configuration without any shared definitions from earlier in the section, reset the doctest context with `role="reset test"`:
+
+.test_clean_plugin_config.py
+[source,python,role="reset test"]
+----
+>>> "CanonicalUrlPlugin" in globals()
+False
+>>> from golem.config import GolemConfig
+>>> cfg = GolemConfig(content_dir="docs", output_dir="dist")
+>>> (cfg.content_dir, cfg.output_dir)
+('docs', 'dist')
 ----

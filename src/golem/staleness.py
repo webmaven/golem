@@ -53,7 +53,7 @@ def is_partial(path: Path, content_dir: Path) -> bool:
 
     === Examples
 
-    [source,python]
+    [source,python,role="test"]
     ----
     >>> from pathlib import Path
     >>> from golem.staleness import is_partial

@@ -24,6 +24,7 @@ toc::[]
 
 ==== Doctest Configuration
 * *Configurable Doctest Source Directories:* Added `[tool.golem.doctest]` config namespace with `source_dirs` option so projects without `api_packages` can explicitly configure Python source directories to scan for docstring doctests (e.g., for papers or plain documentation sites with code examples).
+* *Executable Documentation & Docstring Doctests:* Added illustrative `role="test"`, `role="shared"`, `role="shared test"`, and `role="reset test"` doctest blocks to `docs/developer-guide/recipes.adoc` and `docs/developer-guide/plugin-system.adoc`, and enabled interactive and non-interactive docstring doctests in `golem.diagnostics`, `golem.staleness`, and `golem.cache`.
 
 ==== Incremental Builds & Staleness Tracking
 * *Aggregator Page Invalidation (Issue #34):* Added `golem_mark_stale` hook invocation to automatically mark aggregator pages (such as index and glossary) stale on incremental builds when indexed terms or definitions change.
@@ -56,6 +57,7 @@ toc::[]
 * *Docstring Fold Trailing Whitespace (Issue #24 follow-up):* Stripped the trailing whitespace line carried into the source-before listing so no extra line precedes the docstring fold.
 * *Docstring Fold Background Tint (Issue #24 follow-up):* Gave the docstring as a whole a subtle background distinct from the source listing instead of sharing the code background.
 * *Duplicate `root_path` TypedDict Field:* Removed duplicate `root_path: str` redeclaration in `TemplateContext` that shadowed the field inherited from `PageContext`, resolving mypy "Overwriting TypedDict field while extending" error.
+* *Doctest Listing Callouts & Package-Relative Imports:* Worked around `asciidocstring` crashing on listing callout nodes (`webmaven/asciidocstring#12`), resolved `.py` paths inside packages to dotted module names so relative imports succeed (`webmaven/asciidoctest#22`), and added a docstring listing-delimiter fast-path (`webmaven/asciidoctest#19`) with strict `xfail` tripwire tests for all three upstream issues.
 
 == 0.1.0a3 - 2026-09-19
 
