@@ -27,6 +27,13 @@ This rule establishes the model selection matrix and thinking level allocations 
 2. **Explicit Thinking Level:** Always configure subagent prompts or agent harnesses with discrete thinking levels (`LOW`, `MEDIUM`, `HIGH`).
 3. **Commit before termination:** Any agent session (orchestrator or subagent) that has modified working tree files **must** run `git add` and `git commit` before terminating. An uncommitted working tree is lost work — subsequent sessions or tree resets will silently destroy it. Even a `WIP:` prefixed commit is acceptable; lost edits are not.
 
+---
+
+## 3. Golem Implementation Invariants
+
+1. **Subpath-safe relative URLs & `None` safety:** Sites may be hosted under a subpath (e.g., GitHub Pages `/golem/`). Never default navigation/breadcrumb links to `"/"` or leave site-root-relative URLs unprefixed; relativize against `current_path` depth (`"../" * depth`, or `"./"` at root). Preserve `None` for index-less directories (never `str(None)` -> `"None"`) and render them as `<span>` instead of `<a>`.
+2. **Standalone `apidoc/core` & package-index layout:** Modules under `src/golem/plugins/apidoc/core/` must not import from `golem.*` (`test_zero_golem_dependencies_in_core_dynamic`). In `generate_package_docs()`, packages with submodules emit `<rel_name>/index.adoc` (so directory navigation and breadcrumbs resolve to real `index.html` pages without duplicate sidebar items), while leaf modules emit `<rel_name>.adoc`.
+
 <!-- graft:start -->
 ## Graft — repo context graph
 
