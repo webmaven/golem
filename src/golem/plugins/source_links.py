@@ -260,18 +260,32 @@ def _generated_api_source_module(
     if not remainder:
         return None
     filename = remainder[-1]
-    if not filename.endswith(".adoc") or filename == "index.adoc":
+    if not filename.endswith(".adoc"):
         return None
-    module_path = "/".join(remainder[:-1])
-    module_name = f"{module_path}.{filename[: -len('.adoc')]}" if module_path else filename[: -len(".adoc")]
+    if filename == "index.adoc":
+        if len(remainder) == 1:
+            return None
+        module_path = "/".join(remainder[:-1])
+        module_name = module_path.replace("/", ".")
+    else:
+        module_path = "/".join(remainder[:-1])
+        module_name = f"{module_path}.{filename[: -len('.adoc')]}" if module_path else filename[: -len(".adoc")]
 
     package_path = module_name.replace(".", "/")
-    candidates = [
-        f"src/{package_path}.py",
-        f"src/{package_path}/__init__.py",
-        f"{package_path}.py",
-        f"{package_path}/__init__.py",
-    ]
+    if filename == "index.adoc":
+        candidates = [
+            f"src/{package_path}/__init__.py",
+            f"{package_path}/__init__.py",
+            f"src/{package_path}.py",
+            f"{package_path}.py",
+        ]
+    else:
+        candidates = [
+            f"src/{package_path}.py",
+            f"src/{package_path}/__init__.py",
+            f"{package_path}.py",
+            f"{package_path}/__init__.py",
+        ]
     base = root_dir if root_dir is not None else Path.cwd()
     for candidate in candidates:
         if (base / candidate).exists():

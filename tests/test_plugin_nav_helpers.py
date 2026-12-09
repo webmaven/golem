@@ -15,7 +15,7 @@ def test_breadcrumbs_home_only():
     context: dict[str, Any] = {"title": "Home", "current_path": "index.adoc"}
     result = plugin.on_template_context(context, Path("index.adoc"))
     assert "breadcrumbs" in result
-    assert result["breadcrumbs"] == [{"title": "Home", "url": "/", "is_current": True}]
+    assert result["breadcrumbs"] == [{"title": "Home", "url": "./", "is_current": True}]
 
 
 def test_breadcrumbs_flat_list():
@@ -31,7 +31,7 @@ def test_breadcrumbs_flat_list():
     }
     result = plugin.on_template_context(context, Path("about.adoc"))
     assert result["breadcrumbs"] == [
-        {"title": "Home", "url": "/", "is_current": False},
+        {"title": "Home", "url": "./", "is_current": False},
         {"title": "About", "url": "about.html", "is_current": True},
     ]
 
@@ -67,10 +67,10 @@ def test_breadcrumbs_nested():
     }
     result = plugin.on_template_context(context, Path("guide/advanced/perf.adoc"))
     assert result["breadcrumbs"] == [
-        {"title": "Home", "url": "/", "is_current": False},
-        {"title": "Guide", "url": "guide/", "is_current": False},
-        {"title": "Advanced", "url": "guide/advanced/", "is_current": False},
-        {"title": "Performance", "url": "guide/advanced/perf.html", "is_current": True},
+        {"title": "Home", "url": "../../", "is_current": False},
+        {"title": "Guide", "url": "../../guide/", "is_current": False},
+        {"title": "Advanced", "url": "../../guide/advanced/", "is_current": False},
+        {"title": "Performance", "url": "../../guide/advanced/perf.html", "is_current": True},
     ]
 
 
@@ -84,7 +84,7 @@ def test_breadcrumbs_not_found():
     }
     result = plugin.on_template_context(context, Path("secret.adoc"))
     assert result["breadcrumbs"] == [
-        {"title": "Home", "url": "/", "is_current": False},
+        {"title": "Home", "url": "./", "is_current": False},
         {"title": "Secret Page", "url": "secret.html", "is_current": True},
     ]
 
@@ -201,9 +201,9 @@ def test_duck_typed_navigation_entries():
     }
     result = plugin.on_template_context(context, Path("section/child.adoc"))
     assert result["breadcrumbs"] == [
-        {"title": "Home", "url": "/", "is_current": False},
-        {"title": "Section", "url": "section/", "is_current": False},
-        {"title": "Child Page", "url": "section/child.html", "is_current": True},
+        {"title": "Home", "url": "../", "is_current": False},
+        {"title": "Section", "url": "../section/", "is_current": False},
+        {"title": "Child Page", "url": "../section/child.html", "is_current": True},
     ]
     assert len(result["nav_tree_flat"]) == 2
     assert result["nav_tree_flat"][0] == {"title": "Section", "url": "section/", "depth": 0}
@@ -232,14 +232,136 @@ def test_integration_with_engine(tmp_path):
     compiled = engine.build_site()
     assert len(compiled) > 0
 
-    # Check that intro.html contains the breadcrumbs navigation
+    # Check that intro.html contains the breadcrumbs navigation with relative links
     intro_html = (out_dir / "guide" / "intro.html").read_text(encoding="utf-8")
     assert 'class="golem-breadcrumbs"' in intro_html or "golem-breadcrumbs" in intro_html
     assert 'aria-label="Breadcrumb"' in intro_html
     assert 'aria-current="page"' in intro_html
+    assert 'href="../"' in intro_html
+    assert 'href="../guide/"' in intro_html
     assert "Home" in intro_html
     assert "User Guide" in intro_html
     assert "Intro Page" in intro_html
+
+
+def test_breadcrumbs_null_url_directory_renders_span(tmp_path):
+    """Index-less directories have url=None and must render as <span>, never <a href='None'>."""
+    content_dir = tmp_path / "content"
+    (content_dir / "section" / "sub").mkdir(parents=True)
+    (content_dir / "index.adoc").write_text("= Home\n\nWelcome.", encoding="utf-8")
+    (content_dir / "section" / "sub" / "leaf.adoc").write_text("= Leaf Page\n\nBody.", encoding="utf-8")
+
+    out_dir = tmp_path / "dist"
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(out_dir),
+        site_title="Test Site",
+    )
+    engine = BuildEngine(config)
+    engine.pm.register(NavigationHelpersPlugin())
+    engine.build_site()
+
+    leaf_html = (out_dir / "section" / "sub" / "leaf.html").read_text(encoding="utf-8")
+    assert 'href="None"' not in leaf_html
+    assert 'href="../../"' in leaf_html
+    assert "<span>Section</span>" in leaf_html
+    assert "<span>Sub</span>" in leaf_html
+    assert "<span>Leaf Page</span>" in leaf_html
+
+
+def test_breadcrumbs_deep_api_hierarchy():
+    """Deep API hierarchy produces relative clean-directory breadcrumb links."""
+    plugin = NavigationHelpersPlugin()
+    nav_tree = [
+        {
+            "title": "API",
+            "path": "api/index.adoc",
+            "url": "api/",
+            "children": [
+                {
+                    "title": "Golem",
+                    "path": "api/golem/index.adoc",
+                    "url": "api/golem/",
+                    "children": [
+                        {
+                            "title": "Plugins",
+                            "path": "api/golem/plugins/index.adoc",
+                            "url": "api/golem/plugins/",
+                            "children": [
+                                {
+                                    "title": "Doctest",
+                                    "path": "api/golem/plugins/doctest/index.adoc",
+                                    "url": "api/golem/plugins/doctest/",
+                                    "children": [
+                                        {
+                                            "title": "Runner",
+                                            "path": "api/golem/plugins/doctest/runner.adoc",
+                                            "url": "api/golem/plugins/doctest/runner.html",
+                                            "children": [],
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    context: dict[str, Any] = {
+        "title": "Runner",
+        "current_path": "api/golem/plugins/doctest/runner.adoc",
+        "nav_tree": nav_tree,
+    }
+    result = plugin.on_template_context(context, Path("api/golem/plugins/doctest/runner.adoc"))
+    assert result["breadcrumbs"] == [
+        {"title": "Home", "url": "../../../../", "is_current": False},
+        {"title": "API", "url": "../../../../api/", "is_current": False},
+        {"title": "Golem", "url": "../../../../api/golem/", "is_current": False},
+        {"title": "Plugins", "url": "../../../../api/golem/plugins/", "is_current": False},
+        {"title": "Doctest", "url": "../../../../api/golem/plugins/doctest/", "is_current": False},
+        {"title": "Runner", "url": "../../../../api/golem/plugins/doctest/runner.html", "is_current": True},
+    ]
+
+
+def test_breadcrumbs_nested_index_does_not_collide_with_root():
+    """Nested index.adoc pages must not falsely match root index.adoc in nav_tree."""
+    plugin = NavigationHelpersPlugin()
+    nav_tree = [
+        {"title": "Home", "path": "index.adoc", "url": "./", "children": []},
+        {
+            "title": "API",
+            "path": "api/index.adoc",
+            "url": "api/",
+            "children": [
+                {
+                    "title": "Golem",
+                    "path": "api/golem/index.adoc",
+                    "url": "api/golem/",
+                    "children": [
+                        {
+                            "title": "Plugins",
+                            "path": "api/golem/plugins/index.adoc",
+                            "url": "api/golem/plugins/",
+                            "children": [],
+                        }
+                    ],
+                }
+            ],
+        },
+    ]
+    context: dict[str, Any] = {
+        "title": "Plugins",
+        "current_path": "api/golem/plugins/index.adoc",
+        "nav_tree": nav_tree,
+    }
+    result = plugin.on_template_context(context, Path("/abs/docs/api/golem/plugins/index.adoc"))
+    assert result["breadcrumbs"] == [
+        {"title": "Home", "url": "../../../", "is_current": False},
+        {"title": "API", "url": "../../../api/", "is_current": False},
+        {"title": "Golem", "url": "../../../api/golem/", "is_current": False},
+        {"title": "Plugins", "url": "../../../api/golem/plugins/", "is_current": True},
+    ]
 
 
 def test_navigation_helpers_plugin_inheritance():

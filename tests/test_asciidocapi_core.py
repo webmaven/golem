@@ -676,7 +676,7 @@ def test_generate_package_docs_full_format_renders_submodules(tmp_path):
     api = AsciiDocApi(search_paths=[str(tmp_path)])
     docs = api.generate_package_docs("subpkg", format="full")
 
-    assert "subpkg.adoc" in docs
+    assert "subpkg/index.adoc" in docs
     assert "subpkg/child.adoc" in docs
 
 
@@ -693,7 +693,7 @@ def test_generate_package_docs_macro_format_renders_submodules(tmp_path):
     docs = api.generate_package_docs("subpkg")
 
     assert docs == {
-        "subpkg.adoc": "golem.apidoc::subpkg[depth=all]\n",
+        "subpkg/index.adoc": "golem.apidoc::subpkg[depth=all]\n:title: Subpkg\n:nav_title: Subpkg\n",
         "subpkg/child.adoc": "golem.apidoc::subpkg.child[depth=all]\n",
     }
 
@@ -749,7 +749,6 @@ def test_generate_all_docs_includes_member_index(tmp_path):
 
     assert "all_docs_pkg.adoc" in docs
     assert "index.adoc" in docs
-    assert isinstance(docs["index.adoc"], str)
     assert "= API Member Index" in docs["index.adoc"]
 
 
