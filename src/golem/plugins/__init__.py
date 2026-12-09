@@ -58,7 +58,7 @@ from asciidoctrine.nodes import Node
 import click
 import pluggy
 
-from golem.model import PageContext
+from golem.model import TemplateContext
 
 if TYPE_CHECKING:
     from golem.config import GolemConfig
@@ -237,7 +237,7 @@ class GolemSpecs:
         return ast
 
     @hookspec
-    def on_asg_created(self, asg: Node, doc_path: Path | None = None) -> Node:
+    def on_asg_created(self, asg: Node, doc_path: Path | None = None, strict: bool = False) -> Node:
         """Intercept and transform the Abstract Semantic Graph (ASG) Node after resolution.
 
         Executed after the semantic resolver converts the AST into a structured Document node.
@@ -247,6 +247,8 @@ class GolemSpecs:
         [parameters]
         `asg` (Node):: Semantic graph Node representing the document containing resolved blocks, metadata, and attributes.
         `doc_path` (Path | None, optional):: Optional Path to the document being compiled.
+        `strict` (bool, optional):: When True, raise on transformation failures instead of
+            degrading with a warning. Defaults to False.
 
         [returns]
         `Node`:: Enriched or modified ASG Node passed to the body renderer.
@@ -257,7 +259,7 @@ class GolemSpecs:
         from golem.plugins import hookimpl
 
         @hookimpl
-        def on_asg_created(asg: Node) -> Node:
+        def on_asg_created(asg: Node, strict: bool = False) -> Node:
             # Modify ASG node in-place or return transformed Node
             return asg
         ----
@@ -265,7 +267,7 @@ class GolemSpecs:
         return asg
 
     @hookspec
-    def on_template_context(self, context: PageContext, doc_path: Path) -> PageContext | dict[str, Any]:
+    def on_template_context(self, context: TemplateContext, doc_path: Path) -> TemplateContext:
         """Intercept and modify or enrich the template context dictionary before Chameleon page rendering.
 
         Executed sequentially per document before Chameleon layout template compilation.
@@ -273,21 +275,20 @@ class GolemSpecs:
         navigation structures, timestamps, or author details) or modify existing context values.
 
         [parameters]
-        `context` (PageContext):: Dictionary of context variables prepared for the template.
+        `context` (TemplateContext):: Dictionary of context variables prepared for the template.
         `doc_path` (Path):: Path to the AsciiDoc document being compiled.
 
         [returns]
-        `PageContext | dict[str, Any]`:: Updated context dictionary or new keys to merge into the template context.
+        `TemplateContext`:: Updated context dictionary or new keys to merge into the template context.
 
         [source,python]
         ----
         from pathlib import Path
-        from typing import Any
-        from golem.model import PageContext
+        from golem.model import TemplateContext
         from golem.plugins import hookimpl
 
         @hookimpl
-        def on_template_context(context: PageContext, doc_path: Path) -> PageContext:
+        def on_template_context(context: TemplateContext, doc_path: Path) -> TemplateContext:
             context["github_url"] = f"https://github.com/myorg/myrepo/edit/main/{doc_path.name}"
             return context
         ----
@@ -389,7 +390,7 @@ class GolemSpecs:
         return []
 
     @hookspec
-    def on_build_start(self, config: "GolemConfig") -> None:
+    def on_build_start(self, config: GolemConfig) -> None:
         """Called once before any documents are compiled.
 
         Plugins can raise GolemBuildAbortError to halt the build.
@@ -413,7 +414,7 @@ class GolemSpecs:
         pass
 
     @hookspec
-    def on_build_finish(self, config: "GolemConfig", result: "BuildResult") -> None:
+    def on_build_finish(self, config: GolemConfig, result: BuildResult) -> None:
         """Called once after all documents have been written to output_dir.
 
         result.compiled_files — only files written this run (use for incremental indexers).

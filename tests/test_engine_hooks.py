@@ -1,5 +1,7 @@
 from pathlib import Path
 from typing import Any
+
+from golem.cache import BuildCache
 from golem.config import GolemConfig
 from golem.engine import BuildEngine, _invoke_doc_hook
 from golem.plugins import hookimpl
@@ -42,7 +44,7 @@ class FullSignaturePlugin:
         return context
 
 
-def test_invoke_doc_hook_direct() -> None:
+def test_invoke_doc_hook_direct(tmp_path: Path) -> None:
     """Unit test for _invoke_doc_hook helper supporting both full and partial signatures."""
 
     class DummyImpl:
@@ -64,6 +66,25 @@ def test_invoke_doc_hook_direct() -> None:
     impl_full = DummyImpl(lambda context, doc_path: f"ctx_{context}_{doc_path.name}", ("context", "doc_path"))
     res_full = _invoke_doc_hook(impl_full, "context", "val", Path("dummy.adoc"))
     assert res_full == "ctx_val_dummy.adoc"
+
+    # Full signature including cache: cache must be forwarded when accepted
+    cache_obj = BuildCache(tmp_path / "cache.json")
+    impl_full_cache = DummyImpl(
+        lambda context, doc_path, cache: f"ctx_{context}_{doc_path.name}_{type(cache).__name__}",
+        ("context", "doc_path", "cache"),
+    )
+    res_full_cache = _invoke_doc_hook(impl_full_cache, "context", "val", Path("dummy.adoc"), cache=cache_obj)
+    assert res_full_cache == "ctx_val_dummy.adoc_BuildCache"
+
+    # Partial signature without cache: cache must not be forwarded
+    impl_partial_cache = DummyImpl(lambda context, cache=None: {"k": cache}, ("context",))
+    res_partial_cache = _invoke_doc_hook(impl_partial_cache, "context", {"old": 1}, Path("dummy.adoc"), cache=cache_obj)
+    assert res_partial_cache == {"k": None}
+
+    # Strict flag must be forwarded when the impl accepts it
+    impl_strict = DummyImpl(lambda asg, strict: f"strict_{strict}", ("asg", "strict"))
+    res_strict = _invoke_doc_hook(impl_strict, "asg", "test_val", Path("dummy.adoc"), strict=True)
+    assert res_strict == "strict_True"
 
 
 def test_partial_signature_plugins_dispatch(tmp_path: Path) -> None:

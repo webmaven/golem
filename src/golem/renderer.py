@@ -32,23 +32,28 @@ HTML structure that mirrors the hierarchical document outline.
 
 import re
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence, Union
+from collections.abc import Callable, Sequence
+from typing import Any
 import asciidoctype  # type: ignore[import-untyped]
 from asciidoctrine.nodes import Node
 from golem.highlighting import make_highlighter
 from golem.views import extract_listing_views
 from golem.views_protocol import (
-    _extract_plain_text,
+    extract_plain_text,
     set_default_renderer,
 )
 
 
 DEFAULT_TEMPLATES_DIR: Path = Path(__file__).parent / "templates" / "default"
-_DEFAULT_RENDERER: Optional["GolemRenderer"] = None
+_DEFAULT_RENDERER: "GolemRenderer | None" = None
 
 
 def _get_default_renderer() -> "GolemRenderer":
-    """Retrieve or initialize the cached singleton GolemRenderer for default settings."""
+    """Retrieve or initialize the cached singleton GolemRenderer for default settings.
+
+    [returns]
+    `GolemRenderer`:: The default renderer instance, initialized once and cached.
+    """
     global _DEFAULT_RENDERER
     if _DEFAULT_RENDERER is None:
         active_search_paths: list[Path] = []
@@ -67,7 +72,7 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     def get_derived_views(
         self,
         node: dict[str, Any],
-        context: Optional[dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> list[dict[str, str]]:
         """Extract multi-view derived representations for a listing node."""
         return extract_listing_views(node, highlighter=self.highlighter, renderer=render_body)
@@ -75,7 +80,7 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     def get_listing_uid(
         self,
         node: dict[str, Any],
-        context: Optional[dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> str:
         """Generate a deterministic unique identifier for a listing block.
 
@@ -143,8 +148,8 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     def highlight_code(
         self,
         node: dict[str, Any],
-        ctx: Optional[dict[str, Any]] = None,
-    ) -> Optional[str]:
+        ctx: dict[str, Any] | None = None,
+    ) -> str | None:
         """Highlight code with callout markers re-injected into the output.
 
         Overrides `AsciiDoctypeRenderer.highlight_code` to handle listing nodes
@@ -238,11 +243,26 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
         """Render raw HTML content for a validated derived view tab."""
         return str(view.get("content", ""))
 
+    def render_signature_html(self, node: dict[str, Any]) -> str:
+        """Return pre-tokenised signature HTML for ``apidoc-signature`` nodes.
+
+        The HTML is produced by :meth:`~golem.plugins.apidoc.core.api.AsciiDocApi._tokenize_signature`
+        which HTML-escapes the raw signature string before wrapping type-annotation
+        tokens in ``<span class="ast-token">`` elements.  Calling this method in
+        templates (instead of referencing ``sig_html`` directly) ensures the
+        ``asciidoctype`` template linter recognises the expression as a
+        *validated markup generator* (``renderer.render…`` prefix) and suppresses
+        the :class:`~asciidoctype.exceptions.AsciiDoctypeSecurityWarning`.
+        """
+        if not isinstance(node, dict):
+            return ""
+        return str(node.get("attributes", {}).get("signature_html", ""))
+
 
 def render_body(
-    asg_root: Union[Node, dict[str, Any]],
-    search_paths: Optional[Union[Sequence[Path | str], Path, str]] = None,
-    highlighter: Optional[Callable[[str, str], Optional[str]]] = None,
+    asg_root: Node | dict[str, Any],
+    search_paths: Sequence[Path | str] | Path | str | None = None,
+    highlighter: Callable[[str, str], str | None] | None = None,
 ) -> str:
     """Render an ASG dictionary or AST Node structure into static HTML5 markup.
 
@@ -258,7 +278,7 @@ def render_body(
     [parameters]
     `asg_root` (Node | dict[str, Any]):: AST Node or ASG dictionary representation of the document or fragment.
     `search_paths` (Sequence[Path | str] | Path | str | None, optional):: Optional sequence or scalar directory path containing custom Chameleon template overrides. Defaults to including `src/golem/templates/default`.
-    `highlighter` (Callable[[str, str], Optional[str]] | None, optional):: Optional syntax highlighter callable. Defaults to default Fired Clay Pygments highlighter.
+    `highlighter` (Callable[[str, str], str | None] | None, optional):: Optional syntax highlighter callable. Defaults to default Fired Clay Pygments highlighter.
 
     [returns]
     `str`:: Rendered HTML5 markup string.
@@ -405,7 +425,7 @@ def _ensure_section_ids(node: Any) -> None:
 
     Traverses an AST Node, ASG dictionary, or collection of nodes in-place. When a `section`
     node without an existing `id` attribute is encountered, its title text is extracted
-    via `_extract_plain_text` and converted into a slugified identifier via `_slugify`.
+    via `extract_plain_text` and converted into a slugified identifier via `_slugify`.
 
     NOTE: Modifies node attribute dictionaries or object attributes in-place.
 
@@ -423,7 +443,7 @@ def _ensure_section_ids(node: Any) -> None:
             attrs = node.setdefault("attributes", {})
             if isinstance(attrs, dict) and not attrs.get("id"):
                 title_nodes = node.get("title", [])
-                title_str = _extract_plain_text(title_nodes)
+                title_str = extract_plain_text(title_nodes)
                 if title_str:
                     attrs["id"] = _slugify(title_str)
         for key in ("blocks", "children", "items"):
@@ -437,7 +457,7 @@ def _ensure_section_ids(node: Any) -> None:
         attrs = getattr(node, "attributes", None)
         if isinstance(attrs, dict) and not attrs.get("id"):
             title_nodes = getattr(node, "title", [])
-            title_str = _extract_plain_text(title_nodes)
+            title_str = extract_plain_text(title_nodes)
             if title_str:
                 attrs["id"] = _slugify(title_str)
     if hasattr(node, "blocks") and node.blocks:
@@ -495,7 +515,7 @@ def _collect_sections(node: Any, sections: list) -> None:
                 _collect_sections(child, sections)
 
 
-def generate_toc_html(asg_root: Union[Node, dict[str, Any]]) -> str:
+def generate_toc_html(asg_root: Node | dict[str, Any]) -> str:
     """Traverse sections in ASG dictionaries or AST nodes and build a clean Table of Contents HTML navigation tree.
 
     Recursively discovers all sections within the document tree, ensures section anchor IDs
@@ -534,29 +554,43 @@ def generate_toc_html(asg_root: Union[Node, dict[str, Any]]) -> str:
             attrs = getattr(sec, "attributes", {})
             anchor_id = attrs.get("id") if isinstance(attrs, dict) else None
 
-        title_str = _extract_plain_text(title_nodes)
+        title_str = extract_plain_text(title_nodes)
         if not anchor_id:
             anchor_id = _slugify(title_str)
 
         if level < base_level:
             level = base_level
 
+        # Extract glyph if present
+        glyph_html = ""
+        if isinstance(sec, dict):
+            attrs = sec.get("attributes", {})
+        else:
+            attrs = getattr(sec, "attributes", {})
+        glyph = attrs.get("glyph") if isinstance(attrs, dict) else None
+        if glyph:
+            glyph_html = f'<span class="symbol-glyph small {glyph.get("css_class", "")}" aria-label="{glyph.get("label", "")}">{glyph.get("letter", "")}</span> '
+
         if first:
-            toc_parts.append(f'  <li class="toc-item level-{level}"><a href="#{anchor_id}">{title_str}</a>')
+            toc_parts.append(f'  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>')
             first = False
         else:
             if level > current_level:
                 while current_level < level:
                     toc_parts.append(f'\n  <ul class="toc-level-{current_level + 1}">\n')
                     current_level += 1
-                toc_parts.append(f'  <li class="toc-item level-{level}"><a href="#{anchor_id}">{title_str}</a>')
+                toc_parts.append(f'  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>')
             elif level < current_level:
                 while current_level > level:
                     toc_parts.append("</li>\n  </ul>\n")
                     current_level -= 1
-                toc_parts.append(f'</li>\n  <li class="toc-item level-{level}"><a href="#{anchor_id}">{title_str}</a>')
+                toc_parts.append(
+                    f'</li>\n  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>'
+                )
             else:
-                toc_parts.append(f'</li>\n  <li class="toc-item level-{level}"><a href="#{anchor_id}">{title_str}</a>')
+                toc_parts.append(
+                    f'</li>\n  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>'
+                )
 
     while current_level > base_level:
         toc_parts.append("</li>\n  </ul>\n")
@@ -565,7 +599,7 @@ def generate_toc_html(asg_root: Union[Node, dict[str, Any]]) -> str:
     return "".join(toc_parts)
 
 
-def collect_node_types(asg_root: Union[Node, dict[str, Any]]) -> list[str]:
+def collect_node_types(asg_root: Node | dict[str, Any]) -> list[str]:
     """Extract all unique AST and ASG node names found in a document or node tree.
 
     Recursively walks all branches of an AST Node or ASG dictionary tree—including blocks,

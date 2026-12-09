@@ -6,9 +6,10 @@ This module contains functional tests for verifying that the Click-based command
 
 from pathlib import Path
 import click
+import importlib.metadata
 from click.testing import CliRunner
 import pytest
-from golem.cli import main, report_engine_diagnostics
+from golem.cli import GolemGroup, _load_config_for_plugins, main, report_engine_diagnostics
 from golem.config import GolemConfig
 from golem.diagnostics import Diagnostic
 from golem.engine import BuildEngine
@@ -174,3 +175,232 @@ def test_cli_check_warnings_permissive(tmp_path: Path):
     result = runner.invoke(main, ["check", "-C", str(tmp_path)])
     assert result.exit_code == 0
     assert "missing_target" in result.output
+
+
+def test_scaffold_profile_unknown_raises() -> None:
+    """Verify scaffold profile resolution fails cleanly for unknown profiles."""
+    from golem.cli import _scaffold_profile
+
+    with pytest.raises(click.ClickException) as excinfo:
+        _scaffold_profile("no-such-profile", Path("."), {"project_name": "Test", "author": "Author", "year": "2026"})
+    assert "Profile template not found" in str(excinfo.value)
+
+
+def test_cli_version_falls_back_to_dev_when_package_missing(monkeypatch) -> None:
+    """Verify --version reports a dev placeholder when package metadata is unavailable."""
+
+    def _missing_version(*args: object, **kwargs: object) -> str:
+        raise importlib.metadata.PackageNotFoundError("golem-docs")
+
+    monkeypatch.setattr(importlib.metadata, "version", _missing_version)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["--version"])
+    assert result.exit_code == 0
+    assert "Golem" in result.output
+    assert "vdev" in result.output
+
+
+def test_load_config_for_plugins_missing_file_returns_defaults(tmp_path, monkeypatch) -> None:
+    """Verify plugin config plumbing falls back to default configuration when no file exists."""
+
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: tmp_path / "missing.toml")
+
+    config = _load_config_for_plugins()
+    assert config.content_dir == "content"
+
+
+def test_load_config_for_plugins_invalid_file_falls_back_to_defaults(tmp_path, monkeypatch) -> None:
+    """Verify plugin config plumbing falls back to default configuration when parsing fails."""
+
+    bad_path = tmp_path / "golem.toml"
+    bad_path.write_text("[build\ninvalid toml [[[", encoding="utf-8")
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: bad_path)
+
+    config = _load_config_for_plugins()
+    assert config.content_dir == "content"
+
+
+def test_load_config_for_plugins_valid_file_returns_parsed_config(tmp_path, monkeypatch) -> None:
+    """Verify plugin config plumbing loads a valid configuration file when present."""
+
+    good_path = tmp_path / "golem.toml"
+    good_path.write_text('[site]\ntitle = "My Site"\n\n[build]\ncontent_dir = "content"\n', encoding="utf-8")
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: good_path)
+
+    config = _load_config_for_plugins()
+    assert config.site_title == "My Site"
+
+
+def test_golem_group_load_plugin_subcommands_uses_default_config(tmp_path, monkeypatch) -> None:
+    """Verify plugin subcommand registration tolerates a missing configuration file."""
+
+    monkeypatch.setattr("golem.cli.find_default_config_path", lambda: tmp_path / "missing.toml")
+    monkeypatch.setattr("golem.cli.load_config", lambda *args: object)
+
+    group = GolemGroup()
+    group._load_plugin_subcommands()
+
+
+def test_cli_init_prompt_abort_fallbacks(tmp_path, monkeypatch) -> None:
+    """Verify init tolerates interactive prompt aborts by falling back to defaults."""
+
+    def _aborting_prompt(*args: object, **kwargs: object) -> str:
+        raise click.Abort()
+
+    monkeypatch.setattr(click, "prompt", _aborting_prompt)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["init"])
+    assert result.exit_code == 0
+    assert "Initialization complete" in result.output
+
+
+def test_cli_init_site_profile_output_dir_override(tmp_path) -> None:
+    """Verify init accepts the site profile output directory override."""
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(main, ["init", "--profile", "site", "--output-dir", str(tmp_path / "custom-out")])
+        assert result.exit_code == 0
+
+
+def test_cli_check_verbose_flag(tmp_path) -> None:
+    """Verify check accepts the verbose flag without failing on clean input."""
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Clean\n\nContent.\n", encoding="utf-8")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["check", "-v", "-C", str(tmp_path)])
+    assert result.exit_code == 0
+
+
+def test_cli_check_missing_config_defaults_content_dir(tmp_path) -> None:
+    """Verify check defaults the content directory to docs when no config file exists."""
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "index.adoc").write_text("= Clean\n\nContent.\n", encoding="utf-8")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["check", "-C", str(tmp_path)])
+    assert result.exit_code == 0
+
+
+def test_cli_serve_missing_config_uses_fallback_configuration(tmp_path, monkeypatch) -> None:
+    """Verify serve bootstraps fallback configuration when no golem.toml is present."""
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        (Path("content")).mkdir(exist_ok=True)
+        (Path("content") / "index.adoc").write_text("= Home\n\nHello.\n", encoding="utf-8")
+
+        class StubServer:
+            def __init__(self, **kwargs: object) -> None:
+                pass
+
+            def bind(self) -> int:
+                return 8000
+
+            def run(self) -> None:
+                pass
+
+        monkeypatch.setattr("golem.server.LiveReloadServer", StubServer)
+
+        result = runner.invoke(main, ["serve"])
+        assert result.exit_code == 0
+        assert "No golem.toml found. Initializing fallback configuration..." in result.output
+
+
+def test_cli_serve_invalid_config_raises_click_exception(tmp_path, monkeypatch) -> None:
+    """Verify serve converts configuration load failures into ClickExceptions."""
+
+    def _failing_load(*args: object, **kwargs: object) -> GolemConfig:
+        raise ValueError("invalid toml")
+
+    monkeypatch.setattr("golem.cli.load_config", _failing_load)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        Path("golem.toml").write_text('[build]\ncontent_dir = "content"\noutput_dir = "dist"\n', encoding="utf-8")
+        result = runner.invoke(main, ["serve"])
+    assert result.exit_code != 0
+    assert "Configuration Error" in result.output
+
+
+def test_cli_serve_compile_error_raises_click_exception(monkeypatch) -> None:
+    """Verify serve converts build failures into ClickExceptions with diagnostics attached."""
+
+    class BoomEngine:
+        diagnostics: list[Diagnostic] = []
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def build_site(self, *args: object, **kwargs: object) -> list[object]:
+            raise RuntimeError("serve build exploded")
+
+    monkeypatch.setattr("golem.cli.BuildEngine", BoomEngine)
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["serve"])
+    assert result.exit_code != 0
+    assert "Compilation Error" in result.output
+
+
+def test_cli_build_progress_cache_messages(tmp_path):
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        result = runner.invoke(main, ["init", "--profile", "package"])
+        assert result.exit_code == 0
+        content_dir = Path("content")
+        content_dir.mkdir(exist_ok=True)
+        (content_dir / "index.adoc").write_text("= Test\n\nHello world.")
+
+        # first build – cache should be empty and progress should be shown
+        first = runner.invoke(main, ["build"])
+        assert first.exit_code == 0
+        assert "Cache is empty – rebuilding all documents from scratch." in first.output
+        assert "complete" in first.output.lower() or "%" in first.output
+
+        # second build – cache now has entries; message should change
+        second = runner.invoke(main, ["build"])
+        assert second.exit_code == 0
+        assert ("Cache has" in second.output) or ("Cache is empty" in second.output)
+
+
+def test_cli_e2e_build_incremental(tmp_path, monkeypatch):
+    """End‑to‑end test exercising the full build cycle with cache staleness."""
+    runner = CliRunner()
+    with runner.isolated_filesystem():
+        # Initialise a minimal package project
+        result = runner.invoke(main, ["init", "--profile", "package"])
+        assert result.exit_code == 0, f"init failed: {result.output}"
+
+        # Create a simple index page
+        content_dir = Path("content")
+        content_dir.mkdir(exist_ok=True)
+        (content_dir / "index.adoc").write_text("= Home\n\nHello world.", encoding="utf-8")
+
+        # First build – cache should be empty
+        res = runner.invoke(main, ["build"])
+        assert res.exit_code == 0, f"first build failed: {res.output}"
+        assert "Cache is empty" in res.output, f"expected empty cache msg, got: {res.output}"
+
+        # Output file must exist
+        out = Path("dist") / "index.html"
+        assert out.exists(), "dist/index.html not created after first build"
+
+        # Second build – cache now has entries
+        res = runner.invoke(main, ["build"])
+        assert res.exit_code == 0, f"second build failed: {res.output}"
+        assert "Cache has" in res.output, f"expected cache has msg, got: {res.output}"
+
+        # Verify incremental rebuild keeps the same file (no full rebuild needed)
+        # (we just check the file is still there and its timestamp updated)
+
+        # Edit the source and rebuild – should trigger a recompile
+        (content_dir / "index.adoc").write_text("= Home\n\nHello world modified.", encoding="utf-8")
+        res = runner.invoke(main, ["build"])
+        assert res.exit_code == 0, f"rebuild after edit failed: {res.output}"
+        # The output file should now contain the new text
+        txt = out.read_text(encoding="utf-8")
+        assert "Hello world modified." in txt, f"output not updated after edit; content: {txt[:100]}..."

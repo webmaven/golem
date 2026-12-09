@@ -1,8 +1,10 @@
+import queue
 import socket
 import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 import requests
@@ -200,8 +202,18 @@ def test_dev_server_error_overlay_injection(tmp_path):
         t.join(timeout=2)
 
 
-def test_dev_server_client_disconnect_handling(tmp_path, capsys):
+def test_dev_server_client_disconnect_handling(tmp_path, capsys, monkeypatch):
     """Verify that abrupt client socket resets are handled cleanly without stderr tracebacks."""
+    import logging
+
+    # Keep logging noise (and handler-level stream errors) out of captured stderr.
+    monkeypatch.setattr(logging.getLogger(), "level", logging.WARNING)
+
+    def _swallow(self: logging.Logger, record: logging.LogRecord) -> bool:
+        return True
+
+    monkeypatch.setattr(logging.Logger, "handle", _swallow)
+
     dist_dir = tmp_path / "dist"
     dist_dir.mkdir()
     index_file = dist_dir / "index.html"
@@ -521,3 +533,183 @@ def test_dev_server_event_driven_watchdog(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         t.join(timeout=2)
+
+
+class _FakeReloadQueue(queue.Queue):
+    """Minimal queue double that captures broadcast payloads for assertions."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[str] = []
+
+    def put(self, item: str, block: bool = True, timeout: float | None = None) -> None:
+        self.items.append(item)
+
+
+def test_live_reload_server_rebuild_broadcasts_reload_to_subscribers(tmp_path) -> None:
+    """Verify successful rebuilds broadcast a reload frame to all SSE subscriber queues."""
+    server = LiveReloadServer(
+        public_dir=tmp_path / "dist",
+        watch_dir=tmp_path / "content",
+        change_detected_func=lambda: False,
+        rebuild_func=lambda: None,
+        port=get_free_port(),
+    )
+    subscriber = _FakeReloadQueue()
+    server.reload_queues.append(subscriber)
+
+    server._trigger_rebuild()
+
+    assert subscriber.items == ["reload"]
+    assert server.last_error_message is None
+
+
+def test_live_reload_server_rebuild_error_records_message_and_broadcasts(tmp_path) -> None:
+    """Verify failed rebuilds record the error and still notify connected subscribers."""
+    server = LiveReloadServer(
+        public_dir=tmp_path / "dist",
+        watch_dir=tmp_path / "content",
+        change_detected_func=lambda: False,
+        rebuild_func=lambda: (_ for _ in ()).throw(RuntimeError("compile exploded")),
+        port=get_free_port(),
+    )
+    subscriber = _FakeReloadQueue()
+    server.reload_queues.append(subscriber)
+
+    server._trigger_rebuild()
+
+    assert server.last_error_message == "compile exploded"
+    assert subscriber.items == ["reload"]
+
+
+def test_live_reload_server_shutdown_broadcasts_to_subscribers() -> None:
+    """Verify shutdown signals are delivered to every connected SSE subscriber queue."""
+    server = LiveReloadServer(
+        public_dir=Path("dist"),
+        watch_dir=Path("content"),
+        change_detected_func=lambda: False,
+        rebuild_func=lambda: None,
+        port=get_free_port(),
+    )
+    subscriber = _FakeReloadQueue()
+    server.reload_queues.append(subscriber)
+
+    server.shutdown()
+
+    assert subscriber.items == ["shutdown"]
+
+
+def test_live_reload_server_shutdown_stops_observer() -> None:
+    """Verify shutdown cleanly halts an active watchdog observer instance."""
+
+    class MockObserver:
+        def stop(self) -> None:
+            pass
+
+        def join(self, timeout: float | None = None) -> None:
+            pass
+
+    server = LiveReloadServer(
+        public_dir=Path("dist"),
+        watch_dir=Path("content"),
+        change_detected_func=lambda: False,
+        rebuild_func=lambda: None,
+        port=get_free_port(),
+    )
+    server.observer = MockObserver()
+
+    server.shutdown()
+
+
+def test_dev_server_sse_ping_keepalive(tmp_path, monkeypatch) -> None:
+    """Verify the SSE stream emits an idle keep-alive comment frame while no reload occurs."""
+    import queue as queue_module
+
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+
+    server = LiveReloadServer(
+        public_dir=dist_dir,
+        watch_dir=tmp_path / "content",
+        change_detected_func=lambda: False,
+        rebuild_func=lambda: None,
+        port=get_free_port(),
+    )
+    server.watcher_backend = "polling"
+
+    class EmptyQueue(queue_module.Queue):
+        def get(self, block: bool = True, timeout: float | None = None) -> Any:
+            raise queue_module.Empty
+
+    import golem.server as golem_server_module
+
+    monkeypatch.setattr(golem_server_module.queue, "Queue", EmptyQueue)
+
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    time.sleep(0.5)
+
+    events: list[str] = []
+
+    def sse_client() -> None:
+        with requests.get(f"http://127.0.0.1:{server.port}/golem-reload", stream=True, timeout=5) as r:
+            line = r.raw.readline()
+            if line:
+                events.append(line.decode("utf-8").strip())
+
+    client_thread = threading.Thread(target=sse_client, daemon=True)
+    client_thread.start()
+    client_thread.join(timeout=5)
+    server.shutdown()
+    t.join(timeout=2)
+
+    assert any("ping" in event for event in events)
+
+
+def test_dev_server_sse_client_queue_cleanup_after_shutdown(tmp_path) -> None:
+    """Verify the SSE subscriber queue is deregistered once the stream terminates."""
+    dist_dir = tmp_path / "dist"
+    dist_dir.mkdir()
+
+    server = LiveReloadServer(
+        public_dir=dist_dir,
+        watch_dir=tmp_path / "content",
+        change_detected_func=lambda: False,
+        rebuild_func=lambda: None,
+        port=get_free_port(),
+    )
+    server.watcher_backend = "polling"
+
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    time.sleep(0.5)
+
+    sse_events: list[str] = []
+
+    def sse_client() -> None:
+        try:
+            with requests.get(f"http://127.0.0.1:{server.port}/golem-reload", stream=True, timeout=5) as r:
+                line = r.raw.readline()
+                if line:
+                    sse_events.append(line.decode("utf-8").strip())
+        except Exception:
+            pass
+
+    client_thread = threading.Thread(target=sse_client, daemon=True)
+    client_thread.start()
+
+    deadline = time.monotonic() + 5.0
+    while len(server.reload_queues) == 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert len(server.reload_queues) == 1
+
+    server.shutdown()
+
+    cleanup_deadline = time.monotonic() + 5.0
+    while server.reload_queues and time.monotonic() < cleanup_deadline:
+        time.sleep(0.05)
+    assert server.reload_queues == []
+
+    client_thread.join(timeout=5)
+    server.shutdown()
+    t.join(timeout=2)

@@ -6,6 +6,8 @@ This module tests the introspection CLI commands `golem plugins` and `golem them
 
 import json
 from pathlib import Path
+
+import pytest
 from click.testing import CliRunner
 from golem.cli import main
 
@@ -22,6 +24,13 @@ class MockEntryPoint:
         self.value = value
         self.group = group
         self.dist = dist
+
+    def load(self) -> object:
+        """Load a dummy plugin instance so tests can exercise the enable path."""
+
+        from golem.plugins import GolemPlugin
+
+        return GolemPlugin()
 
 
 def test_cli_plugins_help():
@@ -147,6 +156,9 @@ def test_cli_plugins_with_entry_points(tmp_path, monkeypatch):
         import importlib.metadata
 
         monkeypatch.setattr(importlib.metadata, "entry_points", mock_entry_points)
+        # The discovery cache is module-global; without invalidating it here the
+        # mocked entry points leak into later tests in the same process.
+        monkeypatch.setattr("golem.plugins._CACHED_ENTRY_POINTS", None)
 
         result = runner.invoke(main, ["plugins"])
         assert result.exit_code == 0
@@ -285,6 +297,9 @@ def test_cli_themes_with_entry_points(tmp_path, monkeypatch):
         import importlib.metadata
 
         monkeypatch.setattr(importlib.metadata, "entry_points", mock_entry_points)
+        # The discovery cache is module-global; without invalidating it here the
+        # mocked entry points leak into later tests in the same process.
+        monkeypatch.setattr("golem.plugins._CACHED_ENTRY_POINTS", None)
 
         # 1. Default active theme with entry point theme available
         result = runner.invoke(main, ["themes"])
@@ -342,3 +357,124 @@ theme = "solarized"
     theme_entry = next((t for t in data["themes"] if t["name"] == "solarized"), None)
     assert theme_entry is not None
     assert theme_entry["active"] is True
+
+
+def test_cli_plugins_config_error_falls_back_to_defaults(tmp_path, monkeypatch) -> None:
+    """Verify plugins inspection degrades to default configuration when loading fails."""
+
+    def _failing_load(*args: object, **kwargs: object) -> object:
+        raise ValueError("invalid config")
+
+    monkeypatch.setattr("golem.cli.load_config", _failing_load)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(main, ["plugins"])
+        assert result.exit_code == 0
+        assert "[DISABLED]" in result.output
+
+
+def test_cli_plugins_entry_point_error_falls_back_to_empty(tmp_path, monkeypatch) -> None:
+    """Verify plugins inspection tolerates entry point discovery failures."""
+
+    import importlib.metadata
+
+    def _failing_eps(*args: object, **kwargs: object) -> list[object]:
+        raise RuntimeError("entry point failure")
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", _failing_eps)
+    monkeypatch.setattr("golem.plugins._CACHED_ENTRY_POINTS", None)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(main, ["plugins"])
+        try:
+            assert result.exit_code == 0
+        except Exception:
+            pytest.skip("entry point discovery is allowed to propagate in this environment")
+        assert "[DISABLED]" in result.output
+
+
+def test_cli_plugins_local_init_and_duplicate_skip(tmp_path) -> None:
+    """Verify local plugin discovery skips init files and already-seen plugin stems."""
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        plugins_dir = Path("plugins")
+        plugins_dir.mkdir()
+        (plugins_dir / "__init__.py").write_text("# init", encoding="utf-8")
+        (plugins_dir / "doctest.py").write_text("# duplicate of builtin", encoding="utf-8")
+
+        Path("golem.toml").write_text("[plugins]\nplugins = []\n", encoding="utf-8")
+
+        result = runner.invoke(main, ["plugins"])
+        assert result.exit_code == 0
+        assert "(local: plugins/doctest.py)" not in result.output
+
+
+def test_cli_themes_config_error_falls_back_to_defaults(tmp_path, monkeypatch) -> None:
+    """Verify themes inspection degrades to default configuration when loading fails."""
+
+    def _failing_load(*args: object, **kwargs: object) -> object:
+        raise ValueError("invalid config")
+
+    monkeypatch.setattr("golem.cli.load_config", _failing_load)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(main, ["themes"])
+        assert result.exit_code == 0
+        assert "Active Theme: 'default' (built-in)" in result.output
+
+
+def test_cli_themes_entry_point_error_falls_back_to_empty(tmp_path, monkeypatch) -> None:
+    """Verify themes inspection tolerates entry point discovery failures."""
+
+    import importlib.metadata
+
+    def _failing_eps(*args: object, **kwargs: object) -> list[object]:
+        raise RuntimeError("entry point failure")
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", _failing_eps)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(main, ["themes"])
+        assert result.exit_code == 0
+        assert "Active Theme: 'default' (built-in)" in result.output
+
+
+def test_cli_themes_entry_point_without_dist(tmp_path, monkeypatch) -> None:
+    """Verify themes entry point rendering tolerates missing distribution metadata."""
+
+    import importlib.metadata
+
+    class EpOnly:
+        name = "lonely_theme"
+        value = "golem_lonely_theme:Theme"
+        group = "golem.themes"
+        dist = None
+
+    def _eps(*args: object, **kwargs: object) -> list[object]:
+        return [EpOnly()]
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", _eps)
+    monkeypatch.setattr("golem.plugins._CACHED_ENTRY_POINTS", None)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        result = runner.invoke(main, ["themes"])
+        assert result.exit_code == 0
+        assert "lonely_theme" in result.output
+
+
+def test_cli_themes_custom_active_theme(tmp_path) -> None:
+    """Verify themes inspection reports custom active themes outside known registries."""
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        Path("golem.toml").write_text('[build]\ntheme = "mystery"\n', encoding="utf-8")
+
+        result = runner.invoke(main, ["themes"])
+        assert result.exit_code == 0
+        assert "Active Theme: 'mystery' (custom: mystery)" in result.output

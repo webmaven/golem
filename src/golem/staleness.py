@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import asciidoctrine
 from golem.cache import BuildCache
+from golem.config import GolemConfig
 from golem.metadata import extract_metadata_from_doc
 
 if TYPE_CHECKING:
@@ -52,7 +53,7 @@ def is_partial(path: Path, content_dir: Path) -> bool:
 
     === Examples
 
-    [source,python]
+    [source,python,role="test"]
     ----
     >>> from pathlib import Path
     >>> from golem.staleness import is_partial
@@ -78,7 +79,7 @@ class StalenessTracker:
     requiring recompilation.
 
     [attributes]
-    `config` (Any):: Site configuration specifying directories and build settings.
+    `config` (GolemConfig):: Site configuration specifying directories and build settings.
     `cache` (BuildCache):: DAG compilation cache database.
     `content_dir` (Path):: Resolved absolute path to the source content directory.
     `pm` (Any):: Plugin manager instance for stale detection hooks.
@@ -111,20 +112,22 @@ class StalenessTracker:
 
     def __init__(
         self,
-        config: Any,
+        config: GolemConfig,
         cache: BuildCache,
         content_dir: Path,
         plugin_manager: Any = None,
         config_path: Path | None = None,
+        progress_callback: Any = None,
     ) -> None:
         """Initialize the staleness tracker with configuration, cache database, and content path.
 
         [parameters]
-        `config` (Any):: Site configuration specifying themes, directories, and build options.
+        `config` (GolemConfig):: Site configuration specifying themes, directories, and build options.
         `cache` (BuildCache):: DAG cache database instance.
         `content_dir` (Path):: Base path to the documentation content directory.
         `plugin_manager` (Any, optional):: Pluggy plugin manager instance. Defaults to `None`.
         `config_path` (Path | None, optional):: Path to the site configuration file. Defaults to `golem.toml`.
+        `progress_callback` (callable, optional):: Function called with (stage: str, current: int, total: int, message: str) for progress reporting. Defaults to `None`.
         """
         self.config = config
         self.cache = cache
@@ -137,6 +140,32 @@ class StalenessTracker:
             self.config_path = Path(config.config_path)
         else:
             self.config_path = Path("golem.toml")
+
+        # Resolved output directory — used to detect missing compiled HTML
+        # files so that interrupted builds (e.g. a crash during --clean)
+        # automatically resume on the next invocation.
+        self.output_dir = Path(getattr(config, "output_dir", "dist")).resolve()
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+
+        # Progress reporting callback
+        self._progress_callback = progress_callback
+
+    def _report_progress(self, stage: str, current: int, total: int, message: str) -> None:
+        """Call the user-provided progress callback if given.
+
+        Parameters
+        ----------
+        stage: str
+            The phase being reported on (e.g. "scan", "hash", ...).
+        current: int
+            Number of items processed so far for this stage.
+        total: int
+            Total number of items expected for this stage.
+        message: str
+            Human-readable description of what is being done.
+        """
+        if self._progress_callback is not None:
+            self._progress_callback(stage, current, total, message)
 
     def is_partial(self, path: Path) -> bool:
         """Check whether a path is designated as a partial within this tracker's content directory.
@@ -172,13 +201,21 @@ class StalenessTracker:
             disk_files = {str(f.resolve()) for f in self.content_dir.glob("**/*.adoc")} if self.content_dir.exists() else set()
             file_keys = cached_files | disk_files
 
-        for f_str in file_keys:
+        # Progress: building dependency graph
+        self._report_progress("depgraph", 0, len(file_keys), "Building dependency graph...")
+
+        for i, f_str in enumerate(file_keys):
             f_path = Path(f_str).resolve()
             cached_deps = self.cache.data.get("dependencies", {}).get(f_str, [])
             dep_paths = {Path(dep).resolve() for dep in cached_deps}
             forward_deps[f_path] = dep_paths
             for dep_path in dep_paths:
                 reverse_deps.setdefault(dep_path, set()).add(f_path)
+            # Report progress every 25 files
+            if (i + 1) % 25 == 0 or (i + 1) == len(file_keys):
+                self._report_progress(
+                    "depgraph", i + 1, len(file_keys), f"Building dependency graph... {i + 1}/{len(file_keys)}"
+                )
 
         return forward_deps, reverse_deps
 
@@ -216,11 +253,17 @@ class StalenessTracker:
     def _get_template_search_paths(self) -> list[Path]:
         """Collect filesystem search paths for custom, workspace theme, and built-in templates.
 
-        Resolves template search paths in priority order:
+        The returned list is ordered for lookup: for a template with a given
+        relative path, the first search directory that contains it wins.
+        Later directories only supply templates not already found in an
+        earlier (higher-precedence) directory.
+
+        Precedence order (highest first):
         1. Custom template directory (`config.templates_dir`) if configured.
         2. Workspace theme directory (`themes/<theme>`) if configured.
-        3. Built-in package theme templates (`templates/<theme>`).
-        4. Built-in package default templates (`templates/default`).
+        3. Plugin-registered template directories (asciidoctype registrations).
+        4. Built-in package theme templates (`templates/<theme>`).
+        5. Built-in package default templates (`templates/default`).
 
         [returns]
         `list[Path]`:: Ordered list of existing `Path` objects to search for templates.
@@ -242,18 +285,38 @@ class StalenessTracker:
         paths: list[Path] = []
         if hasattr(self.config, "templates_dir") and self.config.templates_dir:
             tpl_path = Path(self.config.templates_dir)
-            paths.append(tpl_path.resolve() if tpl_path.exists() else tpl_path)
+            p_res = tpl_path.resolve() if tpl_path.exists() else tpl_path
+            if p_res not in paths:
+                paths.append(p_res)
 
         if hasattr(self.config, "theme") and self.config.theme:
             theme_path = Path("themes") / self.config.theme
-            paths.append(theme_path.resolve() if theme_path.exists() else theme_path)
+            p_res = theme_path.resolve() if theme_path.exists() else theme_path
+            if p_res not in paths:
+                paths.append(p_res)
+
+        try:
+            import asciidoctype
+
+            if hasattr(asciidoctype.AsciiDoctypeRenderer, "get_registered_template_directories"):
+                for reg_path in asciidoctype.AsciiDoctypeRenderer.get_registered_template_directories():
+                    p = Path(reg_path)
+                    p_res = p.resolve() if p.exists() else p
+                    if p_res not in paths:
+                        paths.append(p_res)
+        except Exception:
+            pass
 
         pkg_theme = Path(__file__).parent / "templates" / getattr(self.config, "theme", "default")
         if pkg_theme.exists() and pkg_theme.is_dir():
-            paths.append(pkg_theme.resolve())
+            p_res = pkg_theme.resolve()
+            if p_res not in paths:
+                paths.append(p_res)
         pkg_default = Path(__file__).parent / "templates" / "default"
         if pkg_default != pkg_theme and pkg_default.exists() and pkg_default.is_dir():
-            paths.append(pkg_default.resolve())
+            p_res = pkg_default.resolve()
+            if p_res not in paths:
+                paths.append(p_res)
 
         return paths
 
@@ -301,6 +364,10 @@ class StalenessTracker:
         Iterates through template files across template search paths, mapping each
         template's relative POSIX path to its computed SHA-256 hexadecimal hash.
 
+        When the same relative template path is discovered in more than one
+        search directory, the digest is taken from the first (highest
+        precedence) directory that contains it.
+
         [returns]
         `dict[str, str]`:: Dictionary mapping relative template paths to SHA-256 digests.
 
@@ -319,10 +386,24 @@ class StalenessTracker:
         ----
         """
         current_templates: dict[str, str] = {}
+
+        # Collect all template files first for accurate progress reporting
+        all_tpl_files: list[Path] = []
+        for search_dir in self._get_template_search_paths():
+            if search_dir.exists() and search_dir.is_dir():
+                all_tpl_files.extend(f for f in search_dir.rglob("*") if f.is_file() and f.suffix in (".html", ".pt"))
+
+        total_tpls = len(all_tpl_files)
+
+        # Progress: scanning template directories
+        self._report_progress("templatescan", 0, total_tpls, "Collecting template directories...")
+
+        i = 0
         for search_dir in self._get_template_search_paths():
             if search_dir.exists() and search_dir.is_dir():
                 for tpl_file in search_dir.rglob("*"):
                     if tpl_file.is_file() and tpl_file.suffix in (".html", ".pt"):
+                        i += 1
                         try:
                             rel = tpl_file.relative_to(search_dir)
                         except ValueError:
@@ -332,7 +413,183 @@ class StalenessTracker:
                         key = rel.as_posix()
                         if key not in current_templates:
                             current_templates[key] = self.cache.get_sha256(tpl_file)
+                        # Report progress every 10 templates
+                        if i % 10 == 0 or i == total_tpls:
+                            self._report_progress(
+                                "templatescan",
+                                i,
+                                total_tpls,
+                                f"Fingerprinting templates... {i}/{total_tpls}",
+                            )
         return current_templates
+
+    def _find_deleted_files(self) -> set[str]:
+        """Identify cached file entries whose backing files no longer exist on disk.
+
+        [returns]
+        `set[str]`:: Cached absolute path strings for files deleted since the last build.
+        """
+        cached_files = set(self.cache.data.get("files", {}).keys())
+        deleted_files: set[str] = set()
+        for f_abs_str in cached_files:
+            if not Path(f_abs_str).exists():
+                deleted_files.add(f_abs_str)
+        return deleted_files
+
+    def _detect_changed_files(self, all_files: list[Path], deleted_files: set[str]) -> tuple[set[Path], set[Path]]:
+        """Compare on-disk SHA-256 digests against cached hashes and collect change sets.
+
+        [parameters]
+        `all_files` (list[Path]):: Source files evaluated for staleness changes.
+        `deleted_files` (set[str]):: Cached keys whose backing files are missing on disk.
+
+        [returns]
+        `tuple[set[Path], set[Path]]`:: Tuple of `(changed_directly, changed_docs)`. `changed_directly`
+            holds deleted paths and changed files (including partials); `changed_docs` holds only the
+            non-partial changed documents that require recompilation.
+
+        """
+        changed_directly: set[Path] = set()
+        for d in deleted_files:
+            changed_directly.add(Path(d).resolve())
+
+        changed_docs: set[Path] = set()
+        cached_files = set(self.cache.data.get("files", {}).keys())
+
+        for i, f in enumerate(all_files):
+            f_abs = f.resolve()
+            try:
+                h = self.cache.get_sha256(f)
+                cached_hash = self.cache.data.get("files", {}).get(str(f_abs))
+                if cached_hash != h:
+                    changed_directly.add(f_abs)
+                    if not self.is_partial(f):
+                        changed_docs.add(f_abs)
+            except Exception:
+                changed_directly.add(f_abs)
+                if not self.is_partial(f):
+                    changed_docs.add(f_abs)
+            # Progress for the hash check loop
+            if (i + 1) % 25 == 0 or (i + 1) == len(all_files):
+                self._report_progress("hash", i + 1, len(all_files), f"Checking file hashes... {i + 1}/{len(all_files)}")
+
+        # Check all non-adoc files listed in cached_files that are still on disk
+        cached_non_adoc = [f for f in cached_files if Path(f).suffix != ".adoc"]
+        for i, f_abs_str in enumerate(cached_non_adoc):
+            if f_abs_str in deleted_files:
+                continue
+            f_path = Path(f_abs_str).resolve()
+            try:
+                h = self.cache.get_sha256(f_path)
+                cached_hash = self.cache.data.get("files", {}).get(f_abs_str)
+                if cached_hash != h:
+                    changed_directly.add(f_path)
+            except Exception:
+                changed_directly.add(f_path)
+            if (i + 1) % 25 == 0 or (i + 1) == len(cached_non_adoc):
+                self._report_progress(
+                    "hash", i + 1, len(cached_non_adoc), f"Checking template hashes... {i + 1}/{len(cached_non_adoc)}"
+                )
+
+        return changed_directly, changed_docs
+
+    def _apply_mark_stale_hook(self, changed_directly: set[Path]) -> set[Path]:
+        """Invoke the plugin `golem_mark_stale` hook with the current change set.
+
+        [parameters]
+        `changed_directly` (set[Path]):: Files identified as changed or deleted this build cycle.
+
+        [returns]
+        `set[Path]`:: Resolved stale document paths reported by plugins that were accepted.
+
+        """
+        marked: set[Path] = set()
+        if self.pm:
+            for plugin in self.pm.get_plugins():
+                if hasattr(plugin, "cache") and getattr(plugin, "cache", None) is None:
+                    plugin.cache = self.cache
+            results = self.pm.hook.golem_mark_stale(
+                changed_files=list(changed_directly),
+                cache_metadata=self.cache.data.get("metadata", {}),
+            )
+            for res in results:
+                if res and isinstance(res, list):
+                    for path in res:
+                        path_p = Path(path).resolve()
+                        if path_p.exists() and not self.is_partial(path_p):
+                            marked.add(path_p)
+        return marked
+
+    def _detect_global_changes(self, commit: bool) -> tuple[bool, bool, set[str]]:
+        """Detect global configuration and template changes since the previous build.
+
+        [parameters]
+        `commit` (bool, optional):: Whether to persist updated template digests into the cache. Defaults to `True`.
+
+        [returns]
+        `tuple[bool, bool, set[str]]`:: Tuple of `(global_changed, templates_changed, changed_granular_nodes)`.
+            `global_changed` reports whether the site configuration or a master layout template changed;
+            `templates_changed` reports whether any template digest differed; `changed_granular_nodes` holds
+            stems of changed component templates requiring granular invalidation.
+
+        """
+        global_changed = False
+        if self.config_path.exists():
+            h_config = self.cache.get_sha256(self.config_path)
+            cached_config = self.cache.data.get("meta", {}).get("config_file")
+            if cached_config != h_config:
+                global_changed = True
+                if commit:
+                    self.cache.data.setdefault("meta", {})["config_file"] = h_config
+
+        current_templates = self._get_template_fingerprints()
+
+        cached_templates = self.cache.data.get("meta", {}).get("theme_templates")
+        if cached_templates is None and "skeleton_pt" in self.cache.data.get("meta", {}):
+            cached_templates = {"skeleton.pt": self.cache.data["meta"]["skeleton_pt"]}
+
+        templates_changed = False
+        master_layout_keys = {"skeleton.pt", "page.pt", "layout.pt", "skeleton.html", "page.html", "layout.html"}
+        master_layout_stems = {"skeleton", "page", "layout"}
+        changed_granular_nodes: set[str] = set()
+
+        if cached_templates is not None:
+            all_tpl_keys = set(cached_templates.keys()) | set(current_templates.keys())
+            for tpl_key in all_tpl_keys:
+                old_h = cached_templates.get(tpl_key)
+                new_h = current_templates.get(tpl_key)
+                if old_h != new_h:
+                    templates_changed = True
+                    stem = Path(tpl_key).stem.lower()
+                    if tpl_key in master_layout_keys or stem in master_layout_stems:
+                        global_changed = True
+                    else:
+                        changed_granular_nodes.add(stem)
+        elif self.cache.data.get("files"):
+            templates_changed = True
+            if current_templates:
+                global_changed = True
+
+        if commit:
+            self.cache.data.setdefault("meta", {})["theme_templates"] = current_templates
+
+        return global_changed, templates_changed, changed_granular_nodes
+
+    def _purge_deleted_files(self, deleted_files: set[str]) -> None:
+        """Remove deleted file entries from the DAG cache database.
+
+        [parameters]
+        `deleted_files` (set[str]):: Cached keys of files that no longer exist on disk.
+
+        [returns]
+        `None`:: Cache entries for deleted files are dropped and the cache is persisted.
+
+        """
+        for d in deleted_files:
+            self.cache.data.get("files", {}).pop(d, None)
+            self.cache.data.get("dependencies", {}).pop(d, None)
+            self.cache.data.get("metadata", {}).pop(d, None)
+        self.cache.save_cache()
 
     def get_outdated_files(
         self,
@@ -380,109 +637,64 @@ class StalenessTracker:
         if not self.content_dir.exists():
             return outdated
 
-        # 1. Get all actual files present on disk
         if adoc_files is not None:
             all_files = list(adoc_files)
         else:
             all_files = list(self.content_dir.glob("**/*.adoc"))
 
-        # 2. Identify deleted files (present in cache but missing from disk)
-        cached_files = set(self.cache.data.get("files", {}).keys())
-        deleted_files = set()
-        for f_abs_str in cached_files:
-            if not Path(f_abs_str).exists():
-                deleted_files.add(f_abs_str)
+        # Progress: scanning source files
+        self._report_progress("scan", 0, len(all_files), "Scanning source files...")
 
-        changed_directly: set[Path] = set()
+        deleted_files = self._find_deleted_files()
 
-        # Mark deleted files as directly changed to trigger parent invalidation
-        for d in deleted_files:
-            changed_directly.add(Path(d).resolve())
+        # Progress: detecting changed files (hash comparison)
+        self._report_progress("hash", 0, len(all_files), "Checking file hashes against cache...")
+        changed_directly, changed_docs = self._detect_changed_files(all_files, deleted_files)
+        outdated |= changed_docs
 
-        # 3. Map current file hashes and identify immediately changed files
-        for f in all_files:
-            f_abs = f.resolve()
-            try:
-                h = self.cache.get_sha256(f)
-                cached_hash = self.cache.data.get("files", {}).get(str(f_abs))
-                if cached_hash != h:
-                    changed_directly.add(f_abs)
-                    if not self.is_partial(f):
-                        outdated.add(f_abs)
-            except Exception:
-                changed_directly.add(f_abs)
-                if not self.is_partial(f):
-                    outdated.add(f_abs)
-
-        # Check all non-adoc files listed in cached_files that are still on disk
-        for f_abs_str in cached_files:
-            if f_abs_str in deleted_files:
-                continue
-            f_path = Path(f_abs_str).resolve()
-            if f_path.suffix != ".adoc":
+        # Progress: checking for missing output files
+        self._report_progress("output", 0, len(all_files), "Verifying output files...")
+        # Detect documents whose compiled HTML output is missing from
+        # output_dir.  This enables automatic recovery after interrupted
+        # builds: if `golem build --clean` crashes part-way through, the
+        # cache contains entries only for pages that finished writing, and
+        # the remaining pages have no .html file on disk.  Without this
+        # check the next `golem build` would report "up to date" and
+        # leave the site half-built.
+        if self.output_dir.exists():
+            for i, f in enumerate(all_files):
+                if self.is_partial(f):
+                    continue
                 try:
-                    h = self.cache.get_sha256(f_path)
-                    cached_hash = self.cache.data.get("files", {}).get(f_abs_str)
-                    if cached_hash != h:
-                        changed_directly.add(f_path)
-                except Exception:
-                    changed_directly.add(f_path)
+                    rel_path = f.resolve().relative_to(self.content_dir)
+                except ValueError:
+                    continue
+                expected_out = self.output_dir / rel_path.with_suffix(".html")
+                if not expected_out.exists():
+                    outdated.add(f.resolve())
+                # Report progress every 25 files or so
+                if i % 25 == 0:
+                    self._report_progress(
+                        "output", i + 1, len(all_files), f"Verifying output files... ({i + 1}/{len(all_files)})"
+                    )
+        else:
+            # Output directory does not exist at all — every non-partial
+            # document needs to be compiled.
+            for f in all_files:
+                if not self.is_partial(f):
+                    outdated.add(f.resolve())
 
+        # Progress: applying plugin stale hooks
+        self._report_progress("hooks", 0, 1, "Applying plugin invalidation hooks...")
         if self.pm:
-            for plugin in self.pm.get_plugins():
-                if hasattr(plugin, "cache") and getattr(plugin, "cache", None) is None:
-                    plugin.cache = self.cache
-            results = self.pm.hook.golem_mark_stale(
-                changed_files=list(changed_directly),
-                cache_metadata=self.cache.data.get("metadata", {}),
-            )
-            for res in results:
-                if res and isinstance(res, list):
-                    for path in res:
-                        path_p = Path(path).resolve()
-                        if path_p.exists() and not self.is_partial(path_p):
-                            outdated.add(path_p)
-                            changed_directly.add(path_p)
+            marked = self._apply_mark_stale_hook(changed_directly)
+            if marked:
+                outdated |= marked
+                changed_directly |= marked
 
-        # Check if the global config file or layout template has changed.
-        global_changed = False
-
-        if self.config_path.exists():
-            h_config = self.cache.get_sha256(self.config_path)
-            cached_config = self.cache.data.get("meta", {}).get("config_file")
-            if cached_config != h_config:
-                global_changed = True
-                if commit:
-                    self.cache.data.setdefault("meta", {})["config_file"] = h_config
-
-        # Check theme and layout templates
-        current_templates = self._get_template_fingerprints()
-
-        cached_templates = self.cache.data.get("meta", {}).get("theme_templates")
-        if cached_templates is None and "skeleton_pt" in self.cache.data.get("meta", {}):
-            cached_templates = {"skeleton.pt": self.cache.data["meta"]["skeleton_pt"]}
-
-        templates_changed = False
-        master_layout_keys = {"skeleton.pt", "page.pt", "layout.pt", "skeleton.html", "page.html", "layout.html"}
-        master_layout_stems = {"skeleton", "page", "layout"}
-        changed_granular_nodes: set[str] = set()
-
-        if cached_templates is not None:
-            all_tpl_keys = set(cached_templates.keys()) | set(current_templates.keys())
-            for tpl_key in all_tpl_keys:
-                old_h = cached_templates.get(tpl_key)
-                new_h = current_templates.get(tpl_key)
-                if old_h != new_h:
-                    templates_changed = True
-                    stem = Path(tpl_key).stem.lower()
-                    if tpl_key in master_layout_keys or stem in master_layout_stems:
-                        global_changed = True
-                    else:
-                        changed_granular_nodes.add(stem)
-        elif self.cache.data.get("files"):
-            templates_changed = True
-            if current_templates:
-                global_changed = True
+        # Progress: detecting global/template changes
+        self._report_progress("templates", 0, 1, "Checking templates and configuration...")
+        global_changed, templates_changed, changed_granular_nodes = self._detect_global_changes(commit=commit)
 
         if changed_granular_nodes:
             for f_abs_str, meta in self.cache.data.get("metadata", {}).items():
@@ -495,20 +707,13 @@ class StalenessTracker:
                 if node_types is None or any(node in node_types for node in changed_granular_nodes):
                     outdated.add(f_path)
 
-        if commit:
-            self.cache.data.setdefault("meta", {})["theme_templates"] = current_templates
-
         # If a global layout or config changed, we must mark all existing non-partial .adoc documents as outdated!
         if global_changed:
             logging.info("[StalenessTracker] Global configuration or template change detected. Invalidating all pages...")
             outdated.update(f.resolve() for f in all_files if not self.is_partial(f))
             # Short-circuit and return full re-build
             if commit and (deleted_files or global_changed or templates_changed):
-                for d in deleted_files:
-                    self.cache.data.get("files", {}).pop(d, None)
-                    self.cache.data.get("dependencies", {}).pop(d, None)
-                    self.cache.data.get("metadata", {}).pop(d, None)
-                self.cache.save_cache()
+                self._purge_deleted_files(deleted_files)
             return outdated
 
         # 4. Re-verify the DAG: resolve reverse dependencies (parent links)
@@ -529,11 +734,7 @@ class StalenessTracker:
 
         # 5. Purge deleted files from the cache database
         if commit and (deleted_files or global_changed or templates_changed):
-            for d in deleted_files:
-                self.cache.data.get("files", {}).pop(d, None)
-                self.cache.data.get("dependencies", {}).pop(d, None)
-                self.cache.data.get("metadata", {}).pop(d, None)
-            self.cache.save_cache()
+            self._purge_deleted_files(deleted_files)
 
         return outdated
 
@@ -595,7 +796,6 @@ class StalenessTracker:
         self.cache.data.setdefault("metadata", {})[p_abs] = meta
         if included_files is not None:
             unique_deps = list(dict.fromkeys(str(Path(f).resolve()) for f in included_files))
-            self.cache.data.setdefault("dependencies", {})[p_abs] = unique_deps
         else:
             deps: list[str] = []
             try:
@@ -610,7 +810,15 @@ class StalenessTracker:
 
             # De-duplicate and make sure all are absolute paths as strings
             unique_deps = list(dict.fromkeys(str(Path(d).resolve()) for d in deps))
-            self.cache.data.setdefault("dependencies", {})[p_abs] = unique_deps
+
+        # Re-derive the include dependencies and merge in any Python module
+        # dependencies previously recorded for this document (e.g. by the apidoc
+        # plugin's `golem.apidoc::` macro transformer) so module edits keep
+        # invalidating the document (#36).
+        existing_deps = self.cache.data.get("dependencies", {}).get(p_abs, [])
+        module_deps = [d for d in existing_deps if Path(d).suffix != ".adoc"]
+        unique_deps = list(dict.fromkeys([*unique_deps, *module_deps]))
+        self.cache.data.setdefault("dependencies", {})[p_abs] = unique_deps
 
         # Compute and record the SHA-256 hashes for all of the dependency files as well!
         for dep in unique_deps:

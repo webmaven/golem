@@ -16,6 +16,8 @@ A Golem theme is a self-contained directory containing layout templates and stat
 3. *Packaged Plugin Theme*: Discovered via Python package entry points in the `golem.themes` group.
 4. *Built-in Default Theme*: Shipped directly inside the `golem` package at `src/golem/templates/default/skeleton.pt`.
 
+Template precedence is strict: an explicit custom template in `templates_dir` always wins over any theme or plugin-provided template of the same path. When two sources provide templates with identical names, the custom `templates_dir` copy is used during fingerprinting and rendering, so editing a custom template invalidates exactly the dependent documents.
+
 === Standard Theme Directory Structure
 
 .Standard Theme Files

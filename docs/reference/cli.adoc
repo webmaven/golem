@@ -28,7 +28,7 @@ golem init [--profile=<package|site|book|simple>] [--output-dir=<dir>] [-C <dir>
 
 == `golem new`
 
-Generate a new `.adoc` document skeleton with pre-filled metadata headers (`:golem-type:`, `:author:`, `:date:`).
+Generate new documentation content skeletons. Document scaffolding fills in pre-populated metadata headers (`:golem-type:`, `:author:`, `:date:`); theme and plugin scaffolding create new theme and plugin skeletons.
 
 .Terminal
 [source,bash]
@@ -40,6 +40,38 @@ golem new <doc_type> <TITLE> [-C <dir>]
 * `TITLE`: Title of the document to create. Converted to a clean kebab-case filename (e.g. `hello-world.adoc`).
 * `-C, --directory`: Working directory context.
 
+=== `golem new theme <name>`
+
+Scaffold a complete custom theme with Chameleon layout templates, static styles, and configuration wiring.
+
+.Terminal
+[source,bash]
+----
+golem new theme <name> [-C <dir>]
+----
+
+* `name`: Theme name or slug (e.g. `solar-flare`). Converted to a kebab-case theme directory under `themes/`.
+* `-C, --directory`: Working directory context.
+
+The scaffolded theme creates a `themes/<name>/` directory containing Chameleon templates (`skeleton.pt`, `page.pt`, `layout.pt`, with optional overrides under `templates/`), static assets (`static/css/<name>.css`, `static/css/theme.css`), plus `theme.toml` and `README.md`.
+
+To activate the scaffolded theme, set `theme = "<name>"` in the `[build]` section of `golem.toml` (or `[tool.golem.build]` in `pyproject.toml`).
+
+=== `golem new plugin <name>`
+
+Scaffold a local Python plugin module implementing the Golem lifecycle hooks.
+
+.Terminal
+[source,bash]
+----
+golem new plugin <name> [-C <dir>]
+----
+
+* `name`: Plugin name (e.g. `seo-enhancer`). Converted to a snake_case Python module name (e.g. `seo-enhancer` → `seo_enhancer.py`).
+* `-C, --directory`: Working directory context.
+
+The scaffolded module includes `@hookimpl` implementations for the core lifecycle hooks (e.g. `on_build_start`, `on_template_context`).
+
 == `golem build`
 
 Compile AsciiDoc source files into static HTML via incremental DAG caching.
@@ -47,15 +79,27 @@ Compile AsciiDoc source files into static HTML via incremental DAG caching.
 .Terminal
 [source,bash]
 ----
-golem build [--config=<path>] [--clean] [--strict] [-v] [-q] [-C <dir>]
+golem build [--config=<path>] [--clean] [--partial <path>...] [--strict] [-v] [-q] [-C <dir>]
 ----
 
 * `--config`: Path to primary configuration file (default: `golem.toml` or `pyproject.toml`).
 * `--clean`: Purge `.golem/cache.json` and output directory prior to building.
+* `--partial <path>...`: Rebuild only the specified file or directory paths without wiping other outputs (can specify multiple paths, e.g. `--partial content/guide.adoc content/section`). Mutually exclusive with `--clean`.
 * `--strict`: Treat warnings as fatal errors (exit code 1) for CI pipelines.
 * `-v, --verbose`: Enable verbose debug logging output.
 * `-q, --quiet`: Silence non-error compilation output.
 * `-C, --directory`: Working directory context.
+
+The build command prints a short cache status line before compilation begins:
+
+* `Cache is empty – rebuilding all documents from scratch.` — first build or cache was cleared with `--clean`.
+* `Cache has N entries – only rebuilding changed files.` — incremental rebuild with a populated cache.
+
+While documents compile, each page prints an in-place progress line that overwrites the previous one (unless `--quiet` is set), for example:
+
+`[content/index.adoc] -> index.html (42.3% complete, 3.2s)`
+
+The percentage is the count of documents finished so far; the elapsed time is wall‑clock seconds since the start of the build. A blank line is printed after the final document so the summary line (`Compilation finished. Built X pages in Y.YYs.`) starts on its own line.
 
 == `golem serve`
 

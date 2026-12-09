@@ -15,6 +15,7 @@ Configuration options can be organized in `golem.toml` or `pyproject.toml`:
 `[build]` / `[tool.golem.build]`:: Configures build settings including `content_dir`, `output_dir`, `theme`, `templates_dir`, `static_dir`, `plugins_dir`, and `strict` mode.
 `[navigation]` / `[tool.golem.navigation]`:: Declares custom navigation order and page lists via `nav`.
 `[api]` / `[tool.golem.api]`:: Configures API documentation generation including target `packages`, `output_dir`, and `docstring_style`.
+`[doctest]` / `[tool.golem.doctest]`:: Configures doctest source directories to scan via `source_dirs` for non-API Python docstring doctests.
 `[plugins]` / `[tool.golem.plugins]`:: Declares plugin extensions via `plugins` or `enabled` lists.
 
 Flattened keys directly under `[tool.golem]` in `pyproject.toml` or top-level keys in `golem.toml` are also supported.
@@ -33,7 +34,7 @@ except ImportError:
     import tomli as tomllib  # type: ignore[import-not-found,no-redef]
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 
 @dataclass
@@ -58,8 +59,14 @@ class GolemConfig:
     `plugins_dir` (str):: Directory path containing custom plugin definitions. Defaults to `"plugins"`.
     `plugins` (list[str]):: List of enabled plugin module names or paths. Defaults to `[]`.
     `api_packages` (list[str]):: List of Python package or module names to document. Defaults to `[]`.
+    `doctest_source_dirs` (list[str]):: Explicit source directories to scan for Python docstring doctests (for non-API use cases). Defaults to `[]`.
     `api_output_dir` (str):: Output subdirectory within `output_dir` for generated API reference docs. Defaults to `"api"`.
     `api_docstring_style` (str):: Docstring parser style (`"auto"`, `"asciidoc"`, `"google"`, `"numpy"`, or `"sphinx"`). Defaults to `"auto"`.
+    `api_source_drawers_in_sidebars` (bool):: Whether API source drawers render inside the split-screen sidebar track. Defaults to `False`.
+    `intersphinx_mapping` (dict[str, tuple[str, str]]):: Intersphinx inventory mappings:
+        inventory name → (inventory URL, local inventory path or empty string).
+        Defaults to `{}`. Used to link type tokens to external documentation
+        (e.g. Python stdlib) via `objects.inv` files. Defaults to `{}`.
     `config_path` (str | None):: Absolute path to the resolved configuration file used. Defaults to `None`.
     """
 
@@ -79,8 +86,13 @@ class GolemConfig:
     api_packages: list[str] = field(default_factory=list)
     api_output_dir: str = "api"
     api_docstring_style: str = "auto"
+    api_source_drawers_in_sidebars: bool = False
+    doctest_source_dirs: list[str] = field(default_factory=list)
+    intersphinx_mapping: dict[str, tuple[str, str]] = field(default_factory=dict)
     config_path: str | None = None
     plugin_configs: dict[str, Any] = field(default_factory=dict)
+
+    max_resolve_depth: Optional[int] = None
 
 
 def find_default_config_path() -> Path:
@@ -160,6 +172,39 @@ def _parse_plugins(raw_plugins: Any) -> list[str] | None:
     return None
 
 
+def _parse_bool(source: Any, *fallbacks: Any, default: bool = False) -> bool:
+    """Parse a boolean configuration value with fallbacks.
+
+    [parameters]
+    `source` (Any):: Raw boolean configuration value.
+
+    `fallbacks` (Any):: Alternate configuration locations, in priority order.
+
+    [returns]
+    `bool`:: Parsed boolean; `default` when no value is set.
+    """
+    value: Any = source
+    for fallback in fallbacks:
+        if value is None:
+            value = fallback
+    return bool(value if value is not None else default)
+
+
+def _parse_optional_int(*values: Any) -> Optional[int]:
+    """Return the first non-None value coerced to ``int``.
+
+    [parameters]
+    `*values` (Any):: Candidate configuration values in priority order.
+
+    [returns]
+    `Optional[int]`:: The first non-None value as an int, or `None` when unset.
+    """
+    for value in values:
+        if value is not None:
+            return int(value)
+    return None
+
+
 def _parse_api_packages(raw_packages: Any) -> list[str]:
     """Parse raw API package configuration into a list of package or module names.
 
@@ -186,6 +231,49 @@ def _parse_api_packages(raw_packages: Any) -> list[str]:
                 parsed.append(str(item))
         return parsed
     return []
+
+
+def _parse_str_list(raw: Any) -> list[str]:
+    """Parse a raw string or list-of-strings config value into a list of strings.
+
+    Accepts single strings, lists of strings, or None. Defaults to empty list if unspecified.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        return [raw]
+    if isinstance(raw, list):
+        return [str(item) for item in raw]
+    return []
+
+
+def _parse_intersphinx_mapping(raw_mapping: Any) -> dict[str, tuple[str, str]]:
+    """Parse raw intersphinx mapping configuration into a dict of name → (url, local_path).
+
+    Accepts a dict where each value is a list/tuple of [inventory_url, local_inventory_path]
+    or a single string (inventory URL only, no local path).
+
+    [parameters]
+    `raw_mapping` (Any):: Raw intersphinx mapping from TOML configuration.
+
+    [returns]
+    `dict[str, tuple[str, str]]`:: Mapping of inventory name → (inventory_url, local_path).
+    """
+    if raw_mapping is None:
+        return {}
+    if not isinstance(raw_mapping, dict):
+        return {}
+    parsed: dict[str, tuple[str, str]] = {}
+    for name, value in raw_mapping.items():
+        if isinstance(value, str):
+            parsed[str(name)] = (value, "")
+        elif isinstance(value, (list, tuple)) and len(value) >= 1:
+            url = str(value[0])
+            local = str(value[1]) if len(value) > 1 else ""
+            parsed[str(name)] = (url, local)
+        else:
+            parsed[str(name)] = (str(value), "")
+    return parsed
 
 
 def _resolve_plugins_raw(section: dict[str, Any]) -> Any:
@@ -220,6 +308,7 @@ def _extract_config_values(section: dict[str, Any], root: dict[str, Any]) -> dic
     build = section.get("build", {}) if isinstance(section.get("build"), dict) else {}
     nav = section.get("navigation", {}) if isinstance(section.get("navigation"), dict) else {}
     api = section.get("api", {}) if isinstance(section.get("api"), dict) else {}
+    doctest = section.get("doctest", {}) if isinstance(section.get("doctest"), dict) else {}
 
     return {
         "site_title": (
@@ -247,6 +336,22 @@ def _extract_config_values(section: dict[str, Any], root: dict[str, Any]) -> dic
         "api_docstring_style": (
             api.get("docstring_style") or api.get("api_docstring_style") or section.get("api_docstring_style") or "auto"
         ),
+        "api_source_drawers_in_sidebars": _parse_bool(
+            api.get("source_drawers_in_sidebars"),
+            api.get("api_source_drawers_in_sidebars"),
+            section.get("source_drawers_in_sidebars"),
+            section.get("api_source_drawers_in_sidebars"),
+            default=False,
+        ),
+        "doctest_source_dirs": _parse_str_list(doctest.get("source_dirs")),
+        "max_resolve_depth": _parse_optional_int(
+            build.get("max_resolve_depth"),
+            api.get("max_resolve_depth"),
+            api.get("api_max_resolve_depth"),
+            section.get("max_resolve_depth"),
+            section.get("api_max_resolve_depth"),
+        ),
+        "intersphinx_mapping": _parse_intersphinx_mapping(api.get("intersphinx") or {}),
     }
 
 

@@ -13,7 +13,8 @@ import copy
 import html
 import json
 import logging
-from typing import Any, Callable, Optional, Sequence, Union
+from collections.abc import Callable, Sequence
+from typing import Any
 
 import asciidoctrine  # type: ignore[import-untyped]
 from asciidoctrine.resolver import ASGResolver  # type: ignore[import-untyped]
@@ -83,7 +84,7 @@ def _strip_view_attributes(node: Any) -> None:
             _strip_view_attributes(child)
 
 
-def parse_views_attribute(attributes: Optional[dict[str, Any]]) -> list[str]:
+def parse_views_attribute(attributes: dict[str, Any] | None) -> list[str]:
     """Extract and normalize requested view identifiers from node attributes.
 
     Inspects the provided attributes mapping for any of the supported alias keys
@@ -121,10 +122,10 @@ def parse_views_attribute(attributes: Optional[dict[str, Any]]) -> list[str]:
 
 def generate_asciidoc_views(
     code_text: str,
-    views: Union[str, Sequence[str]],
-    highlighter: Optional[Callable[[str, str], Optional[str]]] = None,
-    renderer_func: Optional[Union[BodyRendererProtocol, Callable[..., str]]] = None,
-    renderer: Optional[Union[BodyRendererProtocol, Callable[..., str]]] = None,
+    views: str | Sequence[str],
+    highlighter: Callable[[str, str], str | None] | None = None,
+    renderer_func: BodyRendererProtocol | Callable[..., str] | None = None,
+    renderer: BodyRendererProtocol | Callable[..., str] | None = None,
     source_language: str = "asciidoc",
 ) -> list[dict[str, str]]:
     """Synthesize multi-representation derived views for an AsciiDoc snippet.
@@ -138,7 +139,7 @@ def generate_asciidoc_views(
     [parameters]
     `code_text` (str):: Raw AsciiDoc source snippet to compile.
     `views` (str | Sequence[str]):: Comma-separated string or sequence of requested view names.
-    `highlighter` (Callable[[str, str], Optional[str]] | None, optional):: Syntax highlighter callable. Defaults to `None`.
+    `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
     `renderer_func` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation. Defaults to `None`.
     `renderer` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation alias. Defaults to `None`.
     `source_language` (str, optional):: Declared language of the source snippet for syntax highlighting. Defaults to `"asciidoc"`.
@@ -166,9 +167,9 @@ def generate_asciidoc_views(
         active_renderer = get_default_renderer()
 
     # Cached intermediate representations
-    asg_obj: Optional[Any] = None
-    asg_dict: Optional[dict[str, Any]] = None
-    rendered_html_str: Optional[str] = None
+    asg_obj: Any = None
+    asg_dict: dict[str, Any] | None = None
+    rendered_html_str: str | None = None
 
     def _get_asg() -> tuple[Any, dict[str, Any]]:
         nonlocal asg_obj, asg_dict
@@ -276,15 +277,15 @@ def generate_asciidoc_views(
 
 def extract_listing_views(
     node: dict[str, Any],
-    highlighter: Optional[Callable[[str, str], Optional[str]]] = None,
-    renderer_func: Optional[Union[BodyRendererProtocol, Callable[..., str]]] = None,
-    renderer: Optional[Union[BodyRendererProtocol, Callable[..., str]]] = None,
+    highlighter: Callable[[str, str], str | None] | None = None,
+    renderer_func: BodyRendererProtocol | Callable[..., str] | None = None,
+    renderer: BodyRendererProtocol | Callable[..., str] | None = None,
 ) -> list[dict[str, str]]:
     """Extract requested derived views from an ASG listing block node.
 
     [parameters]
     `node` (dict[str, Any]):: ASG listing node dictionary.
-    `highlighter` (Callable[[str, str], Optional[str]] | None, optional):: Syntax highlighter callable. Defaults to `None`.
+    `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
     `renderer_func` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation. Defaults to `None`.
     `renderer` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation alias. Defaults to `None`.
 

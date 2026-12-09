@@ -1,0 +1,1 @@
+<details class="docstring-fold"><summary tal:content="python: node.get('attributes', {}).get('docstring-marker') or 'Docstring (1 line)'"></summary><tal:block tal:repeat="block node.get('blocks', [])" tal:replace="structure renderer.render(block, ctx)" /></details>

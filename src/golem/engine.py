@@ -40,10 +40,13 @@ The compilation pipeline proceeds through sequential phases:
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import logging
+import time
 from pathlib import Path
 from typing import Any
+from collections.abc import Sequence
 
 import asciidoctrine
 from asciidoctrine.nodes import Document, Node
@@ -71,7 +74,7 @@ from golem.renderer import (
 from golem.staleness import StalenessTracker, is_partial
 from golem.templates import PageCompiler
 
-__all__ = ["BuildEngine", "GolemEngine"]
+__all__ = ["BuildEngine"]
 
 
 def _invoke_build_start_hook(impl: Any, config: GolemConfig) -> None:
@@ -91,26 +94,40 @@ def _invoke_build_start_hook(impl: Any, config: GolemConfig) -> None:
         impl.function()
 
 
-def _invoke_doc_hook(impl: Any, arg_name: str, arg_val: Any, doc_path: Path) -> Any:
+def _invoke_doc_hook(
+    impl: Any,
+    arg_name: str,
+    arg_val: Any,
+    doc_path: Path,
+    cache: BuildCache | None = None,
+    strict: bool = False,
+) -> Any:
     """Invoke document hook implementation with Pluggy argument filtering."""
-    hook_kwargs: dict[str, Any] = {arg_name: arg_val}
-    has_doc_path = "doc_path" in getattr(impl, "argnames", ()) or "doc_path" in getattr(impl, "kwargnames", ())
-    if not has_doc_path:
-        fn = getattr(impl, "function", None)
+
+    def _accepts(name: str) -> bool:
+        if name in (getattr(impl, "argnames", None) or ()) or name in (getattr(impl, "kwargnames", None) or ()):
+            return True
+        fn: Any = getattr(impl, "function", None)
         code = getattr(fn, "__code__", None)
-        if code and (code.co_flags & inspect.CO_VARKEYWORDS):
-            has_doc_path = True
-        elif fn is not None and not code:
+        if code is not None and (code.co_flags & inspect.CO_VARKEYWORDS):
+            return True
+        if fn is None or code is None:
             try:
                 sig = inspect.signature(fn)
-                has_doc_path = "doc_path" in sig.parameters or any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-                )
+                if name in sig.parameters:
+                    return True
+                return any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
             except (ValueError, TypeError):
-                pass
+                return False
+        return False
 
-    if has_doc_path:
+    hook_kwargs: dict[str, Any] = {arg_name: arg_val}
+    if _accepts("doc_path"):
         hook_kwargs["doc_path"] = doc_path
+    if _accepts("cache"):
+        hook_kwargs["cache"] = cache
+    if _accepts("strict"):
+        hook_kwargs["strict"] = strict
     return impl.function(**hook_kwargs)
 
 
@@ -147,7 +164,20 @@ class BuildEngine:
     ----
     """
 
-    def __init__(self, config: GolemConfig, cache_file: Path | None = None) -> None:
+    config: GolemConfig
+    content_dir: Path
+    config_path: Path
+    cache_file: Path
+    cache: BuildCache
+    pm: Any
+    staleness_tracker: StalenessTracker
+    compiler: PageCompiler
+    nav_builder: NavigationBuilder
+    diagnostics: list[Diagnostic]
+    _nav_tree_cache: list[dict[str, Any]] | None
+    _asg_cache: dict[str, tuple[str, Node, list[str]]]
+
+    def __init__(self, config: GolemConfig, cache_file: Path | None = None, progress_callback: Any = None) -> None:
         """Initialize the build engine with configuration and cache storage.
 
         Resolves content and configuration paths, loads existing cache records,
@@ -156,6 +186,7 @@ class BuildEngine:
         [parameters]
         `config` (GolemConfig):: Site configuration specifying directories, theme, and build parameters.
         `cache_file` (Path | None, optional):: Explicit path to the DAG cache file. Defaults to `<content_dir>/../.golem/cache.json`.
+        `progress_callback` (callable, optional):: Function called with (stage: str, current: int, total: int, message: str) for progress reporting. Defaults to `None`.
         """
         self.config = config
         self.content_dir = Path(config.content_dir).resolve()
@@ -169,6 +200,8 @@ class BuildEngine:
         asg_spec = getattr(getattr(self.pm.hook, "on_asg_created", None), "spec", None)
         if asg_spec and "doc_path" not in asg_spec.argnames:
             asg_spec.argnames = (*asg_spec.argnames, "doc_path")
+        if asg_spec and "strict" not in asg_spec.argnames:
+            asg_spec.argnames = (*asg_spec.argnames, "strict")
         self._inject_plugin_cache()
 
         self.staleness_tracker = StalenessTracker(
@@ -177,6 +210,7 @@ class BuildEngine:
             content_dir=self.content_dir,
             plugin_manager=self.pm,
             config_path=self.config_path,
+            progress_callback=progress_callback,
         )
         self.compiler = PageCompiler(config)
         self.nav_builder = NavigationBuilder(
@@ -187,6 +221,7 @@ class BuildEngine:
         )
         self.diagnostics: list[Diagnostic] = []
         self._nav_tree_cache: list[dict[str, Any]] | None = None
+        self._asg_cache: dict[str, tuple[str, Node, list[str]]] = {}
 
     def _inject_plugin_cache(self) -> None:
         """Inject the BuildCache instance into registered plugins that accept it."""
@@ -269,13 +304,175 @@ class BuildEngine:
             self._nav_tree_cache = self.nav_builder.discover_navigation()
         return self._nav_tree_cache
 
-    def build_site(self, partial_target: Path | str | None = None) -> list[Path]:
+    def _extract_page_title(self, asg: Node, doc_path: Path) -> str:
+        """Extract the page title used for layout framing (``<title>`` and ``<h1>``).
+
+        Resolution order:
+
+        1. The typed Document ``header`` title (explicit ``= Title`` in AsciiDoc).
+        2. The module name for API-generated pages (documents emitted under the
+           configured API output directory by the ``apidoc`` plugin).
+        3. The first section heading found in the ASG body (hand-authored docs).
+        4. The Document-level ``title`` attribute.
+        5. A generic fallback string.
+
+        API-generated module pages intentionally prefer the module name over the first
+        content heading: the module name is the page title and its docstring/member
+        headings render as the page title's children (H2+), so falling back to the first
+        section would duplicate or mis-frame the page.
+        """
+        title_str = ""
+        header = getattr(asg, "header", None)
+        if header and getattr(header, "title", None):
+            t = header.title
+            if hasattr(t, "inlines") and t.inlines:
+                title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
+            elif isinstance(t, list) and t:
+                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
+            elif isinstance(t, str):
+                title_str = t
+        if not title_str:
+            module_name = self._api_module_name_from_doc_path(doc_path)
+            if module_name:
+                title_str = module_name
+        if not title_str and hasattr(asg, "blocks"):
+            # Fall back to first section title
+            for block in getattr(asg, "blocks", None) or []:
+                if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None):
+                    t = block.title
+                    if hasattr(t, "inlines"):
+                        title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
+                    elif isinstance(t, list) and t:
+                        title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
+                    elif isinstance(t, str):
+                        title_str = t
+                    break
+        if not title_str and getattr(asg, "title", None):
+            t = asg.title
+            if t is not None and hasattr(t, "inlines"):
+                title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
+            elif isinstance(t, list) and t:
+                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
+            elif isinstance(t, str):
+                title_str = t
+        if not title_str:
+            title_str = "Golem Doc"
+        return title_str
+
+    def _api_module_name_from_doc_path(self, doc_path: Path) -> str:
+        """Return the Python module name for API-generated pages, else an empty string.
+
+        API reference pages are emitted by the ``apidoc`` plugin under the configured API
+        output directory (``<content_dir>/<api_output_dir>/<module path>.adoc``). The final
+        path component is the module name (e.g. ``engine`` for ``golem/engine.adoc``).
+        """
+        api_output_dir = Path(str(getattr(self.config, "api_output_dir", None) or "api"))
+        api_root = (self.content_dir / api_output_dir).resolve()
+        try:
+            rel = doc_path.resolve().relative_to(api_root)
+        except (ValueError, OSError):
+            return ""
+        parts = rel.parts
+        if not parts:
+            return ""
+        return Path(*parts).stem
+
+    def _get_or_resolve_asg(self, doc_path: Path, content: str) -> tuple[Node, list[str]]:
+        """Resolve the ASG for a document, reusing a cached ASG when the source is unchanged.
+
+        Returns the resolved ASG node and its included-file dependency list. When the SHA-256
+        digest of the (post pre-parse) source content matches a previously resolved ASG cached for
+        this document, the parse/AST/resolve/ASG-hook chain is skipped and the cached ASG is reused.
+        This allows template-only rebuilds to reuse the resolved semantic graph instead of reparsing
+        unchanged AsciiDoc sources.
+
+        [parameters]
+        `doc_path` (Path):: Absolute source document path being compiled.
+
+        `content` (str):: Post pre-parse source content for the document.
+
+        [returns]
+        `tuple[Node, list[str]]`:: Resolved ASG node and included-file dependency list.
+
+        [raises]
+        `Exception`:: Propagates parse/resolution failures to the caller for diagnostics handling.
+        """
+        source_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        cached_key = str(doc_path.resolve())
+        cached_entry = self._asg_cache.get(cached_key)
+        if cached_entry is not None and cached_entry[0] == source_sha:
+            return cached_entry[1], list(cached_entry[2])
+
+        ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
+        _ast_modifiers: list[str] = []
+        for impl in self.pm.hook.on_ast_created.get_hookimpls():
+            try:
+                result = impl.function(ast=ast)
+            except Exception as e:
+                logging.warning(
+                    "[Plugin] %s raised an exception in on_ast_created for %s: %s",
+                    impl.plugin_name,
+                    doc_path.name,
+                    e,
+                )
+                continue
+            if isinstance(result, Document) and result is not ast:
+                _ast_modifiers.append(impl.plugin_name or str(impl.function))
+                ast = result
+        if len(_ast_modifiers) > 1:
+            logging.warning(
+                "[Plugin] Multiple plugins modified ast in on_ast_created for %s: %s. "
+                "The final result depends on their order in config.plugins. "
+                "Consider whether your transforms are additive.",
+                doc_path.name,
+                _ast_modifiers,
+            )
+
+        resolver = ASGResolver(ast)
+        asg: Node = resolver.resolve_to_ast(ast)
+
+        if hasattr(resolver, "warnings") and resolver.warnings:
+            for warn in resolver.warnings:
+                warn_diag = Diagnostic.from_resolver_warning(warn, file=str(doc_path), content=content)
+                self.diagnostics.append(warn_diag)
+
+        _asg_modifiers = []
+        for impl in self.pm.hook.on_asg_created.get_hookimpls():
+            try:
+                result = _invoke_doc_hook(
+                    impl, "asg", asg, doc_path, cache=self.cache, strict=getattr(self.config, "strict", False)
+                )
+            except Exception as e:
+                logging.warning(
+                    "[Plugin] %s raised an exception in on_asg_created for %s: %s",
+                    impl.plugin_name,
+                    doc_path.name,
+                    e,
+                )
+                continue
+            if isinstance(result, Node) and result is not asg:
+                _asg_modifiers.append(impl.plugin_name or str(impl.function))
+                asg = result
+        if len(_asg_modifiers) > 1:
+            logging.warning(
+                "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "
+                "The final result depends on their order in config.plugins. "
+                "Consider whether your transforms are additive.",
+                doc_path.name,
+                _asg_modifiers,
+            )
+
+        included_files = list(getattr(ast, "included_files", []) or [])
+        self._asg_cache[str(doc_path.resolve())] = (source_sha, asg, included_files)
+        return asg, included_files
+
+    def build_site(self, partial_targets: Sequence[Path | str] | None = None) -> list[Path]:
         """Orchestrate the incremental compilation pipeline for outdated AsciiDoc documents.
 
         Executes the complete documentation compilation lifecycle:
         1. Executes `on_build_start` plugin hooks before stale detection.
         2. Identifies stale or modified documents via `staleness_tracker.get_outdated_files()`,
-           or resolves the forced compilation target if `partial_target` is provided.
+           or resolves the forced compilation targets if `partial_targets` is provided.
         3. Synchronizes static assets into the output directory via `sync_static_assets()`.
         4. Compiles each outdated document through sequential AST parsing (`asciidoctrine`), ASG semantic resolution (`ASGResolver`), body rendering (`render_body`), navigation and TOC generation, and Chameleon template layout compilation (`PageCompiler`).
         5. Executes plugin hooks (`on_pre_parse`, `on_ast_created`, `on_asg_created`, `on_template_context`, `on_post_render`) across each lifecycle phase.
@@ -283,15 +480,16 @@ class BuildEngine:
         7. Executes `on_build_finish` after all documents have been compiled and written to disk.
 
         [parameters]
-        `partial_target` (Path | str | None, optional):: Optional single file or directory path to rebuild without wiping or rebuilding unchanged documents. Defaults to `None`.
+        `partial_targets` (Sequence[Path | str] | None, optional):: Optional sequence of file or directory paths to rebuild without wiping or rebuilding unchanged documents. Defaults to `None`.
 
         [returns]
         `list[Path]`:: List of output `Path` objects for all compiled HTML documents.
 
         [raises]
         `GolemBuildAbortError`:: If any `on_build_start` hookimpl raises `GolemBuildAbortError`.
-            All pre-flight hooks run before the build halts; individual messages are aggregated.
-        `FileNotFoundError`:: If `partial_target` is provided but does not exist or is outside `content_dir`.
+        +
+        All pre-flight hooks run before the build halts; individual messages are aggregated.
+        `FileNotFoundError`:: If any `partial_targets` is provided but does not exist or is outside `content_dir`.
         `Exception`:: Any document compilation error when `config.strict` is `True`.
 
         === Examples
@@ -310,6 +508,7 @@ class BuildEngine:
         self._nav_tree_cache = None
         self._inject_plugin_cache()
         compiled_files = []
+        start_time = time.perf_counter()
 
         # Execute on_build_start lifecycle hooks with collect-all-errors pattern
         abort_errors: list[GolemBuildAbortError] = []
@@ -334,35 +533,39 @@ class BuildEngine:
             summary = "; ".join(str(e) for e in abort_errors)
             raise GolemBuildAbortError(f"Build aborted: {len(abort_errors)} pre-flight check(s) failed: {summary}")
 
-        if partial_target is not None:
-            raw_target = Path(partial_target)
-            if raw_target.is_absolute():
-                resolved_target = raw_target.resolve()
-            elif (self.content_dir / raw_target).exists():
-                resolved_target = (self.content_dir / raw_target).resolve()
-            elif (Path.cwd() / raw_target).exists():
-                resolved_target = (Path.cwd() / raw_target).resolve()
-            else:
-                resolved_target = (self.content_dir / raw_target).resolve()
+        if partial_targets:
+            to_build: set[Path] = set()
+            for raw_target_str in partial_targets:
+                raw_target = Path(raw_target_str)
+                if raw_target.is_absolute():
+                    resolved_target = raw_target.resolve()
+                elif (self.content_dir / raw_target).exists():
+                    resolved_target = (self.content_dir / raw_target).resolve()
+                elif (Path.cwd() / raw_target).exists():
+                    resolved_target = (Path.cwd() / raw_target).resolve()
+                else:
+                    resolved_target = (self.content_dir / raw_target).resolve()
 
-            if not resolved_target.exists():
-                raise FileNotFoundError(f"Partial build target not found: {partial_target}")
+                if not resolved_target.exists():
+                    raise FileNotFoundError(f"Partial build target not found: {raw_target_str}")
 
-            try:
-                resolved_target.relative_to(self.content_dir)
-            except ValueError:
-                raise FileNotFoundError(
-                    f"Partial build target '{partial_target}' is outside content directory '{self.content_dir}'."
-                )
+                try:
+                    resolved_target.relative_to(self.content_dir)
+                except ValueError:
+                    raise FileNotFoundError(
+                        f"Partial build target '{raw_target_str}' is outside content directory '{self.content_dir}'."
+                    )
 
-            if resolved_target.is_file():
-                if resolved_target.suffix != ".adoc":
-                    raise FileNotFoundError(f"Partial build target is not an AsciiDoc document: {partial_target}")
-                to_build = {resolved_target}
-            elif resolved_target.is_dir():
-                to_build = {f.resolve() for f in resolved_target.glob("**/*.adoc") if not is_partial(f, self.content_dir)}
-            else:
-                raise FileNotFoundError(f"Partial build target not found: {partial_target}")
+                if resolved_target.is_file():
+                    if resolved_target.suffix != ".adoc":
+                        raise FileNotFoundError(f"Partial build target is not an AsciiDoc document: {raw_target_str}")
+                    to_build.add(resolved_target)
+                elif resolved_target.is_dir():
+                    to_build.update(
+                        f.resolve() for f in resolved_target.glob("**/*.adoc") if not is_partial(f, self.content_dir)
+                    )
+                else:
+                    raise FileNotFoundError(f"Partial build target not found: {raw_target_str}")
 
             # Cascade reverse dependencies: if any targeted file is included in another document,
             # that parent document must also be rebuilt.
@@ -379,11 +582,16 @@ class BuildEngine:
                 if self.content_dir.exists()
                 else []
             )
-            to_build = (
-                {f for f in outdated if not is_partial(f, self.content_dir)}
-                if (outdated or self.cache.data["files"])
-                else set(all_docs)
-            )
+            if outdated:
+                to_build = {f for f in outdated if not is_partial(f, self.content_dir)}
+            elif all_docs and not self.cache.data.get("files"):
+                # First build ever (or cache was cleared without --clean):
+                # no cached file records exist, so build every non‑partial
+                # document from scratch.
+                to_build = {f for f in all_docs if not is_partial(f, self.content_dir)}
+            else:
+                # Cache is populated and nothing is outdated — site is up to date.
+                to_build = set()
 
         def _get_build_priority(doc_p: Path) -> tuple[int, str]:
             meta = self.get_file_metadata(doc_p)
@@ -401,7 +609,7 @@ class BuildEngine:
 
         search_paths = self.staleness_tracker._get_template_search_paths()
 
-        for doc_path in sorted_to_build:
+        for idx, doc_path in enumerate(sorted_to_build, start=1):
             if is_partial(doc_path, self.content_dir):
                 continue
             try:
@@ -433,67 +641,8 @@ class BuildEngine:
                         _pre_parse_modifiers,
                     )
 
-                # 1. Parse using asciidoctrine
-                ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
-
-                # Trigger AST hooks sequentially (chain modifications)
-                _ast_modifiers: list[str] = []
-                for impl in self.pm.hook.on_ast_created.get_hookimpls():
-                    try:
-                        result = impl.function(ast=ast)
-                    except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_ast_created for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
-                        continue
-                    if isinstance(result, Document) and result is not ast:
-                        _ast_modifiers.append(impl.plugin_name or str(impl.function))
-                        ast = result
-                if len(_ast_modifiers) > 1:
-                    logging.warning(
-                        "[Plugin] Multiple plugins modified ast in on_ast_created for %s: %s. "
-                        "The final result depends on their order in config.plugins. "
-                        "Consider whether your transforms are additive.",
-                        doc_path.name,
-                        _ast_modifiers,
-                    )
-
-                # 2. Resolve AST to ASG
-                resolver = ASGResolver(ast)
-                asg: Node = resolver.resolve_to_ast(ast)
-
-                if hasattr(resolver, "warnings") and resolver.warnings:
-                    for warn in resolver.warnings:
-                        warn_diag = Diagnostic.from_resolver_warning(warn, file=str(doc_path), content=content)
-                        self.diagnostics.append(warn_diag)
-
-                # Trigger ASG hooks sequentially (chain modifications)
-                _asg_modifiers: list[str] = []
-                for impl in self.pm.hook.on_asg_created.get_hookimpls():
-                    try:
-                        result = _invoke_doc_hook(impl, "asg", asg, doc_path)
-                    except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_asg_created for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
-                        continue
-                    if isinstance(result, Node) and result is not asg:
-                        _asg_modifiers.append(impl.plugin_name or str(impl.function))
-                        asg = result
-                if len(_asg_modifiers) > 1:
-                    logging.warning(
-                        "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "
-                        "The final result depends on their order in config.plugins. "
-                        "Consider whether your transforms are additive.",
-                        doc_path.name,
-                        _asg_modifiers,
-                    )
+                # 1. Parse using asciidoctrine, or reuse the cached resolved ASG when source is unchanged.
+                asg, included_files = self._get_or_resolve_asg(doc_path, content)
 
                 page_node_types = collect_node_types(asg)
 
@@ -501,35 +650,7 @@ class BuildEngine:
                 body_content = render_body(asg, search_paths=search_paths)
 
                 # Extract title for layout framing from typed Document node
-                title_str = ""
-                header = getattr(asg, "header", None)
-                if header and getattr(header, "title", None):
-                    t = header.title
-                    if hasattr(t, "inlines") and t.inlines:
-                        title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
-                    elif isinstance(t, list) and t:
-                        title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
-                    elif isinstance(t, str):
-                        title_str = t
-                if not title_str and hasattr(asg, "blocks"):
-                    # Fall back to first section title
-                    for block in getattr(asg, "blocks", None) or []:
-                        if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None):
-                            t = block.title
-                            if hasattr(t, "inlines"):
-                                title_str = "".join(
-                                    getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines
-                                )
-                            elif isinstance(t, list) and t:
-                                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
-                            elif isinstance(t, str):
-                                title_str = t
-                            break
-
-                if not title_str:
-                    title_str = getattr(asg, "title", "") if not isinstance(getattr(asg, "title", None), (dict, list)) else ""
-                if not title_str:
-                    title_str = "Golem Doc"
+                title_str = self._extract_page_title(asg, doc_path)
 
                 # 4. Compile layout via Chameleon templates
                 toc_html = generate_toc_html(asg)
@@ -643,9 +764,7 @@ class BuildEngine:
                     f_out.write(final_html)
 
                 # 7. Update file dependency hash in DAG cache
-                self.staleness_tracker.update_cache_for_file(
-                    doc_path, getattr(ast, "included_files", []), node_types=page_node_types
-                )
+                self.staleness_tracker.update_cache_for_file(doc_path, included_files, node_types=page_node_types)
                 compiled_files.append(out_path)
 
                 # Progress logging
@@ -659,7 +778,9 @@ class BuildEngine:
                     except ValueError:
                         rel_out = out_path.relative_to(output_dir) if output_dir in out_path.parents else out_path
 
-                    click.echo(f"  [COMPILE] {rel_doc} -> {rel_out}")
+                    elapsed_so_far = time.perf_counter() - start_time
+                    pct = (idx / len(sorted_to_build)) * 100 if sorted_to_build else 0
+                    click.echo(f"\r  [{rel_doc}] -> {rel_out} ({pct:.1f}% complete, {elapsed_so_far:.1f}s)")
             except Exception as e:
                 error_info = Diagnostic.from_exception(e, file=str(doc_path))
                 self.diagnostics.append(error_info)
@@ -667,6 +788,8 @@ class BuildEngine:
                 if getattr(self.config, "strict", False):
                     raise e
 
+        if not getattr(self.config, "quiet", False) and sorted_to_build:
+            click.echo()
         result = BuildResult(
             compiled_files=compiled_files,
             output_dir=output_dir,
@@ -781,7 +904,7 @@ class BuildEngine:
             if hasattr(self, "pm") and self.pm:
                 for impl in self.pm.hook.on_asg_created.get_hookimpls():
                     try:
-                        result = _invoke_doc_hook(impl, "asg", asg, doc_path)
+                        result = _invoke_doc_hook(impl, "asg", asg, doc_path, cache=self.cache)
                         if isinstance(result, Node):
                             asg = result
                     except Exception as e:
@@ -794,6 +917,3 @@ class BuildEngine:
 
         self.diagnostics = diagnostics
         return diagnostics
-
-
-GolemEngine = BuildEngine

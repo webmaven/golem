@@ -1,7 +1,7 @@
 from pathlib import Path
 import asciidoctrine
 from asciidoctrine.resolver import ASGResolver
-from golem.renderer import render_body, generate_toc_html
+from golem.renderer import GolemRenderer, render_body, generate_toc_html
 
 
 def test_html_generation():
@@ -73,6 +73,49 @@ Another paragraph in the subsection.
     assert "<h3>Sub Heading</h3>" in html
     assert "<p>This is a paragraph with <strong>bold</strong>, <em>italic</em>, and normal text.</p>" in html
     assert "<p>Another paragraph in the subsection.</p>" in html
+
+
+def test_render_section_with_sidebar_track_uses_default_doc_grid(monkeypatch):
+    """Basic prose sidebars render into the split-screen doc-grid via the default theme.
+
+    The split-screen layout (``doc-grid`` / ``prose-column`` / ``aside.sidebar-track`` /
+    ``sidebar-content``) is default-theme behaviour and must not depend on the apidoc plugin
+    being enabled or having registered its own section template.
+    """
+    import asciidoctype
+    from golem.renderer import DEFAULT_TEMPLATES_DIR
+
+    monkeypatch.setattr(
+        asciidoctype.AsciiDoctypeRenderer,
+        "get_registered_template_directories",
+        classmethod(lambda cls: []),
+    )
+
+    adoc_source = """
+= Sidebar Test
+
+== Overview
+
+Intro prose here.
+
+[role="sidebar-track"]
+****
+[source,python]
+----
+x = 1
+----
+****
+"""
+    ast = asciidoctrine.parse_to_ast(adoc_source)
+    asg = ASGResolver(ast).resolve(ast)
+    renderer = GolemRenderer(search_paths=[DEFAULT_TEMPLATES_DIR])
+    html = renderer.render(asg)
+
+    assert '<div class="doc-grid">' in html
+    assert '<div class="prose-column">' in html
+    assert '<aside class="sidebar-track">' in html
+    assert '<div class="sidebar-content">' in html
+    assert "<p>Intro prose here.</p>" in html
 
 
 def test_render_admonitions():
@@ -168,6 +211,29 @@ def test_render_tables():
     assert "<td" in html
     assert "Row 1 Col 1" in html
     assert "Row 2 Col 2" in html
+
+
+def test_render_tables_scroll_container():
+    """B5: wide tables must clip/scroll inside a wrapper instead of overflowing the column.
+
+    The wrapper keeps the table's own box model intact (`display: table`), so
+    column widths and border-collapse behave — only the wrapper scrolls.
+    """
+    adoc_source = """
+|===
+| Header 1 | Header 2
+
+| Row 1 Col 1 | Row 1 Col 2
+| Row 2 Col 1 | Row 2 Col 2
+|===
+"""
+    ast = asciidoctrine.parse_to_ast(adoc_source)
+    asg = ASGResolver(ast).resolve(ast)
+    html = render_body(asg)
+    assert '<div class="table-scroll"><table class="tableblock"' in html, "table must be wrapped in .table-scroll (B5)"
+    assert "</table></div>" in html, ".table-scroll must close after the table (B5)"
+    # The table itself must remain a table box — no display:block hack.
+    assert "display: block" not in html, "table must not be forced into a block box (B5)"
 
 
 def test_render_stem_math():
@@ -358,7 +424,7 @@ x = 1
 
 
 def test_extract_plain_text_no_duplication():
-    from golem.renderer import _extract_plain_text
+    from golem.views_protocol import extract_plain_text
 
     adoc_source = """= Document Title
 
@@ -367,8 +433,8 @@ def test_extract_plain_text_no_duplication():
 === Sub Section
 """
     ast = asciidoctrine.parse_to_ast(adoc_source)
-    assert _extract_plain_text(ast.blocks[0].title) == "Section Heading"
-    assert _extract_plain_text(ast.blocks[0].blocks[0].title) == "Sub Section"
+    assert extract_plain_text(ast.blocks[0].title) == "Section Heading"
+    assert extract_plain_text(ast.blocks[0].blocks[0].title) == "Sub Section"
 
 
 def test_toc_html_no_duplicate_titles():

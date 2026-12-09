@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import click
 from click.testing import CliRunner
+import pytest
 
 from golem.plugins import get_plugin_manager
 
@@ -989,6 +990,28 @@ def test_run_doctests_auto_discovery_docs_fallback(tmp_path: Path, monkeypatch):
     assert result == 0
 
 
+def test_run_doctests_auto_discovery_doctest_source_dirs(tmp_path: Path, monkeypatch):
+    """Verify run_doctests() auto-discovers doctest_source_dirs from golem.toml config."""
+    from golem.plugins.doctest import run_doctests
+
+    monkeypatch.chdir(tmp_path)
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "mylib.py").write_text(
+        '"""\n[source,python,role="test"]\n----\n>>> 1 + 1\n2\n----\n"""',
+        encoding="utf-8",
+    )
+
+    config_file = tmp_path / "golem.toml"
+    config_file.write_text(
+        '[doctest]\nsource_dirs = ["src"]\n',
+        encoding="utf-8",
+    )
+
+    result = run_doctests()
+    assert result == 0
+
+
 def test_runner_uses_toplevel_asciidoctest_imports():
     """Verify runner.py uses top-level PEP 561 public imports from asciidoctest."""
     import ast
@@ -1130,3 +1153,255 @@ class Container:
     assert failed == 1
     assert len(errors) == 1
     assert "Container.NestedWorker.process" in errors[0]
+
+
+def test_cli_subcommand_quiet(tmp_path: Path):
+    """Verify --quiet suppresses per-path output."""
+    from golem.plugins import doctest
+
+    doc = tmp_path / "sample.adoc"
+    doc.write_text(
+        """= Sample
+
+[source,python,role="test"]
+----
+>>> 1 + 1
+2
+----
+""",
+        encoding="utf-8",
+    )
+
+    @click.group()
+    def cli():
+        pass
+
+    doctest.golem_add_subcommands(cli)
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["doctest", "-q", str(doc)])
+    assert result.exit_code == 0
+    assert "Per file path" not in result.output
+
+
+def test_cli_subcommand_informative(tmp_path: Path):
+    """Verify default (informative) mode shows per-path output."""
+    from golem.plugins import doctest
+
+    doc = tmp_path / "sample.adoc"
+    doc.write_text(
+        """= Sample
+
+[source,python,role="test"]
+----
+>>> 1 + 1
+2
+----
+""",
+        encoding="utf-8",
+    )
+
+    @click.group()
+    def cli():
+        pass
+
+    doctest.golem_add_subcommands(cli)
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["doctest", str(doc)])
+    assert result.exit_code == 0
+    assert "Per file path" in result.output
+
+
+def test_cli_subcommand_verbose_detail(tmp_path: Path):
+    """Verify --verbose shows per-block detail output."""
+    from golem.plugins import doctest
+
+    doc = tmp_path / "sample.adoc"
+    doc.write_text(
+        """= Sample
+
+[source,python,role="test"]
+----
+>>> 1 + 1
+2
+----
+""",
+        encoding="utf-8",
+    )
+
+    @click.group()
+    def cli():
+        pass
+
+    doctest.golem_add_subcommands(cli)
+
+    runner = CliRunner()
+    result = runner.invoke(cli, ["doctest", "-v", str(doc)])
+    assert result.exit_code == 0
+    # With verbose_detail, run_adoc_file prints "  Block: ..." for each test block
+    assert "Block:" in result.output
+
+
+def test_run_adoc_file_with_callouts(tmp_path: Path):
+    """Verify run_adoc_file handles listing blocks containing callout markers (<1>, <2>)."""
+    from golem.plugins.doctest.runner import run_adoc_file
+
+    doc = tmp_path / "callouts.adoc"
+    doc.write_text(
+        """= Callout Guide
+
+.example.py
+[source,python]
+----
+import os <1>
+print(os.name) <2>
+----
+<1> Import os.
+<2> Print os name.
+
+[source,python,role="test"]
+----
+>>> 2 + 2 <1>
+4
+----
+<1> Simple addition.
+""",
+        encoding="utf-8",
+    )
+
+    passed, failed, errors = run_adoc_file(doc)
+    assert errors == []
+    assert passed == 1
+    assert failed == 0
+
+
+def test_run_docstring_tests_relative_import_in_package(tmp_path: Path):
+    """Verify run_docstring_tests resolves package modules so relative imports succeed."""
+    import sys
+    from golem.plugins.doctest.runner import run_docstring_tests, run_path
+
+    pkg_dir = tmp_path / "relpkg_doctest_case"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_dir / "helper.py").write_text(
+        "def double(x: int) -> int:\n    return x * 2\n",
+        encoding="utf-8",
+    )
+    consumer = pkg_dir / "consumer.py"
+    consumer.write_text(
+        '''"""Consumer module."""
+from .helper import double
+
+
+def quadruple(x: int) -> int:
+    """
+    = quadruple
+
+    [source,python,role="test"]
+    ----
+    >>> quadruple(5)
+    20
+    ----
+    """
+    return double(double(x))
+''',
+        encoding="utf-8",
+    )
+
+    passed, failed, errors = run_docstring_tests(consumer)
+    assert errors == []
+    assert passed == 1
+    assert failed == 0
+    assert str(tmp_path) not in sys.path
+    assert "relpkg_doctest_case" not in sys.modules
+
+    passed_dir, failed_dir, errors_dir = run_path(pkg_dir)
+    assert errors_dir == []
+    assert passed_dir == 1
+    assert failed_dir == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Upstream bug webmaven/asciidocstring#12: remove _patch_asciidocstring_callout_bug() when fixed",
+)
+def test_tripwire_asciidocstring_callout_bug(monkeypatch):
+    """Tripwire: fails with XPASS once asciidocstring handles Callout inline nodes in visit_listing."""
+    from asciidocstring.visitors import TestBlockExtractorVisitor
+    from asciidoctrine.lark_parser import parse_to_ast
+
+    orig_visit_listing = getattr(
+        TestBlockExtractorVisitor.visit_listing,
+        "_golem_orig_visit_listing",
+        TestBlockExtractorVisitor.visit_listing,
+    )
+    monkeypatch.setattr(TestBlockExtractorVisitor, "visit_listing", orig_visit_listing)
+
+    ast = parse_to_ast("[source,python]\n----\nimport click <1>\n----\n")
+    blocks = TestBlockExtractorVisitor(target_language="python", requires_test_marker=False).extract(ast)
+    assert len(blocks) == 1
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Upstream bug webmaven/asciidoctest#22: remove _resolve_package_module() workaround when fixed",
+)
+def test_tripwire_asciidoctest_relative_import_bug(tmp_path: Path):
+    """Tripwire: fails with XPASS once asciidoctest handles relative imports for .py paths inside packages."""
+    from asciidoctest import extract_and_run_docstring_tests
+
+    pkg_dir = tmp_path / "tripwire_relpkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_dir / "helper.py").write_text("VALUE = 42\n", encoding="utf-8")
+    consumer = pkg_dir / "consumer.py"
+    consumer.write_text(
+        '''"""Consumer."""
+from .helper import VALUE
+
+
+def get_value() -> int:
+    """
+    [source,python,role="test"]
+    ----
+    >>> get_value()
+    42
+    ----
+    """
+    return VALUE
+''',
+        encoding="utf-8",
+    )
+
+    stats = extract_and_run_docstring_tests(consumer, mode="explicit")
+    assert stats["passed"] == 1
+    assert stats["failed"] == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Upstream perf issue webmaven/asciidoctest#19: remove _patch_asciidoctest_docstring_fastpath() when fixed",
+)
+def test_tripwire_asciidoctest_docstring_fastpath(monkeypatch):
+    """Tripwire: fails with XPASS once asciidoctest skips Lark parsing for plain non-listing docstrings."""
+    import asciidocstring
+    import asciidoctest.parser as _parser
+
+    orig_extract = getattr(
+        _parser.extract_docstring_tests,
+        "_golem_orig_extract",
+        _parser.extract_docstring_tests,
+    )
+    parse_calls = 0
+    real_parse = asciidocstring.parse
+
+    def _spy_parse(*args, **kwargs):
+        nonlocal parse_calls
+        parse_calls += 1
+        return real_parse(*args, **kwargs)
+
+    monkeypatch.setattr(asciidocstring, "parse", _spy_parse)
+    blocks = orig_extract("Return self==value.", mode="explicit")
+    assert blocks == []
+    assert parse_calls == 0

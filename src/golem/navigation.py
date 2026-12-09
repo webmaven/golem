@@ -25,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from golem.config import GolemConfig
 from golem.metadata import (
     clean_index_url,
     dir_has_adoc_content,
@@ -44,7 +45,7 @@ class NavigationBuilder:
     previous/next reading pagination.
 
     [attributes]
-    `config` (Any):: Resolved site configuration or GolemConfig instance.
+    `config` (GolemConfig):: Resolved site configuration or GolemConfig instance.
     `content_dir` (Path):: Absolute path to the source content directory.
     `is_partial` (Callable[[Path], bool]):: Predicate function determining if a file or directory is a partial.
     `get_file_metadata` (Callable[[Path], dict[str, Any]]):: Function retrieving cached or parsed document metadata.
@@ -65,7 +66,7 @@ class NavigationBuilder:
 
     def __init__(
         self,
-        config: Any,
+        config: GolemConfig,
         content_dir: Path,
         is_partial_fn: Callable[[Path], bool],
         get_metadata_fn: Callable[[Path], dict[str, Any]],
@@ -73,7 +74,7 @@ class NavigationBuilder:
         """Initialize the navigation builder with directory paths and metadata helpers.
 
         [parameters]
-        `config` (Any):: Resolved site configuration or GolemConfig instance.
+        `config` (GolemConfig):: Resolved site configuration or GolemConfig instance.
         `content_dir` (Path):: Source content directory path.
         `is_partial_fn` (Callable[[Path], bool]):: Callable returning `True` if a path represents a partial.
         `get_metadata_fn` (Callable[[Path], dict[str, Any]]):: Callable retrieving document metadata for a given path.
@@ -109,9 +110,10 @@ class NavigationBuilder:
         ----
         """
         # If navigation_nav is explicitly configured, use it as manual override order
-        if getattr(self.config, "navigation_nav", None) is not None and len(self.config.navigation_nav) > 0:
+        navigation_nav = getattr(self.config, "navigation_nav", None)
+        if navigation_nav is not None and len(navigation_nav) > 0:
             nav_items: list[dict[str, Any]] = []
-            for item in self.config.navigation_nav:
+            for item in navigation_nav:
                 p = self.content_dir / item
                 if self.is_partial(p):
                     continue

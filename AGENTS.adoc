@@ -1,6 +1,6 @@
 = Golem Project: Agent Standards & Conventions (AGENTS.adoc)
 Michael Bernstein <zopemaven@gmail.com>
-v0.1.0
+v0.1.0a3
 :toc: left
 :icons: font
 :sectanchors:
@@ -24,7 +24,7 @@ Every code modification and new component must respect Golem’s core architectu
 *   Compilation caching is strictly monitored via SHA-256 file hashing inside `.golem/cache.json`.
 *   **Safety Rule:** Any modification to an include target must recursively trigger recompilation of all parent and ancestor files referencing it.
 
-=== 1.3 Strict Typings & Python 3.10+
+=== 1.3 Strict Typings & Python 3.12+
 *   The package utilizes type annotations for all public interfaces and internal systems.
 *   Run `mypy` locally to verify type safety.
 *   Avoid using `Any` where precise `asciidoctrine.nodes.Node`, `typing.Union`, or custom types can be specified.

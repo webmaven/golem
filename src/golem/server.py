@@ -40,7 +40,8 @@ import queue
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, List
+from collections.abc import Callable
+from typing import Any
 
 from golem.diagnostics import Diagnostic, format_diagnostic
 
@@ -207,7 +208,7 @@ class LiveReloadServer:
         self.watcher_backend = watcher_backend or detect_watcher_backend()
         self.watcher_type = self.watcher_backend
 
-        self.reload_queues: List[queue.Queue] = []
+        self.reload_queues: list[queue.Queue] = []
         self.queues_lock = threading.Lock()
         self.is_running = False
         self.last_error_message: str | None = None

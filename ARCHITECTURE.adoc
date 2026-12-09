@@ -1,6 +1,6 @@
 = Architecture Reference: Golem (`golem-docs`) Static Site Generator
 Michael Bernstein <zopemaven@gmail.com>
-v0.1.0
+v0.1.0a3
 :toc: left
 :icons: font
 :idprefix:

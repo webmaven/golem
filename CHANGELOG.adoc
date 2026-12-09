@@ -10,6 +10,55 @@ and this project adheres to https://semver.org/spec/v2.0.0.html[Semantic Version
 
 toc::[]
 
+== Unreleased
+
+=== Added
+
+==== CLI & Scaffolding
+* *Theme and Plugin Scaffolding Commands (Issue #2):* Added `golem new theme <name>` and `golem new plugin <name>` subcommands to generate compliant skeleton directory structures and boilerplate files.
+* *Partial Build Option (Issue #16):* Added `--partial` build option to the CLI, mutually exclusive with `--clean`, enabling targeted compilation workflows.
+
+==== Design Tokens & Theme Architecture (Issue #16)
+* *Three-Layer CSS Design Token System:* Refactored `golem.css` around semantic design tokens (primitive palette, semantic theme variables, and component-level tokens).
+* *Visual Showcase & Accessibility:* Added a visual showcase page (`docs/about/showcase.adoc`), normalized contrast ratios, unified syntax highlighting tokens, and eliminated redundant padding in source drawers and signature blocks.
+
+==== Doctest Configuration
+* *Configurable Doctest Source Directories:* Added `[tool.golem.doctest]` config namespace with `source_dirs` option so projects without `api_packages` can explicitly configure Python source directories to scan for docstring doctests (e.g., for papers or plain documentation sites with code examples).
+* *Executable Documentation & Docstring Doctests:* Added illustrative `role="test"`, `role="shared"`, `role="shared test"`, and `role="reset test"` doctest blocks to `docs/developer-guide/recipes.adoc` and `docs/developer-guide/plugin-system.adoc`, and enabled interactive and non-interactive docstring doctests in `golem.diagnostics`, `golem.staleness`, and `golem.cache`.
+
+==== Incremental Builds & Staleness Tracking
+* *Aggregator Page Invalidation (Issue #34):* Added `golem_mark_stale` hook invocation to automatically mark aggregator pages (such as index and glossary) stale on incremental builds when indexed terms or definitions change.
+* *Plugin Template Directory Discovery (Issue #37):* Extended `StalenessTracker._get_template_search_paths()` to query and prioritize template directories registered through `AsciiDoctypeRenderer.get_registered_template_directories()`.
+* *Python-Module DAG Dependencies (Issue #36):* `golem.apidoc::` macro expansion now records backing Python module files (through the resolved module import graph) as document dependencies in the incremental build cache, and staleness tracking merges previously recorded module dependencies with newly derived include dependencies so incremental builds invalidate embedded API docs when Python modules change.
+
+==== Typed Contracts & AST Models
+* *Template Context Contracts (Issue #35):* Added `TypedDict` models (`PageContext`, `TemplateContext`) in `golem.model` defining structural typing and contracts for template contexts.
+* *Predictable Heading Hierarchy (Issue #28):* Enforced consistent absolute heading level propagation (`[absolute-level=N]`) across nested symbol docstrings and sections.
+
+==== API Documentation Generator
+* *Typed API Reference Generation:* Migrated `AsciiDocApi.get_asg_nodes()` to construct typed ASG block nodes directly from Griffe objects, bypassing the Earley parse overhead on generated declarations and signatures; type annotation tokens in signatures are interlinked (`Token Interlinking (#22)`), rendered as interactive type-popover links (`Type Popovers (#18 / #25)`), and resolved through `intersphinx_mapping` (`Intersphinx Inventory (#31)`) with external link indicators; intersphinx inventory load failures surface through diagnostics.
+* *Intersphinx for Golem's Own API Docs:* Enabled `intersphinx_mapping` entries for `python`, `click`, `pluggy`, `pygments`, and `griffe` in `pyproject.toml`.
+
+=== Fixed
+* *Windows Test Portability & Path Separators (PR #39):* Normalized generated stylesheet URLs and asset links to POSIX forward slashes, fixed port collision detection on Windows, and enabled Windows CI test runners.
+* *Page Path Validation for Stylesheet URLs:* Validated and normalized document page paths to guarantee correct relative paths to `golem.css`.
+* *Glossary Definition Clashing:* Added warnings for duplicate or contending glossary term definitions within and across documentation pages.
+* *Glossary and Index Cache Persistence:* Persisted aggregate glossary and index entries into the incremental build cache across compilation runs.
+* *Class Attribute Default Value Retention:* Preserved `Default value: <value>` paragraphs for class attributes documented with docstrings during ASG generation.
+* *Griffe Alias Member Unwrapping:* Resolved Griffe `Alias` references across modules and classes so re-exported symbols are properly documented.
+* *Apidoc Imported Symbol Filtering:* Filtered out imported symbols (Griffe `is_imported`) when building API documentation pages, so each module/class page renders only symbols defined locally while still allowing imported symbols to be referenced and linked on their defining module's page.
+* *Template Search Path Precedence:* Aligned `StalenessTracker` search path ordering with `AsciiDoctypeRenderer` so registered plugin templates take precedence over fallback directories.
+* *Griffe Warning Context:* Augmented `griffe` logging warnings with module path and object name context (instead of bare `<module>`) so build warnings identify which module, object, and line the issue is in. Griffe `ContextVar`-based tracking is set before all `loader.load()` and render calls; a `logging.Filter` on the `griffe` logger injects context into each warning record.
+* *Source Listing Contiguity & Docstring Fold Presentation (Issue #24 follow-up):* Removed vertical padding between consecutive source fragments in source drawers so code before and after a docstring read as one continuous listing, aligned the collapsed docstring fold background with the listing background, and replaced the redundant `[+]`/`[-]` toggle affordance with the state-driven disclosure chevron.
+* *Docstring Fold Summary Hover:* Highlighted the in-place docstring fold summary on hover with a brighter token-driven mix of the primary color over the listing background instead of reverting to the source-listing background.
+* *Source Drawer Fold Affordance (Issue #24 follow-up):* Completed the in-place docstring fold presentation by keeping the state-driven disclosure chevron as the single fold affordance and fully suppressing the native `<details>` disclosure triangle (Blink `::-webkit-details-marker` plus standard `::marker`) so collapsed and expanded folds no longer render a duplicate glyph.
+* *Source Drawer Header Pinning (Issue #24 follow-up):* Pinned the listing header while an expanded source drawer scrolls its content so the header no longer scrolls out of sight with the code.
+* *Docstring Fold Summary Indentation (Issue #24 follow-up):* Indented the docstring fold summary so it aligns with the first line of the listing code.
+* *Docstring Fold Trailing Whitespace (Issue #24 follow-up):* Stripped the trailing whitespace line carried into the source-before listing so no extra line precedes the docstring fold.
+* *Docstring Fold Background Tint (Issue #24 follow-up):* Gave the docstring as a whole a subtle background distinct from the source listing instead of sharing the code background.
+* *Duplicate `root_path` TypedDict Field:* Removed duplicate `root_path: str` redeclaration in `TemplateContext` that shadowed the field inherited from `PageContext`, resolving mypy "Overwriting TypedDict field while extending" error.
+* *Doctest Listing Callouts & Package-Relative Imports:* Worked around `asciidocstring` crashing on listing callout nodes (`webmaven/asciidocstring#12`), resolved `.py` paths inside packages to dotted module names so relative imports succeed (`webmaven/asciidoctest#22`), and added a docstring listing-delimiter fast-path (`webmaven/asciidoctest#19`) with strict `xfail` tripwire tests for all three upstream issues.
+
 == 0.1.0a3 - 2026-09-19
 
 === Added
@@ -131,6 +180,7 @@ toc::[]
 * *Repository Cleanliness:* Removed internal review artifacts from tracking; added pattern ignores to `.gitignore`.
 * *Dev Server Disconnects:* Client socket disconnect exceptions downgraded to debug-level logging.
 * *Pygments HTML-Escaped Quotes:* Derived-view assertions accept both raw (`"`) and HTML-escaped (`&quot;`) JSON output.
+* *CSS Layout for API Doc Pages:* Fixed CSS layout for API doc pages: flush-left top-level cards, nested-grid alignment, sidebar visibility, reading measure on prose/module-docstring sections, sticky sidebar, fluid column widths, sidebar/card alignment, header glyph sizing/alignment, removed redundant "class" prefix.
 
 == 0.1.0a2 - 2026-08-24
 

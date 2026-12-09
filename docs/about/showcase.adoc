@@ -296,7 +296,7 @@ Inline user interface macros render tactile, elevated widgets:
 
 === Tables & Column Alignments
 
-[cols="1,2,^1,>1",options="header",stripes=even]
+[cols="1,2,^1,>1",options="header",stripes=even,role="full-bleed"]
 |===
 | Parameter | Description | Type | Default
 

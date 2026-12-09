@@ -1,0 +1,1 @@
+<section class="returns-card"><span class="returns-label" tal:content="python:node.get('attributes', {}).get('label', 'RETURNS')">RETURNS</span><tal:block tal:repeat="block node.get('blocks', [])" tal:replace="structure renderer.render(block, ctx)" /></section>

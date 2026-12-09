@@ -6,7 +6,7 @@ Golem static site generator.
 == Subcommands
 
 - `init`:: Initialize a new Golem project.
-- `new`:: Create a new document skeleton.
+- `new`:: Create a new document, theme, or plugin skeleton.
 - `build`:: Run the incremental compiler.
 - `check`:: Check AsciiDoc source files for syntax errors and semantic resolver warnings.
 - `serve`:: Start the local development server.
@@ -23,11 +23,12 @@ import os
 import shutil
 import sys
 import time
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 import click
 from golem.config import GolemConfig, load_config, find_default_config_path
 from golem.diagnostics import format_diagnostic
-from golem.engine import BuildEngine, GolemEngine
+from golem.engine import BuildEngine
 from golem.plugins import get_plugin_manager
 
 __all__ = ["check", "main", "report_engine_diagnostics", "PROFILE_NAMES"]
@@ -51,15 +52,35 @@ def change_working_dir(directory: Path | str | None) -> Iterator[None]:
         os.chdir(old_cwd)
 
 
+def _load_config_for_plugins() -> GolemConfig:
+    """Load the site configuration used for plugin plumbing, with graceful fallbacks.
+
+    Plugin discovery and scaffolding flows treat a missing or malformed configuration
+    file as an empty site instead of failing, so best-effort plugin flows can proceed
+    against default configuration.
+
+    [returns]
+    `GolemConfig`:: Resolved site configuration, or defaults when unavailable.
+
+    [source,python]
+    ----
+    from golem.cli import _load_config_for_plugins
+
+    config = _load_config_for_plugins()
+    ----
+    """
+    config_path = find_default_config_path()
+    try:
+        return load_config(config_path) if config_path.exists() else GolemConfig()
+    except Exception:
+        return GolemConfig()
+
+
 class GolemGroup(click.Group):
     """Click Group that dynamically loads plugins for subcommands."""
 
     def _load_plugin_subcommands(self) -> None:
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
         pm = get_plugin_manager(config)
         pm.hook.golem_add_subcommands(cli=self)
 
@@ -133,11 +154,7 @@ def main(version: bool = False, directory: str | None = None) -> None:
     ----
     """
     with change_working_dir(directory):
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
         pm = get_plugin_manager(config)
         pm.hook.golem_add_subcommands(cli=main)
 
@@ -619,11 +636,7 @@ def new_theme(ctx: click.Context, name: str, directory: str | None = None) -> No
         if target_dir.exists() and any(target_dir.iterdir()):
             raise click.ClickException(f"Theme directory '{target_dir}' already exists and is not empty.")
 
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
 
         author = getattr(config, "site_author", None) or _get_git_author()
 
@@ -906,11 +919,7 @@ def new_plugin(ctx: click.Context, name: str, directory: str | None = None) -> N
         if not mod_name or not mod_name.isidentifier():
             raise click.ClickException(f"Invalid plugin name: '{name}'. Must result in a valid Python identifier.")
 
-        config_path = find_default_config_path()
-        try:
-            config = load_config(config_path) if config_path.exists() else GolemConfig()
-        except Exception:
-            config = GolemConfig()
+        config = _load_config_for_plugins()
 
         plugins_dir = Path(getattr(config, "plugins_dir", "plugins") or "plugins")
         target_file = plugins_dir / f"{mod_name}.py"
@@ -1032,6 +1041,46 @@ def report_engine_diagnostics(engine: BuildEngine, strict: bool = False) -> None
         raise click.ClickException("Compilation failed due to build diagnostics in strict mode.")
 
 
+class _ProgressReporter:
+    """Small helper that renders rate-limited, in-place progress lines for staleness stages."""
+
+    def __init__(self, enabled: bool = True, min_interval: float = 0.15) -> None:
+        self.enabled = enabled
+        self.min_interval = min_interval
+        self._stage: str | None = None
+        self._last_emit = 0.0
+        self._wrote_line = False
+
+    def __call__(self, stage: str, current: int, total: int, message: str) -> None:
+        if not self.enabled:
+            return
+        import time
+
+        now = time.perf_counter()
+        stage_changed = stage != self._stage
+        if stage_changed:
+            self._flush()
+            self._stage = stage
+        if stage_changed or now - self._last_emit >= self.min_interval:
+            if total > 0:
+                pct = min(current / total * 100.0, 100.0)
+                line = f"  {message} [{pct:3.0f}%]"
+            else:
+                line = f"  {message}"
+            click.echo(f"\r{line:<80}", nl=False, err=True)
+            self._last_emit = now
+            self._wrote_line = True
+
+    def _flush(self) -> None:
+        if self._wrote_line:
+            click.echo("", err=True)
+            self._wrote_line = False
+
+    def finish(self) -> None:
+        self._flush()
+        self._stage = None
+
+
 @main.command()
 @click.option(
     "--config",
@@ -1041,10 +1090,11 @@ def report_engine_diagnostics(engine: BuildEngine, strict: bool = False) -> None
 @click.option("--clean", is_flag=True, help="Empty output directory before building")
 @click.option(
     "--partial",
-    "partial_target",
+    "partial_targets",
     type=click.Path(),
-    default=None,
-    help="Rebuild only specified file or directory path without wiping other outputs",
+    multiple=True,
+    default=(),
+    help="Rebuild only specified file or directory paths without wiping other outputs (can specify multiple)",
 )
 @click.option(
     "--strict",
@@ -1072,7 +1122,7 @@ def report_engine_diagnostics(engine: BuildEngine, strict: bool = False) -> None
     type=click.Path(file_okay=False, dir_okay=True),
     help="Change working directory before executing",
 )
-def build(config, clean, partial_target, strict, verbose, quiet, directory=None):
+def build(config, clean, partial_targets, strict, verbose, quiet, directory=None):
     """
 
     Run the incremental compiler, building static pages.
@@ -1091,9 +1141,21 @@ def build(config, clean, partial_target, strict, verbose, quiet, directory=None)
     True
 
     ----
+
+    [parameters]
+    `partial_targets` (tuple of `str`):: One or more file or directory paths to rebuild
+        without cleaning the output. Mutually exclusive with ``--clean``. See the
+        ``--partial`` CLI option.
+    `clean` (bool):: If ``True``, purge cache and output directory before building.
+        Incompatible with ``--partial``.
+    `strict` (bool):: If ``True``, treat warnings as fatal errors (CI pipelines).
+    `verbose` (bool):: If ``True``, enable verbose diagnostic logging output.
+    `quiet` (bool):: If ``True``, silence non-error compilation output.
+    `directory` (str | None):: Change working directory before executing the build.
+
     """
     with change_working_dir(directory):
-        if clean and partial_target:
+        if clean and partial_targets:
             raise click.ClickException("Options --clean and --partial are mutually exclusive.")
 
         import time
@@ -1107,6 +1169,9 @@ def build(config, clean, partial_target, strict, verbose, quiet, directory=None)
 
         if not quiet:
             click.echo("Building static site...")
+
+        # Progress reporter for staleness tracking
+        progress_reporter = _ProgressReporter(enabled=not quiet)
 
         config_path = Path(config)
         if config == "golem.toml" and not config_path.exists():
@@ -1131,9 +1196,21 @@ def build(config, clean, partial_target, strict, verbose, quiet, directory=None)
             if cache_file.exists():
                 cache_file.unlink()
 
+        engine = BuildEngine(golem_config, progress_callback=progress_reporter)
+
+        # Informative cache status
+        if not quiet:
+            cache_files = engine.cache.data.get("files", {})
+            if not cache_files:
+                click.echo("Cache is empty – rebuilding all documents from scratch.")
+            elif len(cache_files) == 0:
+                click.echo("Cache exists but has no file records – rebuilding everything.")
+            else:
+                click.echo(f"Cache has {len(cache_files)} entries – only rebuilding changed files.")
+
         try:
-            engine = BuildEngine(golem_config)
-            compiled = engine.build_site(partial_target=partial_target)
+            compiled = engine.build_site(partial_targets=partial_targets)
+            progress_reporter.finish()
         except click.ClickException:
             raise
         except Exception as e:
@@ -1199,7 +1276,7 @@ def check(strict: bool, directory: str | None = None, verbose: bool = False) -> 
         if not config_path.exists() and not Path(golem_config.content_dir).exists() and Path("docs").is_dir():
             golem_config.content_dir = "docs"
 
-        engine = GolemEngine(golem_config)
+        engine = BuildEngine(golem_config)
         engine.check()
 
         report_engine_diagnostics(engine, strict=strict)
@@ -1274,8 +1351,8 @@ def serve(port, host, strict, directory=None, test_only=False):
         # Compile the site first
         click.echo("Building static site before serving...")
         start_time = time.perf_counter()
+        engine = BuildEngine(golem_config)
         try:
-            engine = BuildEngine(golem_config)
             compiled = engine.build_site()
         except Exception as e:
             report_engine_diagnostics(engine, strict=strict)

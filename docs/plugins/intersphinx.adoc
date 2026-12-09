@@ -1,0 +1,100 @@
+= Intersphinx Inventory
+:nav_order: 40
+:idprefix:
+:idseparator: -
+:sectanchors:
+:source-highlighter: highlight.js
+
+Golem supports link:https://www.sphinx-doc.org/en/master/usage/extensions/intersphinx.html[Sphinx Intersphinx] inventory files (`objects.inv`) so that API documentation type tokens can link to external documentation—such as the Python standard library or third-party packages—when those symbols are referenced in your project's type signatures.
+
+== How It Works
+
+When Golem renders API reference pages, each type annotation token in a signature is resolved against a *link map*: a short-name → link-target dictionary built from the symbols in scope. If a symbol cannot be resolved locally, Golem consults the intersphinx inventory. If found, the type token renders as a clickable link pointing to the external inventory's URL (with a hover tooltip showing the symbol's kind and description).
+
+This lets you write:
+
+.Example
+[source,python]
+----
+def load_config(path: pathlib.Path) -> golem.config.GolemConfig:
+    ...
+----
+
+and have `pathlib.Path` link to `https://docs.python.org/3/library/pathlib.html#pathlib.Path`, while `golem.config.GolemConfig` links to your own local API page.
+
+== Configuring Intersphinx
+
+Define your intersphinx inventories in `golem.toml` (or `[tool.golem.intersphinx]` in `pyproject.toml`) under the `[api]` table as an `intersphinx_mapping` key. Each entry maps an inventory name to a list/tuple of `[inventory_url, local_inventory_path]`.
+
+=== In `golem.toml`
+
+.golem.toml
+[source,toml]
+----
+[api]
+packages = ["my_package"]
+output_dir = "api"
+
+[api.intersphinx]
+python = ["https://docs.python.org/3", ""]
+requests = ["https://requests.readthedocs.io/en/latest/", ""]
+numpy = ["https://numpy.org/doc/stable/", ""]
+----
+
+=== In `pyproject.toml`
+
+.pyproject.toml
+[source,toml]
+----
+[tool.golem.api]
+packages = ["my_package"]
+output_dir = "api"
+
+[tool.golem.api.intersphinx]
+python = ["https://docs.python.org/3", ""]
+requests = ["https://requests.readthedocs.io/en/latest/", ""]
+----
+
+The second element of each tuple is an optional local path to a downloaded `objects.inv` file (useful for offline builds or private inventories). Leave it empty to fetch the inventory from the URL at build time.
+
+== What Gets Linked
+
+Golem merges intersphinx inventory entries into the per-page link map. When rendering a signature type token:
+
+* If the type name matches a locally defined symbol → link to the local page fragment anchor (e.g. `#golemconfig`).
+* If the type name matches an intersphinx inventory entry → link to the inventory URL (e.g. `https://docs.python.org/3/library/pathlib.html#pathlib.Path`).
+* If the type name matches neither → renders as plain text with no link (e.g. `str`, `int`, `dict` for stdlib types not yet in an inventory).
+
+Builtin/stdlib types are deliberately *not* added to the link map unless they appear in an intersphinx inventory, so you control exactly which external types become clickable.
+
+== Example Configuration
+
+For a project documenting its own `golemlib` package while linking common stdlib and third-party types to their documentation:
+
+.golem.toml
+[source,toml]
+----
+[site]
+title = "Golemlib Reference"
+
+[api]
+packages = ["golemlib"]
+output_dir = "api"
+
+[api.intersphinx]
+python = ["https://docs.python.org/3", ""]
+pathlib = ["https://docs.python.org/3/library/pathlib.html", ""]
+----
+
+With this configuration, a signature like:
+
+[source,python]
+----
+def process(data: pathlib.Path, limit: int | None = None) -> dict[str, Any]:
+    ...
+----
+
+would render:
+* `pathlib.Path` → clickable link to `https://docs.python.org/3/library/pathlib.html#pathlib.Path`
+* `dict`, `str`, `int` → plain text (not in any configured inventory)
+* `golemlib.SomeClass` → clickable link to local page fragment anchor `#someclass`

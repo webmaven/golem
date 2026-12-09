@@ -114,6 +114,40 @@
     --radius-lg: 8px;
     --radius-full: 9999px;
 
+    /* Content & Sidebar Layout Dimensions */
+    --measure-min: 60ch;
+    --measure-max: 76ch;
+    --sidebar-w: var(--measure-max);
+    --sticky-top: 1rem;
+
+    /* Shared documentation column geometry (see "Doc Grid Overlay" below).
+       --doc-col  = M  — the prose column width; also the sidebar column width.
+       --doc-gap  = G  — the gap between the prose and sidebar columns. */
+    --doc-col: clamp(var(--measure-min), 34vw, var(--measure-max));
+    --doc-gap: var(--space-xl);
+
+    /* Badge tokens (glyph badges; Decision #4 — pill-shaped) */
+    --badge-radius: var(--radius-full);
+    --badge-font-size: 0.6875rem;
+    --badge-font-weight: 600;
+
+    /* Semantic modifier pill tokens (#20; light values from the issue spec) */
+    --pill-runtime-bg: var(--bg-surface-muted);
+    --pill-runtime-color: var(--color-text-muted);
+    --pill-runtime-border: var(--border-color);
+    --pill-async-bg: #eff6ff;
+    --pill-async-color: #1d4ed8;
+    --pill-async-border: #bfdbfe;
+    --pill-baseline-bg: #ecfdf5;
+    --pill-baseline-color: #065f46;
+    --pill-baseline-border: #a7f3d0;
+    --pill-deprecated-bg: #fef2f2;
+    --pill-deprecated-color: #991b1b;
+    --pill-deprecated-border: #fecaca;
+    --pill-experimental-bg: #fffbeb;
+    --pill-experimental-color: #92400e;
+    --pill-experimental-border: #fde68a;
+
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
     --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
     --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.08);
@@ -176,7 +210,7 @@
     /* Left-Rail Hierarchy (Principle 3: Structural Containment) */
     --border-rail:        var(--border-color);
     --border-rail-active: var(--color-primary);
-    --rail-indent:        1.25rem;
+    --rail-indent:        1rem;
 
     /* ----------------------------------------------------------------------
        3. COMPONENT TOKENS
@@ -237,6 +271,7 @@
 
     /* Layout & Geometry */
     --content-pad-x:      3.5rem;
+    --table-margin-y:     1.5rem;
 
     /* Legacy Golem Token Aliases (Complete Backward Compatibility) */
     --golem-bg:           var(--bg-canvas);
@@ -416,6 +451,23 @@
     --bg-symbol-constant:        var(--bg-symbol-v);
     --color-symbol-constant-bg:  var(--bg-symbol-v);
 
+    /* Semantic modifier pills (#20) — dark overrides, WCAG AA on dark surfaces */
+    --pill-runtime-bg: var(--bg-surface-muted);
+    --pill-runtime-color: #b59c8c;
+    --pill-runtime-border: var(--border-color);
+    --pill-async-bg: #1e3a8a;
+    --pill-async-color: #bfdbfe;
+    --pill-async-border: #1d4ed8;
+    --pill-baseline-bg: #064e3b;
+    --pill-baseline-color: #a7f3d0;
+    --pill-baseline-border: #065f46;
+    --pill-deprecated-bg: #7f1d1d;
+    --pill-deprecated-color: #fecaca;
+    --pill-deprecated-border: #991b1b;
+    --pill-experimental-bg: #78350f;
+    --pill-experimental-color: #fde68a;
+    --pill-experimental-border: #92400e;
+
     --texture-paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)' opacity='0.02'/%3E%3C/svg%3E");
     --golem-texture: var(--texture-paper);
 }
@@ -513,6 +565,23 @@
         --color-symbol-constant:     var(--color-symbol-v);
         --bg-symbol-constant:        var(--bg-symbol-v);
         --color-symbol-constant-bg:  var(--bg-symbol-v);
+
+        /* Semantic modifier pills (#20) — dark overrides, WCAG AA on dark surfaces */
+        --pill-runtime-bg: var(--bg-surface-muted);
+        --pill-runtime-color: #b59c8c;
+        --pill-runtime-border: var(--border-color);
+        --pill-async-bg: #1e3a8a;
+        --pill-async-color: #bfdbfe;
+        --pill-async-border: #1d4ed8;
+        --pill-baseline-bg: #064e3b;
+        --pill-baseline-color: #a7f3d0;
+        --pill-baseline-border: #065f46;
+        --pill-deprecated-bg: #7f1d1d;
+        --pill-deprecated-color: #fecaca;
+        --pill-deprecated-border: #991b1b;
+        --pill-experimental-bg: #78350f;
+        --pill-experimental-color: #fde68a;
+        --pill-experimental-border: #92400e;
 
         --texture-paper: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)' opacity='0.02'/%3E%3C/svg%3E");
         --golem-texture: var(--texture-paper);
@@ -626,6 +695,8 @@ body {
 #golem-wrapper {
     display: flex;
     flex: 1;
+    container-type: inline-size;
+    container-name: golem-wrapper;
 }
 
 /* ── Skip Link (Accessibility) ─────────────────────── */
@@ -744,11 +815,17 @@ body {
 /* ── Main Content Area ─────────────────────────────── */
 #golem-content {
     flex: 1;
-    --content-pad-x: 3.5rem;
+    /* Grid/flex children must be allowed to shrink below their content width,
+       otherwise long signatures and code force the column to overflow. */
+    min-width: 0;
+    --content-pad-x: 2rem;
     --golem-content-pad-x: var(--content-pad-x);
-    padding: 2.5rem var(--content-pad-x);
-    max-width: calc(72ch + (2 * var(--content-pad-x)));
+    padding: 2rem var(--content-pad-x);
 }
+
+    #golem-content section:not(.doc-card) {
+        max-width: var(--doc-col);
+    }
 #golem-content h1 {
     font-family: var(--font-display);
     font-size: var(--font-size-2xl);
@@ -828,7 +905,218 @@ body {
     color: var(--color-link-visited);
 }
 
+/* ── API Class Card (doc-card) ───────────────── */
+/* Below 1400px the class card is a normal block flow. At 1400px+ a two-column
+   doc-grid activates with prose-column on the left and sidebar-track on the right.
+
+   Nesting conveys hierarchy, so headings inside a class grid wear one size,
+   scoped through #golem-content to out-specify the per-level prose rules. */
+#golem-content .doc-card h2,
+#golem-content .doc-card h3,
+#golem-content .doc-card h4 {
+    font-family: var(--font-mono);
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin-top: 0;
+    color: var(--color-text);
+}
+
+/* ── API Class Card Layout (doc-card / doc-grid) ─────── */
+/* Base styles (< 1400px): doc-cards are normal contained blocks.
+   .doc-grid is a single-column block flow; the sidebar falls below prose. */
+.doc-card {
+    position: relative;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-left: 2px solid var(--border-rail);
+    border-radius: var(--radius-md);
+    padding: var(--space-md);
+    margin-bottom: var(--space-md);
+    transition: border-left-color 0.15s ease;
+}
+
+.doc-card:hover,
+.doc-card:focus-within {
+    border-left-color: var(--border-rail-active);
+}
+
+.doc-grid {
+    display: block;
+}
+
+.prose-column {
+    display: block;
+    min-width: 0;
+    max-width: var(--measure-max);
+}
+.doc-card .prose-column {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+}
+.doc-card .doc-card .prose-column {
+    padding-left: calc(var(--space-md) * 2);
+    padding-right: calc(var(--space-md) * 2);
+}
+.member-card .prose-column {
+    padding-left: calc(var(--space-md) * 3);
+    padding-right: calc(var(--space-md) * 3);
+}
+.doc-card .doc-card .doc-card .prose-column {
+    padding-left: calc(var(--space-md) * 3);
+    padding-right: calc(var(--space-md) * 3);
+}
+
+.sidebar-track {
+    display: block;
+    width: 100%;
+}
+
+.sidebar-content {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: var(--space-md);
+    top: var(--sticky-top);
+}
+
+.sidebar-content .sidebarblock,
+.sidebar-content .listingblock,
+.sidebar-content .exampleblock {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+}
+
+/* Type-agnostic panel: any block inside the sidebar inherits the panel chrome
+   (the .sidebar-content box itself), neutralizing its standalone box model so
+   listings, examples, tables, and future playground blocks all sit flat. */
+.sidebar-content > :first-child {
+    margin-top: 0;
+}
+.sidebar-content > :last-child {
+    margin-bottom: 0;
+}
+
+.sidebar-content .title {
+    font-family: var(--font-ui);
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted);
+    margin-bottom: var(--space-sm);
+    padding-bottom: var(--space-xs);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.sidebar-content .listingblock {
+    margin: 0;
+}
+
+.sidebar-content .listingblock pre {
+    margin: 0;
+    border-radius: var(--radius-sm);
+    background: var(--bg-code);
+}
+
+.sidebar-content .listingblock code {
+    font-size: 0.8rem;
+    line-height: 1.5;
+}
+
+/* Nested cards inside parent cards */
+.doc-card > .doc-card {
+    margin-left: var(--space-sm);
+    margin-right: var(--space-sm);
+    margin-bottom: var(--space-md);
+    padding-bottom: var(--space-md);
+}
+
+/* ── Wide breakpoint (>= 1400px) — overlay model ── */
+@media (min-width: 1400px) {
+    .doc-card {
+        position: relative;
+        width: var(--doc-col);
+        margin-left: 0;
+        margin-right: 0;
+        margin-bottom: var(--space-lg);
+        overflow-x: visible;
+    }
+
+    .doc-card .doc-card {
+        width: calc(var(--doc-col) - 2 * var(--space-md));
+        margin-left: var(--space-md);
+        margin-right: var(--space-md);
+    }
+
+    .doc-grid {
+        display: grid;
+        grid-template-columns: var(--doc-col) var(--doc-col);
+        grid-template-rows: auto 1fr;
+        gap: var(--space-lg) var(--doc-gap);
+        align-items: start;
+        width: calc(2 * var(--doc-col) + var(--doc-gap));
+        max-width: none;
+        position: relative;
+        left: 50%;
+        transform: translateX(calc(var(--doc-col) / -2));
+        overflow: visible;
+        z-index: 0;
+    }
+
+    .doc-grid > .prose-column {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        max-width: var(--doc-col);
+        position: relative;
+        z-index: 1;
+    }
+
+    .doc-grid > .sidebar-track {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: stretch;
+        position: relative;
+        z-index: 2;
+        scrollbar-gutter: stable;
+    }
+
+    .doc-grid > .sidebar-track { grid-row: 1 / 3; }
+    .doc-grid:has(.child-slot .sidebar-track) > .sidebar-track { grid-row: 1 / 2; }
+
+    .doc-grid > .child-slot {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        min-width: 0;
+    }
+
+
+    .prose-column {
+        max-width: var(--doc-col);
+        min-width: 0;
+        position: relative;
+        z-index: 1;
+    }
+
+    .sidebar-content {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-md);
+        padding: 0 var(--space-md) var(--space-md);
+        position: sticky;
+        top: var(--sticky-top);
+        max-height: calc(100vh - 2rem);
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+    }
+}
+
 /* ── Code & Inline Elements ────────────────────────── */
+
 code, samp {
     font-family: var(--font-mono);
     font-size: 0.875em;
@@ -1012,6 +1300,25 @@ pre code {
     color: var(--color-warning);
     border-color: color-mix(in srgb, var(--color-warning) 40%, var(--border-color));
     background: color-mix(in srgb, var(--color-warning) 10%, transparent);
+}
+/* ── Keyboard Shortcut Hints (#30) ────────────────────── */
+kbd.kbd-shortcut {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0 0.35rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--color-text-muted);
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 1px 0 var(--border-color);
+    white-space: nowrap;
 }
 .listing-copy-btn {
     display: inline-flex;
@@ -1210,21 +1517,52 @@ i.conum b {
 .doc-member:hover, .doc-member:focus-within {
     border-left-color: var(--border-rail-active);
 }
+/* The apidoc plugin marks class methods as member-card sections. They wear the
+   same rail as .doc-member and nothing else: the accent border the signature
+   block carries standalone is dropped inside a card, so the rail is the only
+   left border in the hierarchy. */
+.member-card {
+    border-left: 2px solid var(--border-rail);
+    padding-left: var(--rail-indent);
+    margin-left: var(--space-xs);
+    transition: border-color 0.15s ease;
+}
+.member-card:hover, .member-card:focus-within {
+    border-left-color: var(--border-rail-active);
+}
+.member-card .signature-container {
+    border-left: 1px solid var(--border-color);
+}
 
 /* ── Principle 2: Dual Coding (Symbol Kind Badges) ──────── */
+/* Title row: glyph badge + heading (+ modifier pills, #20) */
+.doc-title-row {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-xs);
+    flex-wrap: wrap;
+}
+.doc-title-row h1, .doc-title-row h2, .doc-title-row h3,
+.doc-title-row h4, .doc-title-row h5, .doc-title-row h6 {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-xs);
+    margin: 0;
+}
 .symbol-glyph {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 1.35em;
-    height: 1.35em;
+    width: 1.6em;
+    height: 1.6em;
+    min-width: 1.6em;
     border-radius: var(--radius-sm);
     font-family: var(--font-mono);
-    font-size: 0.72em;
-    font-weight: 700;
+    font-size: var(--badge-font-size);
+    font-weight: var(--badge-font-weight);
     line-height: 1;
     text-align: center;
-    vertical-align: middle;
+    vertical-align: baseline;
     margin-right: var(--space-xs);
     border: 1px solid currentColor;
     box-shadow: var(--shadow-sm);
@@ -1238,18 +1576,39 @@ i.conum b {
 .glyph-x, .glyph-exception { color: var(--color-symbol-x); background-color: var(--bg-symbol-x); }
 .glyph-v, .glyph-variable  { color: var(--color-symbol-v); background-color: var(--bg-symbol-v); }
 
+/* ── Principle 3: Semantic Modifier Pills (#20) ───────── */
+.pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.5rem;
+    border-radius: var(--badge-radius);
+    font-family: var(--font-mono);
+    font-size: var(--badge-font-size);
+    font-weight: var(--badge-font-weight);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
+    border: 1px solid transparent;
+    vertical-align: middle;
+}
+.pill-runtime { background: var(--pill-runtime-bg); color: var(--pill-runtime-color); border-color: var(--pill-runtime-border); }
+.pill-async { background: var(--pill-async-bg); color: var(--pill-async-color); border-color: var(--pill-async-border); }
+.pill-baseline { background: var(--pill-baseline-bg); color: var(--pill-baseline-color); border-color: var(--pill-baseline-border); }
+.pill-deprecated { background: var(--pill-deprecated-bg); color: var(--pill-deprecated-color); border-color: var(--pill-deprecated-border); cursor: help; }
+.pill-experimental { background: var(--pill-experimental-bg); color: var(--pill-experimental-color); border-color: var(--pill-experimental-border); }
+
 /* ── Monospace Signature Blocks ────────────────────── */
 .signature-container {
     background-color: var(--bg-code);
     border: 1px solid var(--border-color);
-    border-left: 3px solid var(--color-primary);
+    border-left: none;
     border-radius: var(--radius-sm);
     padding: var(--space-sm) var(--space-md);
     margin: var(--space-sm) 0;
     font-family: var(--font-mono);
     font-size: var(--font-size-sig);
     line-height: 1.5;
-    overflow-x: auto;
+    overflow-y: visible;
     color: var(--color-text);
     white-space: pre-wrap;
     word-break: break-word;
@@ -1289,8 +1648,155 @@ i.conum b {
     color: var(--code-type);
 }
 
+/* ── Interlinked AST Tokens ────────────────────────────── */
+.ast-token {
+    color: var(--code-type);
+}
+.ast-token-link {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+}
+.ast-token-link:hover,
+.ast-token-link:focus-visible {
+    text-decoration-style: solid;
+}
+
+/* ── Type Popovers (#18: returns/raises) ─────────────────── */
+.type-popover {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+    position: relative;
+    cursor: help;
+    display: inline-block;
+}
+.type-popover:hover,
+.type-popover:focus-visible {
+    text-decoration-style: solid;
+}
+.type-popover::after {
+    content: attr(data-popover-title);
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 8px);
+    transform: translateX(-50%);
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    font-size: var(--badge-font-size);
+    font-weight: var(--badge-font-weight);
+    line-height: 1.4;
+    white-space: normal;
+    min-width: 160px;
+    max-width: 320px;
+    text-align: left;
+    background: var(--bg-card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-md);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.15s ease, visibility 0.15s ease;
+    z-index: 100;
+    pointer-events: none;
+}
+.type-popover.external::before {
+    content: "↗";
+    font-size: 0.65em;
+    margin-right: 2px;
+    vertical-align: middle;
+    opacity: 0.7;
+}
+.type-popover:hover::after,
+.type-popover:focus-visible::after {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* ── Returns/Yields/Receives card (#18) ─────────────────── */
+.returns-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    padding: 0.85rem 1.15rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
+    margin: var(--space-md) 0;
+}
+.returns-label {
+    font-family: var(--font-ui);
+    font-size: var(--badge-font-size);
+    font-weight: var(--badge-font-weight);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-muted);
+    display: inline-block;
+    line-height: 1.2;
+}
+.returns-card p {
+    margin: 0;
+    line-height: 1.5;
+}
+.returns-card > p:first-of-type {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-xs);
+    margin-bottom: var(--space-md);
+}
+.returns-card a.type-popover {
+    color: var(--color-primary);
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
+}
+.returns-card a.type-popover:hover,
+.returns-card a.type-popover:focus-visible {
+    text-decoration-style: solid;
+}
+
+/* ── Collapsible Secondary Parameters Drawer ─────────── */
+.secondary-params-drawer {
+    border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-sm);
+    margin-top: 0.75rem;
+    background: var(--bg-surface-subtle);
+}
+.secondary-params-drawer summary {
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-primary);
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.secondary-params-drawer summary::-webkit-details-marker {
+    display: none;
+}
+.secondary-params-drawer summary:hover {
+    text-decoration: underline;
+}
+.secondary-params-drawer[open] {
+    border-style: solid;
+}
+
+/* ── Required Parameter Tag ─────────────────────────── */
+.param-required-tag {
+    color: #dc2626;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    margin-left: 0.25rem;
+}
+
 /* ── In-Situ Source Drawer ─────────────────────────── */
 details.source-drawer {
+    position: relative;
     margin: var(--space-sm) 0 var(--space-md) 0;
     border: 1px solid var(--border-color);
     border-radius: var(--radius-sm);
@@ -1300,6 +1806,32 @@ details.source-drawer {
 }
 details.source-drawer[open] {
     border-color: var(--border-focus);
+    max-height: 400px;
+    overflow-x: auto;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    /* The open source drawer is the source background surface: source listings
+       paint their background here so the source background spans the full source
+       width instead of scrolling with the nested source content. */
+    background: var(--bg-code);
+}
+/* While the drawer is expanded its content scrolls (max-height + overflow above);
+   pin the listing header so it stays in view with the code (#24 follow-up). */
+details.source-drawer[open] .listing-header {
+    position: sticky;
+    top: 0;
+    left: 0;
+    z-index: 3;
+}
+
+/* Keep the source drawer's open-state header ("View source") pinned so it
+   stays in view with the code while the expanded drawer content scrolls. */
+details.source-drawer[open] > summary {
+    position: sticky;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    background: var(--bg-surface);
 }
 details.source-drawer > summary {
     display: flex;
@@ -1316,6 +1848,9 @@ details.source-drawer > summary {
     transition: color 0.15s ease, background-color 0.15s ease;
 }
 details.source-drawer > summary::-webkit-details-marker {
+    display: none;
+}
+details.source-drawer > summary::marker {
     display: none;
 }
 details.source-drawer > summary::before {
@@ -1348,6 +1883,23 @@ details.source-drawer > pre {
     white-space: pre;
     tab-size: 4;
 }
+/* Source drawers scroll as one contiguous listing: no intermediate scroll
+   container may clip source overflow or scroll independently; the open source
+   drawer itself is the scroll surface for source overflow.
+
+   The source <pre> is targeted as a descendant of the source drawer, not via
+   the child combinator: the listing template nests the <pre> inside
+   <figure class="listingblock"> > <div class="listing-content">, so a child-
+   combinator selector silently fails to match and the bare `pre` overflow rule
+   would leave the source scrolling inside its own box instead of the open
+   drawer (source overflow then never spans the full source width during
+   horizontal scrolling). */
+details.source-drawer .source-content,
+details.source-drawer .listingblock,
+details.source-drawer .listing-content,
+details.source-drawer pre {
+    overflow: visible;
+}
 details.source-drawer .listingblock,
 details.source-drawer .listing-content {
     background: transparent;
@@ -1365,13 +1917,118 @@ details.source-drawer pre {
     border-radius: 0;
     border-top: 1px solid var(--border-color);
     background: var(--bg-code);
-    padding: var(--space-md) 1.25rem;
+    /* Zero vertical padding so consecutive source fragments (code / docstring /
+       code) read as one continuous listing rather than stacked padded boxes. */
+    padding: 0 var(--space-md);
 }
 details.source-drawer .listingblock pre {
     border-top: none;
 }
 
-/* ── Code Highlighting Semantic Token Mappings ───── */
+/* Source drawers render the source as one cohesive code surface: the drawer's own
+   <summary> is the disclosure header, so the standalone listing header/actions row
+   (title, language badge, copy) is never emitted inside a source drawer. The
+   suppression is scoped to the source drawer itself rather than keyed off a nested
+   docstring fold, so drawers render identically whether or not the source embeds a
+   docstring long enough to collapse into a fold. */
+details.source-drawer .listing-header,
+details.source-drawer .listing-actions {
+    display: none;
+}
+details.source-drawer:has(details.docstring-fold) pre {
+    overflow: visible;
+}
+
+/* ── Docstring Fold in Source Listings ──────────── */
+/* Long docstrings collapse behind a nested docstring fold (rendered by
+   source-drawer.html) whose summary carries a collapsed-state label and whose
+   content wraps only the docstring. The code surrounding the docstring stays
+   outside the fold, so it is always visible once the source drawer is open. The
+   collapsed fold box is a single line tall and shares the listing background, so
+   the docstring region stays continuous with the surrounding source; the hairline
+   left border reinforces the collapsed extent. When the fold is open the docstring
+   source keeps the listing background, keeping it continuous with the surrounding
+   code; the hairline marks the docstring extent within the listing. The collapsed
+   affordance is carried by the hairline, the single-line height, and the
+   state-driven disclosure chevron, which needs no bespoke [+]/[-] toggle glyph. */
+
+details.source-drawer details.docstring-fold {
+    min-height: 1.5em;
+    background: var(--bg-surface-subtle);
+    border: none;
+    border-left: 2px solid var(--border-subtle);
+}
+
+details.source-drawer details.docstring-fold > summary {
+    position: sticky;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    background: var(--bg-surface-subtle);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--font-size-sm);
+    cursor: pointer;
+    list-style: none;
+    padding-left: var(--space-md);
+}
+
+/* The disclosure state itself (the open/closed attribute) drives the single
+   affordance: the state-driven chevron rules below. The native <details>
+   disclosure triangle is fully suppressed (Blink `::-webkit-details-marker` plus
+   the standard `::marker`) so the custom chevron is the only glyph rendered. */
+
+details.source-drawer details.docstring-fold > summary::-webkit-details-marker {
+    display: none;
+}
+details.source-drawer details.docstring-fold > summary::marker {
+    display: none;
+}
+details.source-drawer details.docstring-fold > summary::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.2s ease;
+    margin-left: 2px;
+    margin-right: 4px;
+}
+details.source-drawer details.docstring-fold[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+details.source-drawer details.docstring-fold > summary:hover {
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--bg-surface-subtle));
+    color: var(--color-text);
+}
+
+/* In-place docstring folding: long docstrings collapse behind a nested
+   `<details>` fold (rendered by source-drawer.html) whose summary carries a
+   collapsed-state label and whose content keeps the full source, so the
+   docstring can be expanded in place by the reader (native <details> toggling)
+   without leaving the source listing. While expanded the docstring shares the
+   listing background, keeping it continuous with the surrounding code; the
+   hairline left border marks the docstring extent. */
+
+details.source-drawer details.docstring-fold[open] {
+    background: var(--bg-surface-subtle);
+    border-left: 2px solid var(--border-subtle);
+}
+details.source-drawer details.docstring-fold[open] pre {
+    position: relative;
+    background: var(--bg-surface-subtle);
+    border: none;
+    border-left: 2px solid var(--border-subtle);
+    cursor: pointer;
+}
+
+details.source-drawer details.docstring-fold[open] pre code {
+    font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+/* ── Code Highlighting Semantic Token Mappings ──── */
 .highlight .k, .highlight .kc, .highlight .kd, .highlight .kn, .highlight .kp, .highlight .kr { color: var(--code-keyword); font-weight: bold; }
 .highlight .nf, .highlight .fm { color: var(--code-function); font-weight: bold; }
 .highlight .nc { color: var(--code-class); font-weight: bold; }
@@ -1419,7 +2076,7 @@ ol.colist > li {
 }
 .colist table {
     border: none;
-    margin: 0.5rem 0;
+    margin: var(--table-margin-y) 0;
     width: 100%;
 }
 .colist table td {
@@ -1524,7 +2181,7 @@ aside.golem-admonition.caution::before,
 table, table.tableblock, table.golem-table {
     width: 100%;
     border-collapse: collapse;
-    margin: 1.5rem 0;
+    margin: var(--table-margin-y) 0;
     font-size: 0.925rem;
 }
 table caption.title,
@@ -1534,7 +2191,8 @@ table caption.title,
     font-weight: 600;
     color: var(--color-text-muted);
     text-align: left;
-    padding-bottom: 0.5rem;
+    margin-top: var(--space-sm);
+    margin-bottom: var(--space-sm);
     caption-side: top;
 }
 colgroup col {
@@ -1554,11 +2212,12 @@ th {
 }
 td {
     padding: 0.6rem 0.85rem;
-    border-bottom: 1px solid var(--border-color);
+    /* Task B / Option D: faint row separators (B) beneath the emphasized header (A) */
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 35%, transparent);
     vertical-align: top;
 }
 tr:last-child td {
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid color-mix(in srgb, var(--border-color) 35%, transparent);
 }
 
 /* ── Table Alignment Classes (AsciiDoc / AsciiDoctype DSL) ── */
@@ -1586,15 +2245,50 @@ table.grid-cols th, table.grid-cols td { border-left: 1px solid var(--border-col
 table.grid-rows th, table.grid-rows td { border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); }
 table.grid-none th, table.grid-none td { border: none; }
 
+/* ── Table Scroll Container (B5) ────────────────────── */
+/* Wrapper emitted by the default table.html override: wide tables clip and
+   scroll here instead of overflowing the column, and the table keeps its box
+   model so the upstream colgroup column widths behave. */
+.table-scroll {
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    /* Task E (Option B): reserve the gutter and style the scrollbar so wide
+       tables expose a clear horizontal scroll affordance. */
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-color) transparent;
+}
+
+.table-scroll::-webkit-scrollbar {
+    height: 8px;
+}
+
+.table-scroll::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: var(--radius-sm);
+}
+
+.table-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
 /* ── Full-Bleed Table Breakout ──────────────────────── */
-#golem-content table,
-#golem-content .tableblock {
+/* The breakout is opt-in: only scroll containers marked `full-bleed` (via the
+   author's `role` on a content table, e.g. `role="full-bleed"`) get the
+   negative-margin full-bleed geometry and clip wide tables here; the table
+   itself keeps its box model. Tables that do not opt in — e.g. apidoc parameter
+   tables nested in doc-cards — simply scroll within the contained wrapper. */
+.table-scroll.full-bleed {
     margin-inline: calc(-1 * var(--content-pad-x));
     width: calc(100% + (2 * var(--content-pad-x)));
     max-width: none;
-    display: block;
+    min-width: 0;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-color) transparent;
 }
 
 /* ── Images & Media ────────────────────────────────── */
@@ -1629,11 +2323,55 @@ details summary:focus-visible,
 
 /* ── Right Sidebar (TOC) ───────────────────────────── */
 #golem-sidebar-right {
-    width: 230px;
+    /* TOC column: width-based, never grows to steal room from the main column.
+       Caps at a comfortable line length (~72ch). */
+    min-width: 200px;
+    max-width: 72ch;
     padding: var(--space-lg) var(--space-md);
     border-left: 1px solid var(--border-color);
     font-family: var(--font-ui);
-    flex-shrink: 0;
+    /* Hidden by default below 1080px (Tier 1 & 2) to guarantee >= 45ch for main prose. */
+    display: none;
+    position: sticky;
+    top: var(--sticky-top);
+    height: 100vh;
+    /* `#golem-header` is not sticky, so the TOC pins to the viewport top. */
+    align-self: flex-start;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+/* Tier 3 (>= 1080px):
+   At 1080px+, there is room for Left Nav (270px) + Main Content (>= 55ch) + TOC (220px).
+   The TOC appears and stays sticky. */
+@media (min-width: 1080px) {
+    #golem-sidebar-right {
+        display: block;
+    }
+}
+
+/* Tier 4 (1400px):
+   When example sidebars pop out to form a two-column layout beside the prose,
+   the in-page TOC dips (display: none) to prevent squeezing prose or sidebars below 45ch.
+   If there are NO example sidebars on the page, the TOC stays visible! */
+@media (min-width: 1400px) {
+    #golem-wrapper:has(.sidebar-track) #golem-sidebar-right {
+        display: none;
+    }
+}
+
+/* Tier 5 (>= 1720px):
+   Ultra-wide viewport. Space permits all 4 columns simultaneously:
+   Left Nav (270px) + Prose (65ch) + Sidebar (45ch-65ch) + TOC (220px). */
+@media (min-width: 1720px) {
+    #golem-wrapper:has(.sidebar-track) #golem-sidebar-right {
+        display: block;
+    }
+}
+/* B10 — opt-in: push the TOC flush right, leaving room for a sidebar column
+   whether or not one is present. This only affects position, never visibility. */
+#golem-sidebar-right.nav-flush-right {
+    margin-left: auto;
 }
 #golem-sidebar-right h4 {
     margin-top: 0;
@@ -1663,6 +2401,27 @@ details summary:focus-visible,
 #golem-sidebar-right a:hover {
     color: var(--color-primary);
 }
+
+/* ── Content Sidebar (API Doc Examples) ───────────────── */
+/* Sidebar layout is now handled by .doc-card / .doc-grid / .sidebar-track /
+   .sidebar-content (see the API Class Card Layout block above).
+   The .split-row > .content and .sidebar-column rules are retired. */
+.split-row {
+    display: block;
+}
+.split-row > .content {
+    display: contents;
+}
+
+@media (max-width: 1399px) {
+    .sidebar-track {
+        position: static;
+        height: auto;
+        width: 100%;
+        margin-top: var(--space-md);
+    }
+}
+
 
 /* ── Footer ────────────────────────────────────────── */
 #golem-footer {
@@ -1876,10 +2635,17 @@ details summary:focus-visible,
 
 /* ── Responsive Breakdown ──────────────────────────── */
 @media (max-width: 1100px) {
-    #golem-sidebar-right { display: none; }
-    #golem-content { padding: 2rem 2.5rem; }
+    /* Nav visibility below 768px is owned by the B8 ladder above; this query
+       only tightens the content padding as the columns narrow. Step the token
+       with the padding so the full-bleed .table-scroll breakout (which derives
+       its geometry from --content-pad-x) stays coupled and does not jump. */
+    #golem-content {
+        --content-pad-x: 2.5rem;
+        --golem-content-pad-x: var(--content-pad-x);
+        padding: 2rem var(--content-pad-x);
+    }
 }
-@media (max-width: 800px) {
+@media (max-width: 859px) {
     #golem-wrapper { flex-direction: column; }
     #golem-sidebar-left {
         position: static;

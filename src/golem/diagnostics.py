@@ -23,7 +23,7 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
 
     === Examples
 
-    [source,python]
+    [source,python,role="test"]
     ----
     >>> from golem.diagnostics import Diagnostic
     >>> err = Diagnostic(file="docs/02-architecture.adoc", line=14, column=5, message="Unclosed attribute list")
@@ -33,7 +33,7 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
     ----
     """
     if isinstance(error, Exception):
-        exc: Any = error
+        exc: Exception | None = error
         message = getattr(exc, "message", str(exc))
         file_path_raw = getattr(exc, "filepath", None)
         if file_path_raw == "<root>" or not file_path_raw:
@@ -167,7 +167,11 @@ class Diagnostic:
         file: str | Path | None = None,
         severity: str = "error",
     ) -> Diagnostic:
-        """Construct a Diagnostic from an upstream syntax error or generic compilation exception."""
+        """Construct a Diagnostic from an upstream syntax error or generic compilation exception.
+
+        [returns]
+        `Diagnostic`:: Fully populated diagnostic entry describing *exc*.
+        """
         exc_file = getattr(exc, "filepath", None)
         if exc_file == "<root>" or not exc_file:
             exc_file = getattr(exc, "filename", getattr(exc, "file", None))

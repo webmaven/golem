@@ -1,21 +1,26 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Optional
+from collections.abc import Sequence
 
-import asciidoctrine
-from asciidoctrine.nodes import Admonition, Node, Paragraph, Text
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.nodes import Node, Section
 import griffe
 
-from .extractor import create_griffe_loader, resolve_symbol
-from .formatter import (
-    format_attribute,
-    format_class,
-    format_function,
-    format_module,
-)
+from .extractor import create_griffe_loader, set_griffe_context, clear_griffe_context
+from .members import MembersMixin
+from .primitives import _nodes_to_adoc
+
+
+logger = logging.getLogger("golem.plugins.apidoc")
+
+# Module-level intersphinx inventory shared between generate_all_docs and
+# _expand_macro_node (called from on_asg_created hook). The inventory is loaded
+# by generate_all_docs and read by _expand_macro_node so that type popovers
+# render correctly even when the macro transformer creates a new AsciiDocApi.
+_intersphinx_inventory: dict[str, dict[str, str]] = {}
 
 
 @dataclass
@@ -27,36 +32,36 @@ class ApiGenOptions:
     include_private: bool = False
     include_special: bool = False
     heading_level_offset: int = 0
+    source_drawers_in_sidebars: bool = False
     extra_options: dict[str, str] = field(default_factory=dict)
 
+    # Maximum number of symbol-resolution levels Griffe may traverse when resolving
+    # imported symbols. ``None`` (default) means no limit: it walks the full import
+    # closure and can descend deep into the standard library, which can be slow and
+    # emit ``AliasResolutionError`` warnings for stdlib aliases such as
+    # ``sqlite3.dbapi2._deprecated_version``.  Set to ``0`` to stop after the top
+    # level module, or to a small positive integer to bound the walk.
+    max_resolve_depth: Optional[int] = None
 
-class AsciiDocApi:
+
+class AsciiDocApi(MembersMixin):
     """Standalone engine for extracting Python package structure and formatting it into AsciiDoc."""
 
     def __init__(
         self,
         search_paths: Sequence[str | Path] | None = None,
         options: ApiGenOptions | None = None,
+        intersphinx_inventory: dict[str, dict[str, str]] | None = None,
     ) -> None:
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else []
         self.options: ApiGenOptions = options or ApiGenOptions()
         self._loader: griffe.GriffeLoader = create_griffe_loader(search_paths=self.search_paths)
+        self.intersphinx_inventory: dict[str, dict[str, str]] = intersphinx_inventory or {}
 
-    def load_package(self, package_name: str) -> griffe.Module:
-        """Load a Python package or module using Griffe."""
-        obj = self._loader.load(package_name)
-        if not isinstance(obj, griffe.Module):
-            raise TypeError(f"Loaded object for '{package_name}' is not a Module: {type(obj).__name__}")
-        return obj
-
-    def resolve_symbol(self, symbol_path: str) -> griffe.Object | griffe.Alias:
-        """Resolve a fully qualified symbol path to a Griffe object or alias."""
-        return resolve_symbol(self._loader, symbol_path)
-
-    def render_symbol(self, symbol_path: str, depth: str | None = None) -> str:
+    def render_symbol(self, symbol_path: str, depth: str | None = None) -> Node | list[Node]:
         """Resolve and render any symbol (module, class, function, attribute) to AsciiDoc."""
         target_depth = depth if depth is not None else self.options.depth
-        obj = self.resolve_symbol(symbol_path)
+        obj = self.resolve_symbol(symbol_path, max_depth=self.options.max_resolve_depth)
 
         if isinstance(obj, griffe.Alias):
             obj = obj.target
@@ -77,144 +82,170 @@ class AsciiDocApi:
         module: griffe.Module,
         depth: str | None = None,
         heading_level: int = 1,
-    ) -> str:
-        """Render a Griffe Module object to AsciiDoc markup."""
+    ) -> list[Node]:
+        """Render a Griffe Module object to a list of ASG nodes."""
         target_depth = depth if depth is not None else self.options.depth
         level = heading_level + self.options.heading_level_offset
-        return format_module(
-            module=module,
-            depth=target_depth,
-            heading_level=level,
-            docstring_style=self.options.docstring_style,
-            include_private=self.options.include_private,
-            include_special=self.options.include_special,
-        )
+        set_griffe_context(module_path=getattr(module, "path", None), object_name=module.name)
+        try:
+            return self._module_nodes(module, depth=target_depth, level=level)
+        finally:
+            clear_griffe_context()
 
     def render_class(
         self,
         cls: griffe.Class,
         depth: str | None = None,
         heading_level: int = 2,
-    ) -> str:
-        """Render a Griffe Class object to AsciiDoc markup."""
+    ) -> Section:
+        """Render a Griffe Class object to an ASG Section node."""
         target_depth = depth if depth is not None else self.options.depth
         level = heading_level + self.options.heading_level_offset
-        return format_class(
-            cls=cls,
-            depth=target_depth,
-            heading_level=level,
-            docstring_style=self.options.docstring_style,
-            include_private=self.options.include_private,
-            include_special=self.options.include_special,
-        )
+        set_griffe_context(module_path=getattr(cls, "path", None), object_name=cls.name)
+        try:
+            return self._class_node(cls, depth=target_depth, level=level)
+        finally:
+            clear_griffe_context()
 
     def render_function(
         self,
         func: griffe.Function,
         heading_level: int = 2,
-    ) -> str:
-        """Render a Griffe Function object to AsciiDoc markup."""
+    ) -> Section:
+        """Render a Griffe Function object to an ASG Section node."""
         level = heading_level + self.options.heading_level_offset
-        return format_function(
-            func=func,
-            heading_level=level,
-            docstring_style=self.options.docstring_style,
-        )
+        set_griffe_context(module_path=getattr(func, "path", None), object_name=func.name)
+        try:
+            return self._function_node(func, depth="full", level=level)
+        finally:
+            clear_griffe_context()
 
     def render_attribute(
         self,
         attr: griffe.Attribute,
         heading_level: int = 2,
-    ) -> str:
-        """Render a Griffe Attribute object to AsciiDoc markup."""
+    ) -> Section:
+        """Render a Griffe Attribute object to an ASG Section node."""
         level = heading_level + self.options.heading_level_offset
-        return format_attribute(
-            attr=attr,
-            heading_level=level,
-            docstring_style=self.options.docstring_style,
-        )
+        set_griffe_context(module_path=getattr(attr, "path", None), object_name=attr.name)
+        try:
+            return self._attribute_node(attr, depth="full", level=level)
+        finally:
+            clear_griffe_context()
 
-    def generate_package_docs(self, package_name: str) -> dict[str, str]:
+    def generate_package_docs(
+        self,
+        package_name: str,
+        format: str = "macro",
+    ) -> dict[str, str]:
         """Generate full API documentation for a package and all of its submodules.
 
-        Returns a dictionary mapping relative `.adoc` file paths to formatted AsciiDoc document strings.
+        Returns a dictionary mapping relative `.adoc` file paths to AsciiDoc
+        strings. `format` controls the output:
+        - "macro" (default): emits a `golem.apidoc::` macro call per module,
+          which the ASG pipeline expands (glyphs, pills, source drawers, etc.).
+        - "full": emits hand-rolled AsciiDoc with headings/signatures/docstrings,
+          suitable for doctests and other tools that don't expand the macro.
         """
         root_module = self.load_package(package_name)
         docs: dict[str, str] = {}
 
-        def _walk(mod: griffe.Module) -> None:
+        if format == "macro":
+
+            def _walk_macro(mod: griffe.Module) -> None:
+                rel_name = mod.path.replace(".", "/")
+                adoc_path = f"{rel_name}.adoc"
+                docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n"
+                for submod in mod.modules.values():
+                    if isinstance(submod, griffe.Module):
+                        _walk_macro(submod)
+
+            _walk_macro(root_module)
+            return docs
+
+        def _walk_full(mod: griffe.Module) -> None:
             rel_name = mod.path.replace(".", "/")
             adoc_path = f"{rel_name}.adoc"
-            docs[adoc_path] = self.render_module(mod, heading_level=1)
-
+            docs[adoc_path] = _nodes_to_adoc(self.render_module(mod, heading_level=1))
             for submod in mod.modules.values():
                 if isinstance(submod, griffe.Module):
-                    _walk(submod)
+                    _walk_full(submod)
 
-        _walk(root_module)
+        _walk_full(root_module)
         return docs
 
-    @staticmethod
-    def ensure_absolute_levels(nodes: Sequence[Node], base_level: int = 2) -> None:
-        """Ensure all Section and DiscreteHeading nodes have absolute_level set.
-
-        Recursively traverses `nodes`. If a `Section` or `DiscreteHeading` node does not
-        have `absolute_level` set, assigns `base_level` (clamped to 1..6). Child section/heading
-        nodes inside have their level set to `min(6, base_level + 1)` and so forth.
-        """
-        for node in nodes:
-            name = getattr(node, "name", None)
-            is_heading_node = name in ("section", "heading") or hasattr(node, "absolute_level")
-            if is_heading_node:
-                curr_abs = getattr(node, "absolute_level", None)
-                if curr_abs is None:
-                    if hasattr(node, "set_absolute_level"):
-                        node.set_absolute_level(min(6, max(1, base_level)))
-                    elif hasattr(node, "absolute_level"):
-                        node.absolute_level = min(6, max(1, base_level))
-
-            child_blocks = getattr(node, "blocks", None)
-            if isinstance(child_blocks, list) and child_blocks:
-                effective_level = getattr(node, "absolute_level", None) or base_level
-                next_level = min(6, effective_level + 1) if is_heading_node else base_level
-                AsciiDocApi.ensure_absolute_levels(child_blocks, base_level=next_level)
-
-    def get_asg_nodes(
+    def generate_all_docs(
         self,
-        symbol: str,
-        depth: str | None = None,
-        heading_level_offset: int = 0,
-    ) -> list[Node]:
-        """Resolve a Python symbol, render to AsciiDoc markup, and resolve into ASG block nodes.
+        packages: list[str],
+        output_dir: str | Path,
+        search_paths: Sequence[str | Path] | None = None,
+        docstring_style: str | griffe.DocstringStyle | griffe.Parser = "auto",
+        format: str = "macro",
+        intersphinx_mapping: dict[str, tuple[str, str]] | None = None,
+    ) -> dict[str, str]:
+        """Generate full API documentation for one or more packages, including a member index.
+
+        Extends :meth:`generate_package_docs` by also producing an ``index.adoc``
+        member index page that lists every class, function, attribute, and method
+        across all packages with glyph badges and links to their documentation.
 
         [parameters]
-        `symbol` (str):: Fully qualified Python symbol path to document.
-        `depth` (str | None, optional):: Granularity depth ('all', 'classes', 'methods', 'summary').
-        `heading_level_offset` (int, optional):: Additional heading level offset to apply to generated headings.
+        `packages` (list[str]):: List of package names to document.
+        `output_dir` (str | Path):: Output directory for generated .adoc files.
+        `search_paths` (list[str | Path] | None):: Python import search paths.
+        `docstring_style` (str):: Docstring parser style. Defaults to ``"auto"``.
+        `format` (str):: Output format (``"macro"``). Defaults to ``"macro"``.
+        `intersphinx_mapping` (dict[str, tuple[str, str]] | None):: Intersphinx
+            inventory mappings. Defaults to ``None``.
 
         [returns]
-        `list[Node]`:: Structured ASG block nodes suitable for splicing into a document ASG.
+        `dict[str, str]`:: Mapping of generated file paths to their content,
+        including an ``index.adoc`` entry.
         """
-        target_depth = depth if depth is not None else self.options.depth
-        orig_offset = self.options.heading_level_offset
-        try:
-            if heading_level_offset != 0:
-                self.options.heading_level_offset = orig_offset + heading_level_offset
-            try:
-                adoc_markup = self.render_symbol(symbol, depth=target_depth)
-                if not adoc_markup.strip():
-                    return []
-                ast = asciidoctrine.parse_to_ast(adoc_markup)
-                doc = ASGResolver(ast).resolve_to_ast(ast)
-                blocks = list(doc.blocks)
-                self.ensure_absolute_levels(blocks, base_level=2 + self.options.heading_level_offset)
-                return blocks
-            except Exception as e:
-                return [
-                    Admonition(
-                        variant="warning",
-                        blocks=[Paragraph(inlines=[Text(f"Golem ApiDoc: Could not resolve target '{symbol}': {e}")])],
-                    )
-                ]
-        finally:
-            self.options.heading_level_offset = orig_offset
+
+        from .intersphinx import fetch_objects_inv
+
+        # Load intersphinx inventories
+        intersphinx_inventory: dict[str, dict[str, str]] = {}
+        if intersphinx_mapping:
+            for name, (url, _local_path) in intersphinx_mapping.items():
+                inventory, error = fetch_objects_inv(url, cache_dir=Path.cwd() / ".golem" / "cache" / "intersphinx")
+                if inventory:
+                    intersphinx_inventory.update(inventory)
+        self.intersphinx_inventory.update(intersphinx_inventory)
+        # Store module-level so _expand_macro_node can access it
+        global _intersphinx_inventory
+        _intersphinx_inventory.update(intersphinx_inventory)
+
+        docs: dict[str, str] = {}
+        for pkg in packages:
+            pkg_docs = self.generate_package_docs(pkg, format=format)
+            docs.update(pkg_docs)
+
+        # Generate member index page
+        all_members: dict[str, list[dict[str, Any]]] = {
+            "classes": [],
+            "functions": [],
+            "attributes": [],
+            "methods": [],
+        }
+        for pkg in packages:
+            pkg_members = self.collect_all_members(pkg)
+            for key in all_members:
+                all_members[key].extend(pkg_members.get(key, []))
+
+        # Deduplicate by qualname
+        for key in all_members:
+            seen: set[str] = set()
+            deduped: list[dict[str, Any]] = []
+            for item in all_members[key]:
+                qn = item.get("qualname", "")
+                if qn not in seen:
+                    seen.add(qn)
+                    deduped.append(item)
+            all_members[key] = deduped
+
+        index_adoc = self.render_member_index_asciidoc(all_members)
+        docs["index.adoc"] = index_adoc
+
+        return docs

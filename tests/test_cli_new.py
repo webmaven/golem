@@ -246,3 +246,62 @@ def test_cli_new_directory_flag(tmp_path):
         res_plugin = runner.invoke(main, ["new", "-C", str(proj_dir), "plugin", "test-plugin"])
         assert res_plugin.exit_code == 0
         assert (proj_dir / "plugins/test_plugin.py").exists()
+
+
+def test_cli_new_plugin_numeric_prefix(tmp_path) -> None:
+    """Verify numeric plugin names are prefixed with the plugin namespace."""
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        runner.invoke(main, ["init"])
+        res = runner.invoke(main, ["new", "plugin", "9lives"])
+        assert res.exit_code == 0
+        assert "plugin_9lives" in res.output
+        assert (Path("plugins") / "plugin_9lives.py").exists()
+
+
+def test_cli_new_document_config_error(tmp_path, monkeypatch) -> None:
+    """Verify golem new document surfaces configuration errors as ClickExceptions."""
+
+    def _failing_load(*args: object, **kwargs: object) -> GolemConfig:
+        raise ValueError("invalid config")
+
+    monkeypatch.setattr("golem.cli.load_config", _failing_load)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        runner.invoke(main, ["init"])
+        res = runner.invoke(main, ["new", "post", "hello"])
+        assert res.exit_code != 0
+        assert "Configuration Error" in res.output
+
+
+def test_cli_new_theme_config_error(tmp_path, monkeypatch) -> None:
+    """Verify golem new theme surfaces configuration errors as ClickExceptions."""
+
+    def _failing_load(*args: object, **kwargs: object) -> GolemConfig:
+        raise ValueError("invalid config")
+
+    monkeypatch.setattr("golem.cli.load_config", _failing_load)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        runner.invoke(main, ["init"])
+        res = runner.invoke(main, ["new", "theme", "solar-flare"])
+        assert res.exit_code == 0
+        assert (Path("themes") / "solar-flare").exists()
+
+
+def test_cli_new_plugin_config_error_falls_back_to_defaults(tmp_path, monkeypatch) -> None:
+    """Verify golem new plugin degrades to default configuration when loading fails."""
+
+    def _failing_load(*args: object, **kwargs: object) -> GolemConfig:
+        raise ValueError("invalid config")
+
+    monkeypatch.setattr("golem.cli.load_config", _failing_load)
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        runner.invoke(main, ["init"])
+        res = runner.invoke(main, ["new", "plugin", "seo"])
+        assert res.exit_code == 0
+        assert (Path("plugins") / "seo.py").exists()

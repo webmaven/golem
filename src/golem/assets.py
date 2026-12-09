@@ -18,14 +18,14 @@ from __future__ import annotations
 
 from pathlib import Path
 import shutil
-from typing import Any
+from golem.config import GolemConfig
 
 __all__ = [
     "sync_static_assets",
 ]
 
 
-def sync_static_assets(config: Any, content_dir: Path, output_dir: Path) -> None:
+def sync_static_assets(config: GolemConfig, content_dir: Path, output_dir: Path) -> None:
     """Synchronize static assets from package defaults, theme directories, and user static folders.
 
     Copies assets into `<output_dir>/static` in layered precedence order:
@@ -40,7 +40,7 @@ def sync_static_assets(config: Any, content_dir: Path, output_dir: Path) -> None
     Higher-precedence assets overwrite lower-precedence assets with matching relative paths.
 
     [parameters]
-    `config` (Any):: Site configuration object specifying `theme`, `static_dir`, and `templates_dir`.
+    `config` (GolemConfig):: Site configuration object specifying `theme`, `static_dir`, and `templates_dir`.
     `content_dir` (Path):: Path to the source documentation content directory.
     `output_dir` (Path):: Path to the build target output directory.
 
