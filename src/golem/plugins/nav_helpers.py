@@ -70,12 +70,13 @@ def _matches(node: Any, current_path_str: str | None, doc_path: Path) -> bool:
         targets.add(clean_index_url(cp_html))
 
     if doc_path:
-        dp_name = doc_path.name
-        targets.add(dp_name)
-        dp_html = doc_path.with_suffix(".html").name
-        targets.add(dp_html)
-        targets.add(clean_index_url(dp_html))
         targets.add(doc_path.as_posix())
+        if not current_path_str and len(doc_path.parts) <= 1:
+            dp_name = doc_path.name
+            targets.add(dp_name)
+            dp_html = doc_path.with_suffix(".html").name
+            targets.add(dp_html)
+            targets.add(clean_index_url(dp_html))
 
     if node_path is not None:
         np_posix = Path(str(node_path)).as_posix()
@@ -137,11 +138,11 @@ def _flatten_nav_tree(nodes: list[Any], current_depth: int = 0) -> list[NavFlatI
     flat: list[NavFlatItem] = []
     for node in nodes:
         title = _get(node, "title", "")
-        url = _get(node, "url", "")
+        url = _get(node, "url")
         flat.append(
             {
                 "title": str(title),
-                "url": str(url),
+                "url": str(url) if url is not None and str(url) != "" else None,
                 "depth": current_depth,
             }
         )
@@ -199,6 +200,18 @@ def _is_home_node(node: Any, home_title: str, home_url: str) -> bool:
     if path in ("index.adoc", "index.html", "README.adoc"):
         return True
     return False
+
+
+def _relativize_url(url: Any, prefix: str) -> str | None:
+    if url is None or str(url) == "":
+        return None
+    url_str = str(url)
+    if url_str.startswith(("http://", "https://", "//", "/", "#", "mailto:")):
+        return url_str
+    href = f"{prefix}{url_str}"
+    if len(href) > 2 and href.endswith("./"):
+        href = href[:-2]
+    return href
 
 
 class NavigationHelpersPlugin(GolemPlugin):
@@ -281,13 +294,16 @@ class NavigationHelpersPlugin(GolemPlugin):
         current_path_str = str(current_path) if current_path is not None else None
         page_title = context.get("title")
 
-        # Resolve home_url: defaults to root_path in context if present and truthy, otherwise "/"
+        depth = len(Path(current_path_str).parent.parts) if current_path_str else 0
+        prefix = ("../" * depth) if depth > 0 else ""
+
+        # Resolve home_url
         if self.home_url is not None:
             resolved_home_url = self.home_url
         elif context.get("root_path"):
             resolved_home_url = context["root_path"]
         else:
-            resolved_home_url = "/"
+            resolved_home_url = prefix if depth > 0 else "./"
 
         nav_tree = context.get("nav_tree") or []
         nav_tree_flat = _flatten_nav_tree(nav_tree)
@@ -314,11 +330,12 @@ class NavigationHelpersPlugin(GolemPlugin):
                     }
                 )
                 doc_title = page_title or title_from_filename(doc_path.name)
-                doc_url = context.get("url") or (
+                doc_url_raw = context.get("url") or (
                     clean_index_url(Path(current_path_str).with_suffix(".html").as_posix())
                     if current_path_str
                     else clean_index_url(doc_path.with_suffix(".html").name)
                 )
+                doc_url = _relativize_url(doc_url_raw, prefix)
                 breadcrumbs.append(
                     {
                         "title": doc_title,
@@ -346,11 +363,12 @@ class NavigationHelpersPlugin(GolemPlugin):
                         }
                     )
                     doc_title = page_title or title_from_filename(doc_path.name)
-                    doc_url = context.get("url") or (
+                    doc_url_raw = context.get("url") or (
                         clean_index_url(Path(current_path_str).with_suffix(".html").as_posix())
                         if current_path_str
                         else clean_index_url(doc_path.with_suffix(".html").name)
                     )
+                    doc_url = _relativize_url(doc_url_raw, prefix)
                     breadcrumbs.append(
                         {
                             "title": doc_title,
@@ -397,7 +415,7 @@ class NavigationHelpersPlugin(GolemPlugin):
                         breadcrumbs.append(
                             {
                                 "title": str(_get(node, "title", "")),
-                                "url": str(_get(node, "url", "")),
+                                "url": _relativize_url(_get(node, "url"), prefix),
                                 "is_current": is_last,
                             }
                         )

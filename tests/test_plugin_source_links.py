@@ -300,3 +300,24 @@ def test_source_links_plugin_generated_apidoc_member_index_unchanged(tmp_path):
     result = plugin.on_template_context(context, tmp_path / "content" / "api" / "index.adoc")
 
     assert result["source_edit_url"] == "https://github.com/webmaven/golem/edit/main/content/api/index.adoc"
+
+
+def test_source_links_plugin_generated_apidoc_package_index_targets_init(tmp_path):
+    """Generated package index pages (api/<pkg>/index.adoc) edit/view <pkg>/__init__.py."""
+    source_module = tmp_path / "src" / "golem" / "plugins" / "__init__.py"
+    source_module.parent.mkdir(parents=True)
+    source_module.write_text('"""Golem plugins."""\n', encoding="utf-8")
+
+    plugin = SourceLinksPlugin(
+        repo_url="https://github.com/webmaven/golem",
+        branch="main",
+        docs_dir="content",
+        api_output_dir="api",
+        root_dir=tmp_path,
+    )
+
+    context = {"current_path": "content/api/golem/plugins/index.adoc"}
+    result = plugin.on_template_context(context, tmp_path / "content" / "api" / "golem" / "plugins" / "index.adoc")
+
+    assert result["source_edit_url"] == "https://github.com/webmaven/golem/edit/main/src/golem/plugins/__init__.py"
+    assert result["source_view_url"] == "https://github.com/webmaven/golem/blob/main/src/golem/plugins/__init__.py"

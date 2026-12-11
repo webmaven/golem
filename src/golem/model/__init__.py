@@ -76,12 +76,12 @@ class BreadcrumbItem(TypedDict, total=False):
 
     [attributes]
     `title` (str):: Breadcrumb display label.
-    `url` (str):: Target page URL.
+    `url` (str | None):: Target page URL.
     `is_current` (bool):: True if this item represents the active page.
     """
 
     title: str
-    url: str
+    url: str | None
     is_current: bool
 
 
@@ -90,12 +90,12 @@ class NavFlatItem(TypedDict, total=False):
 
     [attributes]
     `title` (str):: Navigation item label.
-    `url` (str):: Navigation link URL.
+    `url` (str | None):: Navigation link URL.
     `depth` (int):: Tree nesting depth level.
     """
 
     title: str
-    url: str
+    url: str | None
     depth: int
 
 

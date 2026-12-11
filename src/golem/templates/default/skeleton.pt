@@ -147,8 +147,10 @@
                 <nav tal:condition="python: crumbs and len(crumbs) > 1" aria-label="Breadcrumb" class="golem-breadcrumbs">
                     <ol>
                         <li tal:repeat="crumb crumbs" tal:attributes="aria-current python:'page' if (crumb.get('is_current') if isinstance(crumb, dict) else getattr(crumb, 'is_current', False)) else None">
-                            <a tal:condition="python: not (crumb.get('is_current') if isinstance(crumb, dict) else getattr(crumb, 'is_current', False))" href="${crumb.url}" tal:attributes="href crumb.url">${crumb.title}</a>
-                            <span tal:condition="python: (crumb.get('is_current') if isinstance(crumb, dict) else getattr(crumb, 'is_current', False))">${crumb.title}</span>
+                            <tal:block tal:define="is_curr python: bool(crumb.get('is_current') if isinstance(crumb, dict) else getattr(crumb, 'is_current', False)); crumb_url python: crumb.get('url') if isinstance(crumb, dict) else getattr(crumb, 'url', None)">
+                                <a tal:condition="python: not is_curr and crumb_url" href="${crumb_url}" tal:attributes="href crumb_url">${crumb.title}</a>
+                                <span tal:condition="python: is_curr or not crumb_url">${crumb.title}</span>
+                            </tal:block>
                         </li>
                     </ol>
                 </nav>
