@@ -1,12 +1,13 @@
 """Tests for upstream behaviors and tripwires.
 
 Tripwires track upstream missing features/bugs in dependencies (asciidoctrine,
-asciidoctype, asciidoctest) and fail with XPASS once fixed upstream.
+asciidoctype, asciidocstring, asciidoctest) and fail with XPASS once fixed upstream.
 """
 
 from __future__ import annotations
 
 import pytest
+import asciidocstring
 import asciidoctype
 import asciidoctrine
 from asciidoctrine.resolver import ASGResolver
@@ -52,3 +53,24 @@ def test_tripwire_asciidoctype_highlight_code_preserves_callouts():
 def test_tripwire_asciidoctype_listing_uid():
     """Tripwire: fails with XPASS once base AsciiDoctypeRenderer supports get_listing_uid or emits listing IDs."""
     assert hasattr(asciidoctype.AsciiDoctypeRenderer, "get_listing_uid")
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Upstream feature webmaven/asciidocstring#13: remove Golem's _parse_docstring style fallback when fixed",
+)
+def test_tripwire_asciidocstring_parse_style_auto():
+    """Tripwire: fails with XPASS once asciidocstring.parse supports style='auto' fallback."""
+    # Native AsciiDoc format
+    adoc_doc = asciidocstring.parse(  # type: ignore[call-arg]
+        "Summary.\n\n[parameters]\n`x` (int):: Value.\n",
+        style="auto",
+    )
+    assert adoc_doc.parameters and adoc_doc.parameters[0].name == "x"
+
+    # Google format
+    google_doc = asciidocstring.parse(  # type: ignore[call-arg]
+        "Summary.\n\nArgs:\n    y (str): Another value.\n",
+        style="auto",
+    )
+    assert google_doc.parameters and google_doc.parameters[0].name == "y"
