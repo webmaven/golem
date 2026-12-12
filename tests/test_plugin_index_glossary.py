@@ -336,7 +336,7 @@ CLI:: Command Line Interface
 
 Here is an indexterm:[Compiler] and ((Parser)).
 """
-    doc = asciidoctrine.loads(doc_src)
+    doc = asciidoctrine.parse_to_ast(doc_src)
     idx_plugin.on_asg_created(doc, doc_path=Path("docs/ref.adoc"))
     glo_plugin.on_asg_created(doc, doc_path=Path("docs/ref.adoc"))
 

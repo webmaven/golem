@@ -72,6 +72,8 @@ def extract_plain_text(node: Any) -> str:
     """
     if not node:
         return ""
+    if hasattr(node, "plain_text"):
+        return str(node.plain_text)
     if isinstance(node, str):
         return node
     if isinstance(node, list):

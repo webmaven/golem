@@ -35,9 +35,7 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
     if isinstance(error, Exception):
         exc: Exception | None = error
         message = getattr(exc, "message", str(exc))
-        file_path_raw = getattr(exc, "filepath", None)
-        if file_path_raw == "<root>" or not file_path_raw:
-            file_path_raw = getattr(exc, "filename", getattr(exc, "file", None))
+        file_path_raw = getattr(exc, "filepath", None) or getattr(exc, "filename", getattr(exc, "file", None))
         line = getattr(exc, "lineno", getattr(exc, "line", None))
         column = getattr(exc, "offset", getattr(exc, "column", getattr(exc, "col_offset", None)))
         severity = getattr(exc, "severity", "error")
@@ -172,9 +170,7 @@ class Diagnostic:
         [returns]
         `Diagnostic`:: Fully populated diagnostic entry describing *exc*.
         """
-        exc_file = getattr(exc, "filepath", None)
-        if exc_file == "<root>" or not exc_file:
-            exc_file = getattr(exc, "filename", getattr(exc, "file", None))
+        exc_file = getattr(exc, "filepath", None) or getattr(exc, "filename", getattr(exc, "file", None))
 
         target_file = str(exc_file or file or "")
         msg = getattr(exc, "message", str(exc))

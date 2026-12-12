@@ -1322,25 +1322,6 @@ def quadruple(x: int) -> int:
     assert failed_dir == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Upstream bug webmaven/asciidocstring#12: remove _patch_asciidocstring_callout_bug() when fixed",
-)
-def test_tripwire_asciidocstring_callout_bug(monkeypatch):
-    """Tripwire: fails with XPASS once asciidocstring handles Callout inline nodes in visit_listing."""
-    from asciidocstring.visitors import TestBlockExtractorVisitor
-    from asciidoctrine.lark_parser import parse_to_ast
-
-    orig_visit_listing = getattr(
-        TestBlockExtractorVisitor.visit_listing,
-        "_golem_orig_visit_listing",
-        TestBlockExtractorVisitor.visit_listing,
-    )
-    monkeypatch.setattr(TestBlockExtractorVisitor, "visit_listing", orig_visit_listing)
-
-    ast = parse_to_ast("[source,python]\n----\nimport click <1>\n----\n")
-    blocks = TestBlockExtractorVisitor(target_language="python", requires_test_marker=False).extract(ast)
-    assert len(blocks) == 1
 
 
 @pytest.mark.xfail(

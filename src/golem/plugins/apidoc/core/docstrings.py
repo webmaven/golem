@@ -680,8 +680,7 @@ class DocstringsMixin:
             blocks = cls._build_source_nodes(getattr(example, "content", ""), example)
             if not blocks:
                 continue
-            sidebar = Sidebar(blocks=blocks)
-            sidebar.attributes["role"] = "sidebar-track"
+            sidebar = Sidebar(blocks=blocks, attributes={"role": "sidebar-track"})
             sidebars.append(sidebar)
         return sidebars
 

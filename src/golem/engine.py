@@ -428,7 +428,7 @@ class BuildEngine:
                 _ast_modifiers,
             )
 
-        resolver = ASGResolver(ast)
+        resolver = ASGResolver()
         asg: Node = resolver.resolve_to_ast(ast)
 
         if hasattr(resolver, "warnings") and resolver.warnings:
@@ -889,7 +889,7 @@ class BuildEngine:
 
             # 2. Resolve AST to ASG
             try:
-                resolver = ASGResolver(ast)
+                resolver = ASGResolver()
                 asg: Node = resolver.resolve_to_ast(ast)
                 if hasattr(resolver, "warnings") and resolver.warnings:
                     for warn in resolver.warnings:

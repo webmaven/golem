@@ -60,7 +60,7 @@ golem.apidoc::typed_test_pkg.Greeter[depth=all]
 Concluding text.
 """
         ast = parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         transformed = apidoc.on_asg_created(asg=asg)
         assert isinstance(transformed, Node)
 
@@ -990,7 +990,7 @@ golem.apidoc::calc_pkg.multiply[]
 And more content.
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver(ast)
+        resolver = ASGResolver()
         asg = resolver.resolve_to_ast(ast)
 
         # Apply on_asg_created hook
@@ -1037,7 +1037,7 @@ def test_fn() -> None:
         for v in variants:
             raw = f"= Page\n\n{v}\n"
             ast = asciidoctrine.parse_to_ast(raw)
-            resolver = ASGResolver(ast)
+            resolver = ASGResolver()
             asg = resolver.resolve_to_ast(ast)
 
             asg = apidoc.on_asg_created(asg=asg)
@@ -1056,7 +1056,7 @@ def test_on_asg_created_missing_symbol_graceful():
 
     raw = "= Missing Page\n\ngolem.apidoc::nonexistent_pkg_123.fake_func[]\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    resolver = ASGResolver(ast)
+    resolver = ASGResolver()
     asg = resolver.resolve_to_ast(ast)
 
     asg = apidoc.on_asg_created(asg=asg)
@@ -1106,7 +1106,7 @@ Section one outro.
 Section two text.
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver(ast)
+        resolver = ASGResolver()
         asg = resolver.resolve_to_ast(ast)
 
         # Apply on_asg_created
@@ -1158,7 +1158,7 @@ def helper() -> None:
 golem.apidoc::offset_pkg.helper[heading_level_offset=1]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver(ast)
+        resolver = ASGResolver()
         asg = resolver.resolve_to_ast(ast)
 
         asg = apidoc.on_asg_created(asg=asg)
@@ -1187,7 +1187,7 @@ def test_on_asg_created_splices_block_macro(monkeypatch):
 
     raw = "= Document\n\ngolem.apidoc::some.pkg[]\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     result = apidoc.on_asg_created(asg)
     assert result.blocks == fake_nodes
 
@@ -1206,7 +1206,7 @@ def test_on_asg_created_preserves_surrounding_blocks(monkeypatch):
 
     raw = "= Document\n\nBefore\n\ngolem.apidoc::some.pkg[]\n\nAfter\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     result = apidoc.on_asg_created(asg)
     assert len(result.blocks) == 3
     assert result.blocks[0].inlines[0].value == "Before"
@@ -1221,7 +1221,7 @@ def test_on_asg_created_noop_without_macros():
 
     raw = "= Document\n\nHello world\n\n== Section\n\nInner paragraph\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     orig_block_count = len(asg.blocks)
     result = apidoc.on_asg_created(asg)
     assert len(result.blocks) == orig_block_count
@@ -1242,7 +1242,7 @@ def test_on_asg_created_nested_section_splicing(monkeypatch):
 
     raw = "= Document\n\n== Section Header\n\ngolem.apidoc::nested.pkg[]\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     result = apidoc.on_asg_created(asg)
     section = result.blocks[0]
     assert section.name == "section"
@@ -1400,7 +1400,7 @@ golem.apidoc::literal_block[]
 And \\golem.apidoc::escaped[] is escaped.
 """
     ast = asciidoctrine.parse_to_ast(raw)
-    resolver = ASGResolver(ast)
+    resolver = ASGResolver()
     asg = resolver.resolve_to_ast(ast)
 
     asg = apidoc.on_asg_created(asg=asg)
@@ -1520,7 +1520,7 @@ def process_data(data: dict[str, int] | list[str], timeout: float | None = None)
 golem.apidoc::asg_typed_pkg.process_data[]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         spliced_asg = apidoc.on_asg_created(asg=asg)
         html = render_body(spliced_asg)
         assert "process_data" in html
@@ -1817,7 +1817,7 @@ def process_data(data: list[str]) -> dict:
 
         raw_doc = "= Sidebar Test\n\ngolem.apidoc::sidebar_pkg.process_data[depth=all]\n"
         ast = parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         html = render_body(apidoc.on_asg_created(asg=asg))
 
         assert 'class="sidebarblock sidebar-track"' in html, html
@@ -2533,7 +2533,7 @@ def test_apidoc_macro_records_module_dependency_for_doc(tmp_path):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Dep Page\n\ngolem.apidoc::dep_macro_pkg[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2569,7 +2569,7 @@ def test_apidoc_macro_records_transitive_import_dependency(tmp_path):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Transitive Page\n\ngolem.apidoc::app_pkg.app_mod[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2610,7 +2610,7 @@ def test_apidoc_macro_records_module_dependency_for_module_with_collections_abc_
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Seq Page\n\ngolem.apidoc::seq_pkg.first[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2700,7 +2700,7 @@ def test_apidoc_macro_replaces_module_dependency_on_target_change(tmp_path):
             ("= Page Beta\n\ngolem.apidoc::pkg_beta[]\n", "pkg_beta"),
         ):
             ast = asciidoctrine.parse_to_ast(raw_doc)
-            asg = ASGResolver(ast).resolve_to_ast(ast)
+            asg = ASGResolver().resolve_to_ast(ast)
             result = transformer.transform(asg, doc_path=doc_path)
             assert result is not None
             deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2745,7 +2745,7 @@ def test_apidoc_module_walk_error_falls_back_gracefully(tmp_path, monkeypatch):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Walk Error Page\n\ngolem.apidoc::walk_err_pkg[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
 
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None, "Macro expansion must survive a module-walk failure without raising"
@@ -2782,7 +2782,7 @@ def test_apidoc_module_walk_error_strict_raises(tmp_path, monkeypatch):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Strict Walk Error Page\n\ngolem.apidoc::walk_err_strict_pkg[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
 
         import pytest
 

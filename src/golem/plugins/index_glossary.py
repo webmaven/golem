@@ -519,7 +519,7 @@ def _file_has_index_terms(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "indexterm:" not in content and "((" not in content:
             return False
-        doc = asciidoctrine.loads(content)
+        doc = asciidoctrine.parse_to_ast(content)
         visitor = AsgCollectorVisitor(index_entries={})
         visitor.visit(doc)
         return bool(visitor.index_entries)
@@ -542,7 +542,7 @@ def _file_has_glossary_definitions(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "[glossary]" not in content and "glossary" not in content.lower():
             return False
-        doc = asciidoctrine.loads(content)
+        doc = asciidoctrine.parse_to_ast(content)
         visitor = AsgCollectorVisitor(glossary_entries={})
         visitor.visit(doc)
         return bool(visitor.glossary_entries)

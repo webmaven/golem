@@ -177,7 +177,7 @@ def generate_asciidoc_views(
             return asg_obj, asg_dict
         try:
             ast = asciidoctrine.parse_to_ast(code_text, preprocess_directives=False, safe_mode=20)
-            resolver = ASGResolver(ast)
+            resolver = ASGResolver()
             asg_obj = resolver.resolve(ast)
             if hasattr(asg_obj, "to_dict"):
                 asg_dict = asg_obj.to_dict()

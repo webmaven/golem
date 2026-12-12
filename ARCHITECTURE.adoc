@@ -177,7 +177,7 @@ flowchart TD
 
 === 4.4 Phase 4: Semantic Resolution (ASG Generation)
 *   **Action:** Resolves variables, attributes, conditionals, and outline structures.
-*   **Implementation:** Calls `asciidoctrine.resolver.ASGResolver(ast).resolve(ast)`. This filters out comment nodes and substitutes attribute variables (e.g. `{site-name}`) with their values.
+*   **Implementation:** Calls `asciidoctrine.resolver.ASGResolver().resolve(ast)`. This filters out comment nodes and substitutes attribute variables (e.g. `{site-name}`) with their values.
 *   **Plugin Hooks:** Triggers `on_asg_created(asg: dict) -> dict` (operating on the resolved ASG dictionary structure returned by the resolver).
 
 === 4.5 Phase 5: HTML Rendering & Template Layout Assembly

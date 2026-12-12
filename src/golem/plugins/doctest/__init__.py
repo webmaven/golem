@@ -96,8 +96,8 @@ def run_doctests(
                     target_paths.append(p)
 
     if verbose:
-        for p in target_paths:
-            click.echo(f"Per file path: {p}")
+        for target_path in target_paths:
+            click.echo(f"Per file path: {target_path}")
 
     return run_all(
         paths=target_paths,

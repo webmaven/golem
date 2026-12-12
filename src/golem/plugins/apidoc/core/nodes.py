@@ -67,8 +67,7 @@ class NodesMixin(SymbolsMixin):
             # The behaviour is configurable via the plugin's source_drawers_in_sidebars
             # option (default True).
             if self.options.source_drawers_in_sidebars:
-                source_sidebar = Sidebar(blocks=[drawer])
-                source_sidebar.attributes["role"] = "sidebar-track"
+                source_sidebar = Sidebar(blocks=[drawer], attributes={"role": "sidebar-track"})
                 blocks.append(source_sidebar)
             else:
                 blocks.append(drawer)

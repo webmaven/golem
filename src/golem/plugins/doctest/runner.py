@@ -12,39 +12,6 @@ from asciidoctest.parser import parse_adoc_tests
 from asciidoctest.runner import run_test_blocks
 
 
-def _patch_asciidocstring_callout_bug() -> None:
-    """Work around asciidocstring crashing when a listing contains callout nodes.
-
-    Upstream issue: https://github.com/webmaven/asciidocstring/issues/12
-
-    ``asciidoctrine`` represents listing callouts (e.g. ``<1>``) as inline nodes
-    whose ``.value`` attribute is an ``int``. ``TestBlockExtractorVisitor.visit_listing``
-    joins ``inline.value`` for every inline with ``hasattr(inline, "value")``,
-    raising ``TypeError: sequence item ...: expected str instance, int found``.
-    """
-    from asciidocstring.visitors import TestBlockExtractorVisitor
-
-    if getattr(TestBlockExtractorVisitor.visit_listing, "_golem_callout_patched", False):
-        return
-
-    orig_visit_listing = TestBlockExtractorVisitor.visit_listing
-
-    def _safe_visit_listing(self: Any, node: Any) -> None:
-        inlines = getattr(node, "inlines", None)
-        if inlines and any(hasattr(i, "value") and not isinstance(i.value, str) for i in inlines):
-            orig_inlines = node.inlines
-            node.inlines = [i for i in orig_inlines if not hasattr(i, "value") or isinstance(i.value, str)]
-            try:
-                orig_visit_listing(self, node)
-            finally:
-                node.inlines = orig_inlines
-            return
-        orig_visit_listing(self, node)
-
-    _safe_visit_listing._golem_callout_patched = True  # type: ignore[attr-defined]
-    _safe_visit_listing._golem_orig_visit_listing = orig_visit_listing  # type: ignore[attr-defined]
-    TestBlockExtractorVisitor.visit_listing = _safe_visit_listing  # type: ignore[method-assign]
-
 
 def _patch_asciidoctest_docstring_fastpath() -> None:
     """Skip full AsciiDoc parsing for docstrings that cannot contain a listing block.
@@ -130,7 +97,6 @@ def run_adoc_file(
     except Exception as e:
         return 0, 1, [f"Failed to read {file_path}: {e}"]
 
-    _patch_asciidocstring_callout_bug()
 
     try:
         blocks = parse_adoc_tests(content, mode=mode)
@@ -190,7 +156,6 @@ def run_docstring_tests(source_target: Path | str, mode: str = "explicit") -> tu
     Returns:
         tuple[int, int, list[str]]: (passed_count, failed_count, error_messages)
     """
-    _patch_asciidocstring_callout_bug()
     _patch_asciidoctest_docstring_fastpath()
 
     target: Path | str = source_target
