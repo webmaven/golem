@@ -2074,3 +2074,47 @@ def test_asg_cache_reused_for_template_only_rebuild(tmp_path, monkeypatch) -> No
     assert len(compiled) == 1
     assert len([t for t in parse_calls if "Content here" in t]) == 0
     assert (tmp_path / "dist" / "index.html").read_text(encoding="utf-8").find("NEW") >= 0
+
+
+def test_engine_build_site_after_file_deletion_no_diagnostics(tmp_path):
+    """Deleting a document leaves engine.diagnostics clean with zero FileNotFoundError occurrences."""
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    doc_a = content_dir / "index.adoc"
+    doc_b = content_dir / "about.adoc"
+    doc_a.write_text("= Index\nWelcome", encoding="utf-8")
+    doc_b.write_text("= About\nInformation", encoding="utf-8")
+
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+
+    # First build
+    compiled = engine.build_site()
+    assert len(compiled) == 2
+    assert len(engine.diagnostics) == 0
+    assert (tmp_path / "dist" / "about.html").exists()
+
+    # Delete about.adoc
+    doc_b.unlink()
+
+    # Rebuild
+    engine.build_site()
+    assert len(engine.diagnostics) == 0
+    assert not (tmp_path / "dist" / "about.html").exists()
+    assert (tmp_path / "dist" / "index.html").exists()
+
+
+def test_engine_check_ignores_missing_files(tmp_path):
+    """Engine check does not throw or log diagnostic errors when files list contains deleted paths."""
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    doc = content_dir / "index.adoc"
+    doc.write_text("= Index\nContent", encoding="utf-8")
+    missing_doc = content_dir / "missing.adoc"
+
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+
+    diagnostics = engine.check(files=[doc, missing_doc])
+    assert len(diagnostics) == 0
+    assert len(engine.diagnostics) == 0

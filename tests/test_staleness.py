@@ -762,3 +762,56 @@ def test_staleness_tracker_rebuild_on_new_custom_template_added(tmp_path):
 
     outdated = tracker.get_outdated_files()
     assert doc.resolve() in outdated, "doc should be outdated after adding custom template signature.html"
+
+
+def test_staleness_tracker_does_not_return_deleted_files(tmp_path):
+    """Deleted source files are purged from cache and never returned as outdated documents."""
+    from golem.cache import BuildCache
+    from golem.config import GolemConfig
+    from golem.staleness import StalenessTracker
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc_a = content / "index.adoc"
+    doc_b = content / "deleted.adoc"
+    doc_a.write_text("= Home\n\nContent", encoding="utf-8")
+    doc_b.write_text("= Deleted\n\nTo be removed", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    out_a = dist / "index.html"
+    out_b = dist / "deleted.html"
+    out_a.write_text("<html>index</html>", encoding="utf-8")
+    out_b.write_text("<html>deleted</html>", encoding="utf-8")
+
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist))
+    cache = BuildCache(tmp_path / "cache.json")
+    tracker = StalenessTracker(config, cache, content)
+
+    # Initial registration + seed template metadata
+    tracker.update_cache_for_file(doc_a)
+    tracker.update_cache_for_file(doc_b)
+    tracker.get_outdated_files(commit=True)
+    assert len(tracker.get_outdated_files()) == 0
+
+    # Delete doc_b from disk and also test a non-.adoc dependency deletion safety
+    dep_py = content / "script.py"
+    dep_py.write_text("print(1)", encoding="utf-8")
+    tracker.update_cache_for_file(dep_py)
+    script_html = dist / "script.html"
+    script_html.write_text("<html>script</html>", encoding="utf-8")
+    dep_py.unlink()
+    doc_b.unlink()
+
+    # Query outdated files
+    outdated = tracker.get_outdated_files(commit=True)
+
+    # Deleted file must not be in outdated set
+    assert doc_b.resolve() not in outdated
+    assert all(p.exists() for p in outdated)
+    # Cache must no longer contain the deleted file
+    assert str(doc_b.resolve()) not in cache.data.get("files", {})
+    # Orphaned HTML output must be unlinked for deleted .adoc, but NOT for non-.adoc deps
+    assert not out_b.exists()
+    assert out_a.exists()
+    assert script_html.exists()

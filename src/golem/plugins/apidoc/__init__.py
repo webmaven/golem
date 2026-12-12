@@ -475,6 +475,15 @@ def on_build_start(config: GolemConfig) -> None:
                             stale_sibling.unlink()
                         except Exception as e:
                             logger.warning("Failed to remove stale sibling %s: %s", stale_sibling, e)
+                    if getattr(config, "output_dir", None):
+                        out_dir = Path(config.output_dir).resolve()
+                        api_out_dir = getattr(config, "api_output_dir", "api")
+                        stale_html = out_dir / api_out_dir / f"{rel_file[:-11]}.html"
+                        if stale_html.exists():
+                            try:
+                                stale_html.unlink()
+                            except Exception as e:
+                                logger.warning("Failed to remove stale HTML %s: %s", stale_html, e)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(content, encoding="utf-8")
         except Exception as e:

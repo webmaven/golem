@@ -457,6 +457,8 @@ class StalenessTracker:
         cached_files = set(self.cache.data.get("files", {}).keys())
 
         for i, f in enumerate(all_files):
+            if not f.exists():
+                continue
             f_abs = f.resolve()
             try:
                 h = self.cache.get_sha256(f)
@@ -585,10 +587,25 @@ class StalenessTracker:
         `None`:: Cache entries for deleted files are dropped and the cache is persisted.
 
         """
+        clean_html = self.output_dir.exists()
+        content_root = self.content_dir.resolve()
         for d in deleted_files:
             self.cache.data.get("files", {}).pop(d, None)
             self.cache.data.get("dependencies", {}).pop(d, None)
             self.cache.data.get("metadata", {}).pop(d, None)
+            d_path = Path(d)
+            if not clean_html or d_path.suffix != ".adoc" or self.is_partial(d_path):
+                continue
+            try:
+                rel = d_path.resolve().relative_to(content_root)
+            except ValueError:
+                continue
+            out_html = self.output_dir / rel.with_suffix(".html")
+            if out_html.exists():
+                try:
+                    out_html.unlink()
+                except OSError:
+                    pass
         self.cache.save_cache()
 
     def get_outdated_files(
@@ -638,9 +655,9 @@ class StalenessTracker:
             return outdated
 
         if adoc_files is not None:
-            all_files = list(adoc_files)
+            all_files = [f for f in adoc_files if f.exists()]
         else:
-            all_files = list(self.content_dir.glob("**/*.adoc"))
+            all_files = [f for f in self.content_dir.glob("**/*.adoc") if f.exists()]
 
         # Progress: scanning source files
         self._report_progress("scan", 0, len(all_files), "Scanning source files...")
@@ -710,11 +727,11 @@ class StalenessTracker:
         # If a global layout or config changed, we must mark all existing non-partial .adoc documents as outdated!
         if global_changed:
             logging.info("[StalenessTracker] Global configuration or template change detected. Invalidating all pages...")
-            outdated.update(f.resolve() for f in all_files if not self.is_partial(f))
+            outdated.update(f.resolve() for f in all_files if f.exists() and not self.is_partial(f))
             # Short-circuit and return full re-build
             if commit and (deleted_files or global_changed or templates_changed):
                 self._purge_deleted_files(deleted_files)
-            return outdated
+            return {p for p in outdated if p.exists()}
 
         # 4. Re-verify the DAG: resolve reverse dependencies (parent links)
         _, reverse_deps = self._build_dependency_graph(files=all_files)
@@ -736,7 +753,7 @@ class StalenessTracker:
         if commit and (deleted_files or global_changed or templates_changed):
             self._purge_deleted_files(deleted_files)
 
-        return outdated
+        return {p for p in outdated if p.exists()}
 
     def update_cache_for_file(
         self,

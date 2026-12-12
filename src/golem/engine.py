@@ -563,15 +563,17 @@ class BuildEngine:
                 else []
             )
             if outdated:
-                to_build = {f for f in outdated if not is_partial(f, self.content_dir)}
+                to_build = {f for f in outdated if f.exists() and not is_partial(f, self.content_dir)}
             elif all_docs and not self.cache.data.get("files"):
                 # First build ever (or cache was cleared without --clean):
                 # no cached file records exist, so build every non‑partial
                 # document from scratch.
-                to_build = {f for f in all_docs if not is_partial(f, self.content_dir)}
+                to_build = {f for f in all_docs if f.exists() and not is_partial(f, self.content_dir)}
             else:
                 # Cache is populated and nothing is outdated — site is up to date.
                 to_build = set()
+
+        to_build = {f for f in to_build if f.exists()}
 
         def _get_build_priority(doc_p: Path) -> tuple[int, str]:
             meta = self.get_file_metadata(doc_p)
@@ -590,7 +592,7 @@ class BuildEngine:
         search_paths = self.staleness_tracker._get_template_search_paths()
 
         for idx, doc_path in enumerate(sorted_to_build, start=1):
-            if is_partial(doc_path, self.content_dir):
+            if not doc_path.exists() or is_partial(doc_path, self.content_dir):
                 continue
             try:
                 with open(doc_path, "r", encoding="utf-8", errors="replace") as f:
@@ -821,6 +823,8 @@ class BuildEngine:
             all_docs = files
 
         for doc_path in all_docs:
+            if not doc_path.exists():
+                continue
             try:
                 with open(doc_path, "r", encoding="utf-8", errors="replace") as f:
                     content = f.read()
