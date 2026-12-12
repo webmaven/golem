@@ -744,9 +744,7 @@ def test_render_table_cell_alignment_override():
         blocks=[
             Table(
                 attributes={"cols": "<.<,<.<"},
-                rows=[
-                    TableRow(cells=[cell1, cell2])
-                ],
+                rows=[TableRow(cells=[cell1, cell2])],
             )
         ]
     )
@@ -754,6 +752,7 @@ def test_render_table_cell_alignment_override():
     html = render_body(asg)
     assert 'class="halign-right valign-bottom"' in html
     assert 'class="halign-left valign-top"' in html
+
 
 def test_render_table_caption_title():
     """Verify table block title renders as a semantic caption element."""

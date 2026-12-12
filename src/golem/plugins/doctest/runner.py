@@ -12,7 +12,6 @@ from asciidoctest.parser import parse_adoc_tests
 from asciidoctest.runner import run_test_blocks
 
 
-
 def _patch_asciidoctest_docstring_fastpath() -> None:
     """Skip full AsciiDoc parsing for docstrings that cannot contain a listing block.
 
@@ -96,7 +95,6 @@ def run_adoc_file(
         content = file_path.read_text(encoding="utf-8")
     except Exception as e:
         return 0, 1, [f"Failed to read {file_path}: {e}"]
-
 
     try:
         blocks = parse_adoc_tests(content, mode=mode)

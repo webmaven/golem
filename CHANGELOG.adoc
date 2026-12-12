@@ -39,7 +39,13 @@ toc::[]
 * *Typed API Reference Generation:* Migrated `AsciiDocApi.get_asg_nodes()` to construct typed ASG block nodes directly from Griffe objects, bypassing the Earley parse overhead on generated declarations and signatures; type annotation tokens in signatures are interlinked (`Token Interlinking (#22)`), rendered as interactive type-popover links (`Type Popovers (#18 / #25)`), and resolved through `intersphinx_mapping` (`Intersphinx Inventory (#31)`) with external link indicators; intersphinx inventory load failures surface through diagnostics.
 * *Intersphinx for Golem's Own API Docs:* Enabled `intersphinx_mapping` entries for `python`, `click`, `pluggy`, `pygments`, and `griffe` in `pyproject.toml`.
 
+=== Changed
+* *Apidoc Docstring Style Auto-Parsing (Issue `asciidocstring#13`):* Replaced Golem's multi-stage `_parse_docstring()` fallback heuristic with `asciidocstring.parse(..., style="auto")`, removing the ad-hoc prose guard and resolving the upstream tripwire test.
+* *Adoption of AsciiDoctrine Headless ASG Helpers (Issues `asciidoctrine#180`, `asciidoctrine#181`):* Adopted `extract_plain_text`, `get_document_title`, and `partition_table_rows` across layout framing (`BuildEngine._extract_page_title`), views protocol, and plugins (`index_glossary`, `apidoc.core.primitives`).
+* *Adoption of Node Marker Protocol (Issues `asciidoctrine#174`, `asciidoctrine#175`):* Modernized semantic role detection in `apidoc.core.primitives._semantic_role` and glossary block classification in `index_glossary._is_glossary_list` to leverage `node.markers` and `node.has_marker(...)`.
+
 === Fixed
+* *Breadcrumb Navigation Relativization & Package Index Emission:* Relativized breadcrumb URLs to current page depth (`prefix = "../" * depth`) so links work seamlessly across subpath deployments (e.g., GitHub Pages), local servers (`golem serve`), and local filesystem browsing (`file:///` URLs). Ensured intermediate index-less directory breadcrumbs render as `<span>` rather than invalid anchor tags, prevented nested `index.adoc` pages from colliding with root in navigation matching, and generated package `index.adoc` pages for API docs with submodules.
 * *Windows Test Portability & Path Separators (PR #39):* Normalized generated stylesheet URLs and asset links to POSIX forward slashes, fixed port collision detection on Windows, and enabled Windows CI test runners.
 * *Page Path Validation for Stylesheet URLs:* Validated and normalized document page paths to guarantee correct relative paths to `golem.css`.
 * *Glossary Definition Clashing:* Added warnings for duplicate or contending glossary term definitions within and across documentation pages.
@@ -159,9 +165,7 @@ toc::[]
 * *AsciiDoc Docstrings:* Docstrings across all internal modules converted to AsciiDoc format using `asciidocstring` conventions.
 * *CSS Visual Hierarchy:* Refined default theme typography, admonition pill labels, table breakouts, and per-page layout classes.
 
-=== Fixed
-
-* *METAL Comment on Every Page:* `skeleton.pt` had a 73-line HTML comment (`<!-- ... -->`) that Chameleon preserves verbatim. Converted to `<tal:comment tal:replace="nothing">` so it is stripped at render time.
+=== Fixed `skeleton.pt` had a 73-line HTML comment (`<!-- ... -->`) that Chameleon preserves verbatim. Converted to `<tal:comment tal:replace="nothing">` so it is stripped at render time.
 * *Corrupted Unicode in Dev Server:* `send_head()` served HTML with `Content-Type: text/html` (no charset), causing browsers to default to Latin-1 and corrupt UTF-8 multi-byte sequences (`→`, `│`, `▼`, `★`). Added `; charset=utf-8`.
 * *`GlossaryPlugin` dict-items Collision:* `RuntimeError: dictionary changed size during iteration` — iterate over a snapshot instead.
 * *`IndexTerm` isinstance Check:* Missing `isinstance` guard in `IndexPlugin` to skip non-`IndexTerm` ASG nodes sharing the same key.
@@ -200,8 +204,6 @@ toc::[]
 ** Upgraded `asciidoctest` dependency requirement to `>=0.2.0a3` (supporting AST section scoping and named test contexts).
 
 === Fixed
-
-* *API Reference Formatting:*
 ** Description list multi-line formatting in apidoc output avoiding parser bloat.
 ** Truncation of large inline attribute constants (such as HTML templates).
 ** Heading level offset adjustment for docstrings opening with section headings.
@@ -224,7 +226,5 @@ toc::[]
 ** Distinct earth-tone admonition palette (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`).
 * *Comprehensive Documentation Suite:* Complete user manual, developer guide, and technical specification rewritten as focused, topic-grouped guides.
 
-=== Fixed
-
-* *TOC Scroll Anchors & Description Lists:* Fixed table-of-contents slug anchors and description list node rendering.
+=== Fixed Fixed table-of-contents slug anchors and description list node rendering.
 * *Navigation Pruning:* Pruned empty non-AsciiDoc directories and defaulted plugin lists cleanly to avoid empty navigation nodes.

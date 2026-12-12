@@ -14,6 +14,12 @@ from .members import MembersMixin
 from .primitives import _nodes_to_adoc
 
 
+def _module_display_title(name: str) -> str:
+    """Derive a human-readable title from a Python module or package name."""
+    cleaned = name.replace("-", " ").replace("_", " ")
+    return " ".join(word.capitalize() for word in cleaned.split()) or name
+
+
 logger = logging.getLogger("golem.plugins.apidoc")
 
 # Module-level intersphinx inventory shared between generate_all_docs and
@@ -153,9 +159,15 @@ class AsciiDocApi(MembersMixin):
         if format == "macro":
 
             def _walk_macro(mod: griffe.Module) -> None:
+                has_submodules = any(isinstance(s, griffe.Module) for s in mod.modules.values())
                 rel_name = mod.path.replace(".", "/")
-                adoc_path = f"{rel_name}.adoc"
-                docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n"
+                if has_submodules:
+                    adoc_path = f"{rel_name}/index.adoc"
+                    title = _module_display_title(mod.name)
+                    docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n:title: {title}\n:nav_title: {title}\n"
+                else:
+                    adoc_path = f"{rel_name}.adoc"
+                    docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n"
                 for submod in mod.modules.values():
                     if isinstance(submod, griffe.Module):
                         _walk_macro(submod)
@@ -164,8 +176,12 @@ class AsciiDocApi(MembersMixin):
             return docs
 
         def _walk_full(mod: griffe.Module) -> None:
+            has_submodules = any(isinstance(s, griffe.Module) for s in mod.modules.values())
             rel_name = mod.path.replace(".", "/")
-            adoc_path = f"{rel_name}.adoc"
+            if has_submodules:
+                adoc_path = f"{rel_name}/index.adoc"
+            else:
+                adoc_path = f"{rel_name}.adoc"
             docs[adoc_path] = _nodes_to_adoc(self.render_module(mod, heading_level=1))
             for submod in mod.modules.values():
                 if isinstance(submod, griffe.Module):

@@ -36,58 +36,8 @@ from .primitives import (
     _semantic_role,
     _shift_headings,
     _SUPPORTED_STYLES,
-    BridgeStyle,
     DocstringStyle,
 )
-
-
-import re as _re
-
-# Docstrings that contain AsciiDoc block or inline constructs need the native
-# Lark parser; plain prose docstrings are handled fine by the Griffe bridge.
-_AuthoredAsciiDocIndicators = frozenset(
-    {
-        "[parameters]",
-        "[returns]",
-        "[raises]",
-        "[receives]",
-        "[warns]",
-        "[deprecated]",
-        "[examples]",
-        "xref:",
-        "link:",
-        "image:",
-        "video:",
-        "include::",
-        "if::",
-        "ifdef::",
-        "ifndef::",
-        "ifeval::",
-        "|=== ",  # table opening
-        "----",  # listing block
-        "....",  # literal block
-        "****",  # sidebar block
-        "____",  # quote block
-        "=====",  # example block
-    }
-)
-
-
-def _looks_like_authored_asciidoc(raw: str) -> bool:
-    """Return True when the raw docstring contains AsciiDoc constructs that
-    require the native Lark parser (e.g. ``[source,python]``, ``----``, ``|===``
-    tables, admonitions, etc.).  Plain prose returns False so that the Griffe
-    bridge can be used instead."""
-    # Quick check for admonition/source blocks [name] on their own line
-    if _re.search(r"^\s*\[(parameters|returns|raises|receives|warns|deprecated|examples)\s*\].*$", raw, _re.MULTILINE):
-        return True
-    # Check for block delimiters (lines that start with 4+ repeat chars, or |===)
-    if _re.search(r"^\s*[\-\=\*\<\>]\s*\n|^\s*\|=== ", raw, _re.MULTILINE):
-        return True
-    # Check for AsciiDoc inline macro prefixes on their own line
-    if _re.search(r"^\s*(include|if|ifdef|ifndef|ifeval)::", raw, _re.MULTILINE):
-        return True
-    return False
 
 
 class DocstringsMixin:
@@ -193,12 +143,9 @@ class DocstringsMixin:
     def _parse_docstring(self, raw: str) -> asciidocstring.AsciiDocStringDocument | None:
         """Parse raw docstring text into an AsciiDocStringDocument, or None on failure.
 
-        `asciidoc` parses the docstring as native AsciiDoc; `auto` tries the Griffe
-        bridge first and falls back to native parsing when no semantic sections appear.
-        The remaining
-        styles are delegated to asciidocstring's Griffe bridge, which converts the
-        Google/NumPy/Sphinx sections back into the same AsciiDoc semantic models so
-        every downstream builder sees one uniform representation.
+        Delegates docstring parsing to `asciidocstring.parse(..., style=style)`, which
+        automatically coordinates between Griffe bridge ingestion and native AsciiDoc
+        parsing when `style="auto"` (webmaven/asciidocstring#13).
         """
         style = self._docstring_style()
         cache = getattr(self, "_docstring_parse_cache", None)
@@ -208,43 +155,7 @@ class DocstringsMixin:
         if raw in cache:
             return cache[raw]
         try:
-            if style in ("google", "numpy", "sphinx"):
-                doc = asciidocstring.from_griffe(raw, style=cast(BridgeStyle, style))
-                cache[raw] = doc
-                return doc
-            if style == "auto":
-                # Try the Griffe bridge before native AsciiDoc parsing. Style-shaped
-                # docstrings (Google/NumPy/Sphinx) use dash underlines that the native
-                # AsciiDoc parser treats as unclosed listing blocks, so prefer the
-                # bridge when it recognises semantic sections and only fall back to
-                # native parsing for authored AsciiDoc content.
-                bridge_doc = None
-                try:
-                    bridge_doc = asciidocstring.from_griffe(raw, style="auto")
-                    if self._has_semantic_sections(bridge_doc):
-                        cache[raw] = bridge_doc
-                        return bridge_doc
-                except Exception:
-                    bridge_doc = None
-                # Plain prose docstrings (no authored AsciiDoc constructs) are
-                # fully handled by the Griffe bridge.  The native Lark parser is
-                # extremely slow on docstrings of any size (O(n^3) Earley), so
-                # skip it unless the raw text contains AsciiDoc block syntax that
-                # the bridge does not model.
-                if bridge_doc is not None and not _looks_like_authored_asciidoc(raw):
-                    cache[raw] = bridge_doc
-                    return bridge_doc
-            doc = asciidocstring.parse(raw, safe_mode=True)
-            if style == "auto" and not self._has_semantic_sections(doc):
-                # Native AsciiDoc parsing found nothing structured; the docstring is
-                # probably Google/NumPy/Sphinx, so let the bridge retry it.
-                try:
-                    alternate = asciidocstring.from_griffe(raw, style="auto")
-                    if self._has_semantic_sections(alternate):
-                        cache[raw] = alternate
-                        return alternate
-                except Exception:
-                    pass
+            doc = asciidocstring.parse(raw, safe_mode=True, style=style)
             cache[raw] = doc
             return doc
         except Exception:
@@ -257,21 +168,6 @@ class DocstringsMixin:
         if style not in _SUPPORTED_STYLES:
             return "auto"
         return cast(DocstringStyle, style)
-
-    @staticmethod
-    def _has_semantic_sections(doc: asciidocstring.AsciiDocStringDocument) -> bool:
-        """Report whether the parsed docstring yielded any semantic sections."""
-        return bool(
-            doc.parameters
-            or doc.attributes
-            or doc.returns
-            or doc.yields
-            or doc.receives
-            or doc.raises
-            or doc.warns
-            or doc.examples
-            or doc.deprecated
-        )
 
     @classmethod
     def _docstring_block_nodes(

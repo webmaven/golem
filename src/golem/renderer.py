@@ -363,7 +363,6 @@ def _slugify(text: str) -> str:
     return s.strip("-")
 
 
-
 def _ensure_section_ids(node: Any) -> None:
     """Recursively ensure every section node has an id attribute based on its title.
 

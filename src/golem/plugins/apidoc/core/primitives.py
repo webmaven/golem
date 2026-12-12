@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from typing import Any, Literal, cast
 from collections.abc import Sequence
 
+from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import Node
 from asciidoctrine.serializer import serialize_to_asciidoc
 
@@ -134,6 +135,9 @@ def _node_text(node: Any) -> str:
     """Return the plain text carried by any node, descending into children."""
     if isinstance(node, str):
         return node
+    res = extract_plain_text(node)
+    if res:
+        return res
     value = getattr(node, "value", None)
     if isinstance(value, str):
         return value
@@ -201,6 +205,12 @@ def _semantic_role(node: Any) -> str:
     Mirrors asciidocstring's own resolution order: role, style, first positional
     attribute, then the block title.
     """
+    if hasattr(node, "markers"):
+        for m in node.markers:
+            text = m.strip().lower()
+            if text in _SECTION_ALIASES:
+                return _SECTION_ALIASES[text]
+
     attributes = _attributes(node)
     candidates = [
         attributes.get("role"),

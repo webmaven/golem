@@ -455,8 +455,26 @@ def on_build_start(config: GolemConfig) -> None:
             docs: dict[str, str] = {}
             for pkg in config.api_packages:
                 docs.update(api.generate_package_docs(pkg, format="macro"))
+
+            if docs and "index.adoc" not in docs:
+                index_content = "= API Reference\n:nav_title: API\n\nAPI reference documentation:\n\n"
+                for pkg in sorted(config.api_packages):
+                    pkg_rel = pkg.replace(".", "/")
+                    if f"{pkg_rel}/index.adoc" in docs:
+                        index_content += f"* link:{pkg_rel}/[{pkg}]\n"
+                    else:
+                        index_content += f"* link:{pkg_rel}.html[{pkg}]\n"
+                docs["index.adoc"] = index_content
+
             for rel_file, content in docs.items():
                 dest = dest_dir / rel_file
+                if rel_file.endswith("/index.adoc"):
+                    stale_sibling = dest_dir / f"{rel_file[:-11]}.adoc"
+                    if stale_sibling.exists():
+                        try:
+                            stale_sibling.unlink()
+                        except Exception as e:
+                            logger.warning("Failed to remove stale sibling %s: %s", stale_sibling, e)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(content, encoding="utf-8")
         except Exception as e:
@@ -521,9 +539,26 @@ def golem_add_subcommands(cli: click.Group) -> None:
         for pkg in packages_to_build:
             generated.update(api.generate_package_docs(pkg, format="macro"))
 
+        if generated and "index.adoc" not in generated:
+            index_content = "= API Reference\n:nav_title: API\n\nAPI reference documentation:\n\n"
+            for pkg in sorted(packages_to_build):
+                pkg_rel = pkg.replace(".", "/")
+                if f"{pkg_rel}/index.adoc" in generated:
+                    index_content += f"* link:{pkg_rel}/[{pkg}]\n"
+                else:
+                    index_content += f"* link:{pkg_rel}.html[{pkg}]\n"
+            generated["index.adoc"] = index_content
+
         click.echo(f"Generating API documentation for: {', '.join(packages_to_build)} -> {dest_dir}")
         for rel_file, content in generated.items():
             dest = dest_dir / rel_file
+            if rel_file.endswith("/index.adoc"):
+                stale_sibling = dest_dir / f"{rel_file[:-11]}.adoc"
+                if stale_sibling.exists():
+                    try:
+                        stale_sibling.unlink()
+                    except Exception as e:
+                        click.echo(f"Warning: Failed to remove stale sibling {stale_sibling}: {e}")
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
         click.echo(f"Successfully generated {len(generated)} API documentation file(s).")

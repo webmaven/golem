@@ -49,6 +49,8 @@ from typing import Any
 from collections.abc import Sequence
 
 import asciidoctrine
+from asciidoctrine import get_document_title
+from golem.views_protocol import extract_plain_text
 from asciidoctrine.nodes import Document, Node
 from asciidoctrine.resolver import ASGResolver
 import click
@@ -321,16 +323,7 @@ class BuildEngine:
         headings render as the page title's children (H2+), so falling back to the first
         section would duplicate or mis-frame the page.
         """
-        title_str = ""
-        header = getattr(asg, "header", None)
-        if header and getattr(header, "title", None):
-            t = header.title
-            if hasattr(t, "inlines") and t.inlines:
-                title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
-            elif isinstance(t, list) and t:
-                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
-            elif isinstance(t, str):
-                title_str = t
+        title_str = get_document_title(asg) or ""
         if not title_str:
             module_name = self._api_module_name_from_doc_path(doc_path)
             if module_name:
@@ -339,22 +332,9 @@ class BuildEngine:
             # Fall back to first section title
             for block in getattr(asg, "blocks", None) or []:
                 if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None):
-                    t = block.title
-                    if hasattr(t, "inlines"):
-                        title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
-                    elif isinstance(t, list) and t:
-                        title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
-                    elif isinstance(t, str):
-                        title_str = t
-                    break
-        if not title_str and getattr(asg, "title", None):
-            t = asg.title
-            if t is not None and hasattr(t, "inlines"):
-                title_str = "".join(getattr(n, "value", "") if hasattr(n, "value") else str(n) for n in t.inlines)
-            elif isinstance(t, list) and t:
-                title_str = getattr(t[0], "value", "") if hasattr(t[0], "value") else str(t[0])
-            elif isinstance(t, str):
-                title_str = t
+                    title_str = extract_plain_text(block.title)
+                    if title_str:
+                        break
         if not title_str:
             title_str = "Golem Doc"
         return title_str

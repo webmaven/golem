@@ -1322,8 +1322,6 @@ def quadruple(x: int) -> int:
     assert failed_dir == 0
 
 
-
-
 @pytest.mark.xfail(
     strict=True,
     reason="Upstream bug webmaven/asciidoctest#22: remove _resolve_package_module() workaround when fixed",

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import asciidoctrine
+from golem.views_protocol import extract_plain_text
 from asciidoctrine.nodes import DescriptionList, IndexTerm
 from golem.model import AsgVisitor, GlossaryEntry, Node, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
@@ -44,29 +45,7 @@ def _extract_text(node: Any) -> str:
         return ""
     if isinstance(node, str):
         return node.strip()
-    if hasattr(node, "walk"):
-        parts: list[str] = []
-        for child in node.walk():
-            if hasattr(child, "value") and isinstance(child.value, str):
-                parts.append(child.value)
-        return "".join(parts).strip()
-    if hasattr(node, "value") and isinstance(node.value, str):
-        return node.value.strip()
-    if isinstance(node, dict):
-        if "value" in node and isinstance(node["value"], str):
-            return node["value"].strip()
-        if "text" in node and isinstance(node["text"], str):
-            return node["text"].strip()
-        parts = []
-        for key in ("inlines", "children", "blocks"):
-            children = node.get(key)
-            if isinstance(children, list):
-                for child in children:
-                    txt = _extract_text(child)
-                    if txt:
-                        parts.append(txt)
-        return " ".join(parts).strip()
-    return ""
+    return extract_plain_text(node).strip()
 
 
 def _is_glossary_list(node: Any) -> bool:
@@ -78,6 +57,9 @@ def _is_glossary_list(node: Any) -> bool:
     [returns]
     `bool`:: True if the node is a description list with a glossary style or role.
     """
+    if hasattr(node, "has_marker"):
+        return node.has_marker("glossary")
+
     if isinstance(node, dict):
         attrs = node.get("attributes")
     else:

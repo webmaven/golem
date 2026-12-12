@@ -5,6 +5,21 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
+from asciidoctrine import (
+    extract_plain_text as _asciidoc_extract_plain_text,
+    get_document_title,
+    partition_table_rows,
+)
+
+__all__ = [
+    "BodyRendererProtocol",
+    "extract_plain_text",
+    "get_default_renderer",
+    "get_document_title",
+    "partition_table_rows",
+    "set_default_renderer",
+]
+
 
 @runtime_checkable
 class BodyRendererProtocol(Protocol):
@@ -61,8 +76,10 @@ def extract_plain_text(node: Any) -> str:
     """Recursively extract plain string representations from nested inlines or AST nodes.
 
     Traverses string literals, lists, dictionaries, or AST `Node` instances to extract
-    and concatenate plain text content from `value`, `text`, `inlines`, `children`,
-    `title`, or child collections while ignoring structural markup.
+    and concatenate plain text content while ignoring structural markup.
+    Delegates to `asciidoctrine.extract_plain_text` for AST nodes and standard ASG
+    structures, falling back to legacy dict/object attributes (`text`, `value`, `children`)
+    for ad-hoc mock objects.
 
     [parameters]
     `node` (Any):: AST Node, ASG dictionary, list of nodes, string, or primitive value to extract text from.
@@ -72,38 +89,36 @@ def extract_plain_text(node: Any) -> str:
     """
     if not node:
         return ""
-    if hasattr(node, "plain_text"):
-        return str(node.plain_text)
     if isinstance(node, str):
         return node
-    if isinstance(node, list):
-        return "".join(extract_plain_text(item) for item in node)
+    text = _asciidoc_extract_plain_text(node)
+    if text:
+        return text
+    if isinstance(node, (list, tuple)):
+        return "".join(extract_plain_text(child) for child in node)
     if isinstance(node, dict):
-        if node.get("name") == "text":
-            return str(node.get("value", ""))
-        if "value" in node and isinstance(node["value"], (str, int, float)):
-            return str(node["value"])
         if "text" in node and isinstance(node["text"], (str, int, float)):
             return str(node["text"])
-        res = []
-        for key in ("inlines", "children", "title"):
-            if key in node and isinstance(node[key], (list, dict, str)):
-                res.append(extract_plain_text(node[key]))
-        return "".join(res)
+        if "children" in node and isinstance(node["children"], (list, dict, str)):
+            return extract_plain_text(node["children"])
     if hasattr(node, "value") and node.value is not None:
         return str(node.value)
     if hasattr(node, "text") and node.text is not None:
         return str(node.text)
-    res = []
     if hasattr(node, "inlines") and node.inlines:
-        res.append(extract_plain_text(node.inlines))
-    elif hasattr(node, "title") and node.title:
-        res.append(extract_plain_text(node.title))
-    elif hasattr(node, "get_child_collections"):
+        return extract_plain_text(node.inlines)
+    if hasattr(node, "terms") and node.terms:
+        return extract_plain_text(node.terms)
+    if hasattr(node, "blocks") and node.blocks:
+        return "\n\n".join(extract_plain_text(child) for child in node.blocks)
+    if hasattr(node, "title") and node.title:
+        return extract_plain_text(node.title)
+    if hasattr(node, "children") and node.children:
+        return "".join(extract_plain_text(child) for child in node.children)
+    if hasattr(node, "get_child_collections"):
+        res = []
         for collection in node.get_child_collections().values():
             for child in collection:
                 res.append(extract_plain_text(child))
-    elif hasattr(node, "children") and node.children:
-        for child in node.children:
-            res.append(extract_plain_text(child))
-    return "".join(res)
+        return "".join(res)
+    return ""
