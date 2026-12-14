@@ -233,7 +233,7 @@ def helper() -> bool:
     assert any("multi_pkg" in k for k in docs.keys())
     for adoc_path, content in docs.items():
         assert adoc_path.endswith(".adoc")
-        assert content.strip().startswith("golem.apidoc::")
+        assert "golem.apidoc::" in content
 
 
 def test_parameter_signature_variations(tmp_path):
@@ -581,7 +581,7 @@ def test_function_node_source_drawer_in_sidebar_option(tmp_path):
     assert not any(isinstance(b, Sidebar) and b.attributes.get("role") == "sidebar-track" for b in section_default.blocks), (
         "source drawer must render in prose flow when source_drawers_in_sidebars is unset (default False)"
     )
-    assert any(getattr(b, "name", "") == "source-drawer" for b in section_default.blocks)
+    assert any(getattr(b, "kind", "") == "source-drawer" for b in section_default.blocks)
 
     api = AsciiDocApi(
         search_paths=[str(tmp_path)],
@@ -599,7 +599,7 @@ def test_function_node_source_drawer_in_sidebar_option(tmp_path):
     )
     fn_off = api_off.load_package("source_opt_pkg").functions["compute"]
     section_off = api_off._function_node(fn_off, "all", 2)
-    assert any(getattr(b, "name", "") == "source-drawer" for b in section_off.blocks)
+    assert any(getattr(b, "kind", "") == "source-drawer" for b in section_off.blocks)
     assert not any(isinstance(b, Sidebar) and b.attributes.get("role") == "sidebar-track" for b in section_off.blocks)
 
 
@@ -693,7 +693,7 @@ def test_generate_package_docs_macro_format_renders_submodules(tmp_path):
     docs = api.generate_package_docs("subpkg")
 
     assert docs == {
-        "subpkg/index.adoc": "golem.apidoc::subpkg[depth=all]\n:title: Subpkg\n:nav_title: Subpkg\n",
+        "subpkg/index.adoc": "= Subpkg\n:nav_title: Subpkg\n\ngolem.apidoc::subpkg[depth=all]\n",
         "subpkg/child.adoc": "golem.apidoc::subpkg.child[depth=all]\n",
     }
 

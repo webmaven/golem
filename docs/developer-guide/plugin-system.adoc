@@ -21,24 +21,38 @@ from golem.plugins import hookimpl
 
 class MyPlugin:
     @hookimpl
-    def on_pre_parse(self, raw_content: str) -> str:
-        """Called sequentially before Lark parsing. Can mutate raw AsciiDoc source text."""
-        return raw_content
+    def on_build_start(self, config: Any) -> None:
+        """Called once before stale detection. Raise GolemBuildAbortError to abort."""
 
     @hookimpl
-    def on_ast_created(self, ast: Any) -> Any:
+    def on_ast_created(
+        self,
+        ast: Any,
+        doc_path: Path | None = None,
+        config: Any = None,
+        strict: bool = False,
+    ) -> Any:
         """Called after Lark parses AsciiDoc source into an AST before semantic resolution."""
         return ast
 
     @hookimpl
-    def on_asg_created(self, asg: dict[str, Any], doc_path: Path | None = None) -> dict[str, Any]:
-        """Called after semantic ASG resolution. Return a modified copy or the same dict.
+    def on_asg_created(self, asg: Any, doc_path: Path | None = None, strict: bool = False) -> Any:
+        """Called after semantic ASG resolution on the typed `asciidoctrine.nodes.Node` tree.
 
         `doc_path` is the source file path of the document being compiled, or None
         for in-memory snippets. This hook is the preferred site for block-level
-        ASG transformations such as macro splicing.
+        ASG transformations such as `ExtensionBlock(kind=...)` macro splicing.
         """
         return asg
+
+    @hookimpl
+    def on_build_finish(self, config: Any, result: Any) -> None:
+        """Called once after all documents have been written to disk with a BuildResult."""
+
+    @hookimpl
+    def on_check_document(self, asg: Any, doc_path: Path, config: Any) -> list[Any]:
+        """Emit custom Diagnostic objects during `golem check`."""
+        return []
 
     @hookimpl
     def on_template_context(self, context: dict[str, Any], doc_path: Path) -> dict[str, Any]:
@@ -47,9 +61,35 @@ class MyPlugin:
         return context
 
     @hookimpl
-    def on_post_render(self, html_content: str) -> str:
+    def on_post_render(
+        self,
+        html_content: str,
+        doc_path: Path | None = None,
+        out_path: Path | None = None,
+        config: Any = None,
+    ) -> str:
         """Called after Chameleon layout rendering before writing the HTML page to disk."""
         return html_content
+
+    @hookimpl
+    def golem_template_dirs(self, config: Any) -> list[Path]:
+        """Return template directories layered above built-in theme defaults."""
+        return []
+
+    @hookimpl
+    def golem_static_dirs(self, config: Any) -> list[Path]:
+        """Return static asset directories layered above built-in theme assets."""
+        return []
+
+    @hookimpl
+    def golem_watch_dirs(self, config: Any) -> list[Path]:
+        """Return extra directories watched by `golem serve`."""
+        return []
+
+    @hookimpl
+    def golem_external_inputs(self, config: Any) -> list[Path]:
+        """Return external input files hashed into `StalenessTracker` from build 1."""
+        return []
 
     @hookimpl
     def golem_add_subcommands(self, cli: click.Group) -> None:
@@ -102,18 +142,19 @@ def on_template_context(self, context: dict[str, Any], doc_path: Path) -> dict[s
 
 You can register any plugin class against a fresh `PluginManager` returned by `get_plugin_manager()` to test hook dispatch without running a full site build:
 
-.test_pre_parse_hook.py
+.test_ast_created_hook.py
 [source,python,role="test"]
 ----
+>>> from pathlib import Path
 >>> from golem.plugins import get_plugin_manager, hookimpl
->>> class BannerPlugin:
+>>> class AstHookPlugin:
 ...     @hookimpl
-...     def on_pre_parse(self, raw_content: str) -> str:
-...         return f":banner: draft\n{raw_content}"
+...     def on_ast_created(self, ast, doc_path=None, config=None, strict=False):
+...         return ast
 >>> pm = get_plugin_manager()
->>> _ = pm.register(BannerPlugin())
->>> ":banner: draft\n= Hello" in pm.hook.on_pre_parse(raw_content="= Hello")
-True
+>>> _ = pm.register(AstHookPlugin())
+>>> pm.hook.on_ast_created(ast={"name": "document"}, doc_path=Path("doc.adoc"), config=None, strict=False)
+[{'name': 'document'}]
 ----
 
 Pre-flight checks implemented via `on_build_start` abort compilation by raising `GolemBuildAbortError`:

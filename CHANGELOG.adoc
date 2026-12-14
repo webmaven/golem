@@ -12,6 +12,13 @@ toc::[]
 
 == Unreleased
 
+=== Changed
+* **Plugin Hook Overhaul & Sibling P1 Adoption (Issue pass:[#46]):**
+  ** Removed `on_pre_parse(raw_content)` from `GolemSpecs`; re-parameterized `on_ast_created(ast, doc_path, config, strict)` and `on_post_render(html_content, doc_path, out_path, config)`.
+  ** Added `golem_template_dirs(config)`, `golem_static_dirs(config)`, `golem_watch_dirs(config)`, and `golem_external_inputs(config)` hooks wired into `StalenessTracker`, `BuildEngine`, `sync_static_assets()`, and `golem serve`.
+  ** Updated `golem new plugin` template to scaffold `on_build_start`, `on_asg_created`, and `on_check_document`.
+  ** Adopted `asciidoctest` native docstring fast-path and `load_module_from_path()`, `asciidoctype` callout-safe `highlight_code()` / `get_listing_uid()` / `ViewProvider` / `@trusted_markup`, `asciidoctrine.ExtensionBlock(kind=...)` & `parse_header()`, and `asciidocstring.classify_section_title()`; retired `golem.views_protocol` and deleted local workarounds.
+
 === Fixed
 * **P0 Remediation (Issue pass:[#44]):**
   ** Invalidated `BuildEngine._asg_cache` entries when any `include::` partial changes (and evicted dependent parents during partial builds).
@@ -35,7 +42,7 @@ toc::[]
 
 ==== Incremental Builds & Staleness Tracking
 * *Aggregator Page Invalidation (Issue #34):* Added `golem_mark_stale` hook invocation to automatically mark aggregator pages (such as index and glossary) stale on incremental builds when indexed terms or definitions change.
-* *Plugin Template Directory Discovery (Issue #37):* Extended `StalenessTracker._get_template_search_paths()` to query and prioritize template directories registered through `AsciiDoctypeRenderer.get_registered_template_directories()`.
+* *Plugin Template Directory Discovery (Issue #37):* Extended `StalenessTracker._get_template_search_paths()` to query and prioritize plugin template directories (superseded in `#46` by the `golem_template_dirs(config)` hook).
 * *Python-Module DAG Dependencies (Issue #36):* `golem.apidoc::` macro expansion now records backing Python module files (through the resolved module import graph) as document dependencies in the incremental build cache, and staleness tracking merges previously recorded module dependencies with newly derived include dependencies so incremental builds invalidate embedded API docs when Python modules change.
 
 ==== Typed Contracts & AST Models

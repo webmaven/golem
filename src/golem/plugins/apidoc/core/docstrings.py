@@ -16,9 +16,9 @@ from asciidoctrine.nodes import (
     DescriptionList,
     DescriptionListItem,
     DescriptionListTerm,
+    ExtensionBlock,
     Listing,
     Node,
-    Open,
     Paragraph,
     Ref,
     Sidebar,
@@ -528,10 +528,13 @@ class DocstringsMixin:
             admon = Admonition(variant="caution", blocks=blocks)
             admon.name = "admonition"
             return [admon]
-        card = Open(blocks=blocks)
-        card.name = "returns-card"
-        card.attributes = {"label": kind.upper()}
-        return [card]
+        return [
+            ExtensionBlock(
+                kind="returns-card",
+                blocks=blocks,
+                attributes={"label": kind.upper()},
+            )
+        ]
 
     @classmethod
     def _deprecated_block_nodes(

@@ -164,7 +164,7 @@ class AsciiDocApi(MembersMixin):
                 if has_submodules:
                     adoc_path = f"{rel_name}/index.adoc"
                     title = _module_display_title(mod.name)
-                    docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n:title: {title}\n:nav_title: {title}\n"
+                    docs[adoc_path] = f"= {title}\n:nav_title: {title}\n\ngolem.apidoc::{mod.path}[depth=all]\n"
                 else:
                     adoc_path = f"{rel_name}.adoc"
                     docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n"

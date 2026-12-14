@@ -19,7 +19,7 @@ golem serve --host 127.0.0.1 --port 8000
 
 Golem's dev server is built on Python's native `http.server.ThreadingHTTPServer` with an integrated Server-Sent Events endpoint (`/golem-reload`). 
 
-When source files are modified:
+When source files are modified (across `content_dir`, `templates_dir`, `themes/`, `static_dir`, `plugins_dir`, and plugin-registered `golem_watch_dirs` such as `apidoc` package roots):
 1. Golem executes an incremental DAG rebuild.
 2. Golem dispatches an SSE reload event to all open browser tabs.
 3. Connected browser pages refresh instantly without manual reloading.

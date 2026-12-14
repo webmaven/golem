@@ -12,12 +12,6 @@ from golem.views import (
     generate_asciidoc_views,
     parse_views_attribute,
 )
-from golem.views_protocol import (
-    BodyRendererProtocol,
-    extract_plain_text,
-    get_default_renderer,
-    set_default_renderer,
-)
 
 
 def test_top_level_import_order_views_first() -> None:
@@ -83,36 +77,27 @@ def test_extract_listing_views_explicit_renderer_func() -> None:
 
 
 def test_extract_listing_views_fallback_without_renderer() -> None:
-    """Verify extract_listing_views falls back cleanly when no renderer is registered."""
-    original_default = get_default_renderer()
-    try:
-        # Temporarily clear default renderer
-        set_default_renderer(None)  # type: ignore[arg-type]
-        node = {
-            "name": "listing",
-            "value": "NOTE: Fallback test.",
-            "attributes": {
-                "language": "asciidoc",
-                "render": "source,preview",
-            },
-        }
-        views = extract_listing_views(node, renderer=None, renderer_func=None)
-        assert len(views) == 2
-        assert views[0]["id"] == "source"
-        assert views[1]["id"] == "preview"
-        assert '<div class="rendered-preview">' in views[1]["content"]
-    finally:
-        if original_default is not None:
-            set_default_renderer(original_default)
+    """Verify extract_listing_views falls back cleanly when no renderer is passed."""
+    node = {
+        "name": "listing",
+        "value": "NOTE: Fallback test.",
+        "attributes": {
+            "language": "asciidoc",
+            "render": "source,preview",
+        },
+    }
+    views = extract_listing_views(node, renderer=None, renderer_func=None)
+    assert len(views) == 2
+    assert views[0]["id"] == "source"
+    assert views[1]["id"] == "preview"
+    assert '<div class="rendered-preview">' in views[1]["content"]
 
 
 def test_custom_body_renderer_protocol_compliance() -> None:
-    """Verify custom callable implementing BodyRendererProtocol renders as expected."""
+    """Verify custom callable renderer renders as expected."""
 
     def custom_renderer(asg_root: Any, search_paths: Any = None, highlighter: Any = None) -> str:
         return '<div class="custom-render">Custom Output</div>'
-
-    assert isinstance(custom_renderer, BodyRendererProtocol)
 
     node = {
         "name": "listing",
@@ -149,56 +134,6 @@ def test_derived_view_tabs_compile_and_render_full_cycle() -> None:
     assert 'data-tab="preview"' in html
     assert '<div class="tab-pane active" data-tab="source" role="tabpanel">' in html
     assert '<div class="tab-pane" data-tab="preview" role="tabpanel">' in html
-
-
-def test_views_protocol_extract_plain_text() -> None:
-    """Verify extract_plain_text handles strings, lists, dicts, and nested inline hierarchies."""
-    assert extract_plain_text("") == ""
-    assert extract_plain_text("raw text") == "raw text"
-    assert extract_plain_text(["hello", " ", "world"]) == "hello world"
-    assert extract_plain_text({"name": "text", "value": "node value"}) == "node value"
-    assert extract_plain_text({"text": "dict text"}) == "dict text"
-    assert extract_plain_text({"inlines": [{"name": "text", "value": "nested"}]}) == "nested"
-
-
-def test_views_protocol_extract_plain_text_structured_values() -> None:
-    """Verify extract_plain_text coerces numeric values and flattens nested child collections."""
-    # Numeric values stored under "value" are stringified without loss.
-    assert extract_plain_text({"name": "paragraph", "value": 42}) == "42"
-
-    # Child collections nested under structured names are recursively flattened.
-    assert extract_plain_text({"name": "paragraph", "children": [{"name": "text", "value": "deep child"}]}) == "deep child"
-
-
-def test_views_protocol_extract_plain_text_object_attribute_traversal() -> None:
-    """Verify extract_plain_text follows object-level inlines, titles, children, and child collections."""
-
-    class InlinesNode:
-        inlines = [{"name": "text", "value": "inlined content"}]
-
-    class TitleNode:
-        title = "Object Title"
-
-    class ChildrenNode:
-        children = [{"name": "text", "value": "child content"}]
-
-    class CollectionsNode:
-        def get_child_collections(self) -> dict[str, list[Any]]:
-            return {"paragraphs": [{"name": "text", "value": "collected content"}]}
-
-    assert extract_plain_text(InlinesNode()) == "inlined content"
-    assert extract_plain_text(TitleNode()) == "Object Title"
-    assert extract_plain_text(ChildrenNode()) == "child content"
-    assert extract_plain_text(CollectionsNode()) == "collected content"
-
-
-def test_views_protocol_extract_plain_text_object_text_attribute() -> None:
-    """Verify extract_plain_text stringifies arbitrary objects exposing a ``text`` attribute."""
-
-    class ObjectNode:
-        text = "object text"
-
-    assert extract_plain_text(ObjectNode()) == "object text"
 
 
 def test_extract_listing_views_with_inlines_fallback() -> None:

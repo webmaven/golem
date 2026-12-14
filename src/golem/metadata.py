@@ -22,10 +22,13 @@ from pathlib import Path
 import re
 from typing import Any
 
+import asciidoctrine
+
 __all__ = [
     "clean_index_url",
     "dir_has_adoc_content",
     "extract_metadata_from_doc",
+    "slugify",
     "extract_title_from_doc",
     "title_from_filename",
 ]
@@ -96,6 +99,13 @@ def clean_index_url(url: str) -> str:
     return url
 
 
+def slugify(text: str) -> str:
+    """Generate a clean URL-friendly and HTML id-friendly slug from *text*."""
+    s = text.lower().strip()
+    s = re.sub(r"[^a-z0-9]+", "-", s)
+    return s.strip("-")
+
+
 def extract_metadata_from_doc(path: Path) -> dict[str, Any]:
     """Extract document metadata attributes from an AsciiDoc file header.
 
@@ -130,84 +140,46 @@ def extract_metadata_from_doc(path: Path) -> dict[str, Any]:
     >>> f_path.unlink()
     ----
     """
-    title = None
-    nav_title = None
+    title: str | None = None
+    nav_title: str | None = None
     nav_order: int | None = None
     has_toc = False
     page_class: str | None = None
     body_class: str | None = None
     content_class: str | None = None
     page_role: str | None = None
+
     if path.exists() and path.is_file():
         try:
-            with open(path, "r", encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    line_s = line.strip()
-                    if (
-                        line_s.startswith("==")
-                        or line_s.startswith("----")
-                        or line_s.startswith("....")
-                        or line_s.startswith("++++")
-                        or line_s.startswith("****")
-                    ):
-                        break
-                    if line_s.startswith("= ") and not line_s.startswith("== ") and title is None:
-                        t = line_s[2:].strip()
-                        if t:
-                            title = t
-                    elif (line_s.startswith(":nav_title:") or line_s.startswith(":navtitle:")) and nav_title is None:
-                        val = line_s.split(":", 2)[2].strip()
-                        if val:
-                            nav_title = val
-                    elif (
-                        line_s.startswith(":nav_order:") or line_s.startswith(":nav-order:") or line_s.startswith(":navorder:")
-                    ) and nav_order is None:
-                        val = line_s.split(":", 2)[2].strip()
-                        try:
-                            nav_order = int(val)
-                        except ValueError:
-                            pass
-                    elif (
-                        line_s.startswith(":page_class:")
-                        or line_s.startswith(":page-class:")
-                        or line_s.startswith(":pageclass:")
-                    ) and page_class is None:
-                        val = line_s.split(":", 2)[2].strip()
-                        if val:
-                            page_class = val
-                    elif (
-                        line_s.startswith(":body_class:")
-                        or line_s.startswith(":body-class:")
-                        or line_s.startswith(":bodyclass:")
-                    ) and body_class is None:
-                        val = line_s.split(":", 2)[2].strip()
-                        if val:
-                            body_class = val
-                    elif (
-                        line_s.startswith(":content_class:")
-                        or line_s.startswith(":content-class:")
-                        or line_s.startswith(":contentclass:")
-                    ) and content_class is None:
-                        val = line_s.split(":", 2)[2].strip()
-                        if val:
-                            content_class = val
-                    elif (
-                        line_s.startswith(":page_role:") or line_s.startswith(":page-role:") or line_s.startswith(":role:")
-                    ) and page_role is None:
-                        val = line_s.split(":", 2)[2].strip()
-                        if val:
-                            page_role = val.lower()
-                    elif line_s.startswith(":title:") and title is None:
-                        val = line_s.split(":", 2)[2].strip()
-                        if val:
-                            title = val
-                    elif line_s == ":toc:" or line_s.startswith(":toc:") or line_s.startswith(":toc: "):
-                        if line_s in (":!toc:", ":toc!:", ":toc: none", ":toc: false"):
-                            has_toc = False
-                        else:
-                            has_toc = True
-                    elif line_s in (":!toc:", ":toc!:"):
-                        has_toc = False
+            raw_text = path.read_text(encoding="utf-8", errors="replace")
+            header = asciidoctrine.parse_header(raw_text)
+            attrs = header.attributes
+            title = header.title or (str(attrs.get("title") or "").strip() or None)
+            nav_title = str(attrs.get("nav_title") or attrs.get("navtitle") or "").strip() or None
+            raw_order = attrs.get("nav_order") or attrs.get("nav-order") or attrs.get("navorder")
+            if raw_order is not None:
+                try:
+                    nav_order = int(str(raw_order).strip())
+                except ValueError:
+                    pass
+            page_class = (
+                str(attrs.get("page_class") or attrs.get("page-class") or attrs.get("pageclass") or "").strip() or None
+            )
+            body_class = (
+                str(attrs.get("body_class") or attrs.get("body-class") or attrs.get("bodyclass") or "").strip() or None
+            )
+            content_class = (
+                str(attrs.get("content_class") or attrs.get("content-class") or attrs.get("contentclass") or "").strip()
+                or None
+            )
+            raw_role = str(attrs.get("page_role") or attrs.get("page-role") or attrs.get("role") or "").strip()
+            page_role = raw_role.lower() if raw_role else None
+            if "toc" in attrs:
+                toc_val = attrs["toc"]
+                if toc_val is False or str(toc_val).strip().lower() in ("none", "false"):
+                    has_toc = False
+                else:
+                    has_toc = True
         except Exception:
             pass
     if not title:

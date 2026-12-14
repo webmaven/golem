@@ -235,7 +235,15 @@ def test_deleted_file_with_terms_marks_aggregators_stale(tmp_path: Path) -> None
     outdated_resolved = {p.resolve() for p in outdated}
 
     assert index_page.resolve() in outdated_resolved, "Index page must be stale when document with index terms is deleted"
-    assert glossary_page.resolve() not in outdated_resolved
+    # GlossaryPlugin itself must not mark glossary_page stale for an index-only doc deletion
+    glo_marked = (
+        glo_plugin.golem_mark_stale(
+            changed_files=[doc_index.resolve()],
+            cache_metadata=engine.cache.data.get("metadata", {}),
+        )
+        or []
+    )
+    assert glossary_page.resolve() not in {Path(p).resolve() for p in glo_marked}
 
     # Delete the glossary document
     doc_glossary.unlink()

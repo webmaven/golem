@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import asciidoctrine
-from golem.views_protocol import extract_plain_text
+from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import DescriptionList, IndexTerm
 from golem.model import AsgVisitor, GlossaryEntry, Node, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl

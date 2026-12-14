@@ -35,17 +35,20 @@ from pathlib import Path
 from collections.abc import Callable, Sequence
 from typing import Any
 import asciidoctype
+from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import Node
 from golem.highlighting import make_highlighter
+from golem.metadata import slugify as _slugify
 from golem.views import extract_listing_views
-from golem.views_protocol import (
-    extract_plain_text,
-    set_default_renderer,
-)
 
 
 DEFAULT_TEMPLATES_DIR: Path = Path(__file__).parent / "templates" / "default"
 _DEFAULT_RENDERER: "GolemRenderer | None" = None
+
+
+def _listing_view_provider(node: dict[str, Any], ctx: dict[str, Any] | None = None) -> list[dict[str, str]]:
+    """``asciidoctype`` ``ViewProvider`` adapter for Golem derived listing views."""
+    return extract_listing_views(node, highlighter=make_highlighter(), renderer=render_body)
 
 
 def _get_default_renderer() -> "GolemRenderer":
@@ -62,66 +65,13 @@ def _get_default_renderer() -> "GolemRenderer":
         _DEFAULT_RENDERER = GolemRenderer(
             search_paths=active_search_paths,
             highlighter=make_highlighter(),
+            view_providers=[_listing_view_provider],
         )
     return _DEFAULT_RENDERER
 
 
 class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     """AsciiDoctypeRenderer subclass with Golem-specific multi-view extensions."""
-
-    def get_derived_views(
-        self,
-        node: dict[str, Any],
-        context: dict[str, Any] | None = None,
-    ) -> list[dict[str, str]]:
-        """Extract multi-view derived representations for a listing node."""
-        return extract_listing_views(node, highlighter=self.highlighter, renderer=render_body)
-
-    def get_listing_uid(
-        self,
-        node: dict[str, Any],
-        context: dict[str, Any] | None = None,
-    ) -> str:
-        """Generate a deterministic unique identifier for a listing block.
-
-        Preserves existing user-defined anchor IDs or constructs a deterministic
-        slug derived from the block title, sequential counter, or content digest.
-        """
-        if not isinstance(node, dict):
-            return "listing"
-
-        # Cached on renderer (not mutated onto input node) to ensure stability across template evaluations
-        uid_cache: dict[int, str] = getattr(self, "_listing_uids", None) or {}
-        if not hasattr(self, "_listing_uids"):
-            self._listing_uids = uid_cache
-        node_key = id(node)
-        if node_key in uid_cache:
-            return uid_cache[node_key]
-
-        attrs = node.get("attributes")
-        if isinstance(attrs, dict) and attrs.get("id"):
-            uid = str(attrs["id"])
-            uid_cache[node_key] = uid
-            return uid
-
-        if node.get("id"):
-            uid = str(node["id"])
-            uid_cache[node_key] = uid
-            return uid
-
-        title = node.get("title")
-        if title:
-            raw_title = self.extract_text(title) if hasattr(self, "extract_text") else str(title)
-            slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw_title.lower()).strip("-")
-            base = slug if slug else "listing"
-        else:
-            base = "listing"
-
-        counter = getattr(self, "_listing_counter", 0) + 1
-        self._listing_counter = counter
-        uid = f"{base}-{counter}"
-        uid_cache[node_key] = uid
-        return uid
 
     def get_listing_roles(self, node: dict[str, Any]) -> list[str]:
         """Extract and sanitize role identifiers for listing badges.
@@ -149,115 +99,14 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
                 sanitized.append(cleaned)
         return sanitized
 
-    def highlight_code(
-        self,
-        node: dict[str, Any],
-        ctx: dict[str, Any] | None = None,
-    ) -> str | None:
-        """Highlight code with callout markers re-injected into the output.
-
-        Overrides `AsciiDoctypeRenderer.highlight_code` to handle listing nodes
-        whose ``inlines`` list contains a mix of ``text`` and ``callout`` nodes.
-        The parent implementation calls ``extract_text``, which silently drops
-        ``callout`` inlines because their ``value`` is an integer rather than a
-        string. This override:
-
-        1. Detects whether any ``callout`` inlines are present.
-        2. If so, separates text segments from callout markers, tracks the line
-           number at which each callout occurs (by counting newlines accumulated
-           in the text segments preceding it), and highlights only the clean code.
-        3. After Pygments produces the highlighted HTML, splits the ``<code>``
-           inner content on newlines and appends
-           ``<i class="conum" data-value="N"><b>N</b></i>`` at each callout line.
-        4. Falls back to the parent implementation unchanged when there are no
-           callout inlines.
-
-        [parameters]
-        `node` (dict[str, Any]):: ASG listing node dictionary.
-        `ctx` (dict[str, Any] | None, optional):: Template rendering context.
-
-        [returns]
-        `str | None`:: Highlighted HTML with callout badges, or ``None`` when no
-        highlighter is configured or the language is unrecognised.
-        """
-        if self.highlighter is None:
-            return None
-
-        inlines = node.get("inlines") if isinstance(node, dict) else None
-        if not isinstance(inlines, list):
-            return super().highlight_code(node, ctx)
-
-        has_callouts = any(isinstance(il, dict) and il.get("name") == "callout" for il in inlines)
-        if not has_callouts:
-            return super().highlight_code(node, ctx)
-
-        # --- Separate text from callout inlines ---
-        code_parts: list[str] = []
-        # Maps 0-based line number → list of callout values at that line
-        callout_positions: dict[int, list] = {}
-        for inline in inlines:
-            if not isinstance(inline, dict):
-                continue
-            if inline.get("name") == "callout":
-                line_num = "".join(code_parts).count("\n")
-                val = inline.get("value", "")
-                callout_positions.setdefault(line_num, []).append(val)
-            else:
-                raw = inline.get("value", "")
-                if isinstance(raw, str):
-                    code_parts.append(raw)
-
-        code = "".join(code_parts)
-
-        # Resolve language the same way the parent does
-        attrs = node.get("attributes") if isinstance(node, dict) else {}
-        lang: str = ""
-        if isinstance(attrs, dict):
-            lang = attrs.get("language") or attrs.get("lang") or ""
-        if not lang:
-            lang = (node.get("language") or "") if isinstance(node, dict) else ""
-
-        highlighted = self.highlighter(code, str(lang))
-        if highlighted is None:
-            return None
-
-        if not callout_positions:
-            return highlighted
-
-        # --- Inject callout badges into the highlighted HTML ---
-        # make_highlighter output: <pre class="highlight LANG"><code class="language-LANG">CONTENT</code></pre>
-        m = re.search(
-            r"(<pre[^>]*><code[^>]*>)(.*)(</code></pre>)",
-            highlighted,
-            re.DOTALL,
-        )
-        if not m:
-            return highlighted
-
-        pre_open, content, pre_close = m.group(1), m.group(2), m.group(3)
-        lines = content.split("\n")
-        for line_num, vals in callout_positions.items():
-            if 0 <= line_num < len(lines):
-                for val in vals:
-                    safe_val = re.sub(r"[^0-9]", "", str(val))
-                    lines[line_num] += f'<i class="conum" data-value="{safe_val}"><b>{safe_val}</b></i>'
-        return pre_open + "\n".join(lines) + pre_close
-
+    @asciidoctype.trusted_markup
     def render_view_content(self, view: dict[str, Any]) -> str:
         """Render raw HTML content for a validated derived view tab."""
         return str(view.get("content", ""))
 
+    @asciidoctype.trusted_markup
     def render_signature_html(self, node: dict[str, Any]) -> str:
-        """Return pre-tokenised signature HTML for ``apidoc-signature`` nodes.
-
-        The HTML is produced by :meth:`~golem.plugins.apidoc.core.api.AsciiDocApi._tokenize_signature`
-        which HTML-escapes the raw signature string before wrapping type-annotation
-        tokens in ``<span class="ast-token">`` elements.  Calling this method in
-        templates (instead of referencing ``sig_html`` directly) ensures the
-        ``asciidoctype`` template linter recognises the expression as a
-        *validated markup generator* (``renderer.render…`` prefix) and suppresses
-        the :class:`~asciidoctype.exceptions.AsciiDoctypeSecurityWarning`.
-        """
+        """Return pre-tokenised signature HTML for ``apidoc-signature`` nodes."""
         if not isinstance(node, dict):
             return ""
         return str(node.get("attributes", {}).get("signature_html", ""))
@@ -267,6 +116,7 @@ def render_body(
     asg_root: Node | dict[str, Any],
     search_paths: Sequence[Path | str] | Path | str | None = None,
     highlighter: Callable[[str, str], str | None] | None = None,
+    plugin_search_paths: Sequence[Path | str] | Path | str | None = None,
 ) -> str:
     """Render an ASG dictionary or AST Node structure into static HTML5 markup.
 
@@ -292,6 +142,8 @@ def render_body(
     """
     if isinstance(search_paths, (str, Path)):
         search_paths = [search_paths]
+    if isinstance(plugin_search_paths, (str, Path)):
+        plugin_search_paths = [plugin_search_paths]
 
     if hasattr(asg_root, "to_dict"):
         node_dict = asg_root.to_dict()
@@ -302,29 +154,40 @@ def render_body(
 
     _ensure_section_ids(node_dict)
 
-    is_default_search_paths = search_paths is None or (
-        len(search_paths) == 1 and Path(search_paths[0]).resolve() == DEFAULT_TEMPLATES_DIR.resolve()
-    )
+    is_default_search_paths = (
+        search_paths is None or (len(search_paths) == 1 and Path(search_paths[0]).resolve() == DEFAULT_TEMPLATES_DIR.resolve())
+    ) and not plugin_search_paths
     if is_default_search_paths and highlighter is None:
         renderer = _get_default_renderer()
-        renderer._listing_counter = 0
     else:
         active_highlighter = highlighter if highlighter is not None else make_highlighter()
-        active_search_paths: list[Path] = []
-        if search_paths:
-            active_search_paths.extend(Path(p) for p in search_paths)
-        if DEFAULT_TEMPLATES_DIR.exists() and DEFAULT_TEMPLATES_DIR not in active_search_paths:
-            active_search_paths.append(DEFAULT_TEMPLATES_DIR)
+        active_search_paths: list[Path] = [Path(p) for p in search_paths] if search_paths else []
+        active_plugin_paths: list[Path] = [Path(p) for p in plugin_search_paths] if plugin_search_paths else []
+        if DEFAULT_TEMPLATES_DIR.exists():
+            default_resolved = DEFAULT_TEMPLATES_DIR.resolve()
+            if default_resolved not in {p.resolve() for p in active_search_paths} and default_resolved not in {
+                p.resolve() for p in active_plugin_paths
+            }:
+                active_plugin_paths.append(DEFAULT_TEMPLATES_DIR)
+
+        def _vp(node: dict[str, Any], ctx: dict[str, Any] | None = None) -> list[dict[str, str]]:
+            return extract_listing_views(node, highlighter=active_highlighter, renderer=render_body)
 
         renderer = GolemRenderer(
             search_paths=active_search_paths,
+            plugin_search_paths=active_plugin_paths,
             highlighter=active_highlighter,
+            view_providers=[_vp],
         )
-        renderer._listing_counter = 0
 
     if node_dict.get("name") == "document":
         blocks = node_dict.get("blocks", [])
-        rendered_blocks = [renderer.render(block) for block in blocks]
+        shared_ctx: dict[str, Any] = {"_listing_uid_state": {"map": {}, "seq": 0}}
+        rendered_blocks = [
+            renderer.render(block, context=shared_ctx)
+            for block in blocks
+            if not (isinstance(block, dict) and block.get("name") in ("attributes", "attribute_entry"))
+        ]
         footnotes = node_dict.get("footnotes", [])
         if footnotes:
             fn_parts = ['<div id="footnotes">\n  <hr />']
@@ -344,27 +207,6 @@ def render_body(
             rendered_blocks.append("\n".join(fn_parts))
         return "\n".join(rendered_blocks)
     return renderer.render(node_dict)
-
-
-set_default_renderer(render_body)
-
-
-def _slugify(text: str) -> str:
-    """Generate a clean URL-friendly and HTML id-friendly slug from text.
-
-    Transforms input text by converting characters to lowercase, trimming leading and
-    trailing whitespace, replacing non-alphanumeric character sequences with hyphens,
-    and stripping leading or trailing hyphens.
-
-    [parameters]
-    `text` (str):: Source text string to convert into an identifier slug.
-
-    [returns]
-    `str`:: Sanitized hyphen-delimited slug string suitable for HTML `id` attributes and URLs.
-    """
-    s = text.lower().strip()
-    s = re.sub(r"[^a-z0-9]+", "-", s)
-    return s.strip("-")
 
 
 def _ensure_section_ids(node: Any) -> None:
@@ -575,6 +417,10 @@ def collect_node_types(asg_root: Node | dict[str, Any]) -> list[str]:
             name = node.get("name")
             if name and isinstance(name, str):
                 node_types.add(name.lower())
+                if name.lower() == "extension":
+                    kind = node.get("kind")
+                    if kind and isinstance(kind, str):
+                        node_types.add(kind.lower())
             for key in ("blocks", "children", "items", "inlines", "title", "rows", "cells", "footnotes", "header"):
                 if key in node and node[key] is not None:
                     _traverse(node[key])
@@ -583,6 +429,10 @@ def collect_node_types(asg_root: Node | dict[str, Any]) -> list[str]:
         name = getattr(node, "name", "") or (node.__class__.__name__.lower() if hasattr(node, "__class__") else "")
         if name and isinstance(name, str):
             node_types.add(name.lower())
+            if name.lower() == "extension":
+                kind = getattr(node, "kind", None)
+                if kind and isinstance(kind, str):
+                    node_types.add(kind.lower())
 
         if hasattr(node, "get_child_collections"):
             try:

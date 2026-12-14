@@ -17,14 +17,10 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import asciidoctrine  # type: ignore[import-untyped]
+from asciidoctrine import extract_plain_text  # type: ignore[import-untyped]
 from asciidoctrine.resolver import ASGResolver  # type: ignore[import-untyped]
 
 from golem.highlighting import make_highlighter
-from golem.views_protocol import (
-    BodyRendererProtocol,
-    extract_plain_text,
-    get_default_renderer,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +120,8 @@ def generate_asciidoc_views(
     code_text: str,
     views: str | Sequence[str],
     highlighter: Callable[[str, str], str | None] | None = None,
-    renderer_func: BodyRendererProtocol | Callable[..., str] | None = None,
-    renderer: BodyRendererProtocol | Callable[..., str] | None = None,
+    renderer_func: Callable[..., str] | None = None,
+    renderer: Callable[..., str] | None = None,
     source_language: str = "asciidoc",
 ) -> list[dict[str, str]]:
     """Synthesize multi-representation derived views for an AsciiDoc snippet.
@@ -164,7 +160,18 @@ def generate_asciidoc_views(
     active_highlighter = highlighter if highlighter is not None else make_highlighter()
     active_renderer = renderer if renderer is not None else renderer_func
     if active_renderer is None:
-        active_renderer = get_default_renderer()
+        import asciidoctype
+
+        def _fallback_render(asg: Any, search_paths: Any = None, highlighter: Any = None) -> str:
+            node_dict = asg.to_dict() if hasattr(asg, "to_dict") else asg
+            if isinstance(node_dict, dict) and node_dict.get("name") == "document":
+                return "\n".join(
+                    asciidoctype.render(b, search_paths=search_paths, highlighter=highlighter)
+                    for b in node_dict.get("blocks", [])
+                )
+            return asciidoctype.render(node_dict, search_paths=search_paths, highlighter=highlighter)
+
+        active_renderer = _fallback_render
 
     # Cached intermediate representations
     asg_obj: Any = None
@@ -278,8 +285,8 @@ def generate_asciidoc_views(
 def extract_listing_views(
     node: dict[str, Any],
     highlighter: Callable[[str, str], str | None] | None = None,
-    renderer_func: BodyRendererProtocol | Callable[..., str] | None = None,
-    renderer: BodyRendererProtocol | Callable[..., str] | None = None,
+    renderer_func: Callable[..., str] | None = None,
+    renderer: Callable[..., str] | None = None,
 ) -> list[dict[str, str]]:
     """Extract requested derived views from an ASG listing block node.
 

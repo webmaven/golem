@@ -18,15 +18,13 @@ During site compilation and CLI initialization, hooks execute across discrete pi
    Executed during Click CLI bootstrap. Registered plugins attach custom subcommands to the root CLI group before command parsing.
 2. Incremental Cache Resolution (`golem_mark_stale`)::
    Executed during dependency graph resolution before page processing. Plugins inspect modified files and cache metadata to mark additional dependent pages as stale.
-3. Pre-Parse Transformation (`on_pre_parse`)::
-   Executed sequentially per document. Plugins receive raw AsciiDoc source text and return modified content prior to Lark syntax parsing (e.g. macro preprocessing).
-4. AST Transformation (`on_ast_created`)::
+3. AST Transformation (`on_ast_created`)::
    Executed after Lark parses AsciiDoc source into an Abstract Syntax Tree (AST). Plugins mutate or wrap syntax nodes prior to semantic resolution.
-5. ASG Transformation (`on_asg_created`)::
+4. ASG Transformation (`on_asg_created`)::
    Executed after the semantic resolver transforms the AST into an Abstract Semantic Graph (ASG) dictionary. Plugins mutate semantic nodes, table metadata, or document attributes.
-6. Template Context Enrichment (`on_template_context`)::
+5. Template Context Enrichment (`on_template_context`)::
    Executed sequentially per document prior to Chameleon layout compilation. Plugins inject or mutate variables in the template context dictionary.
-7. Layout Compilation & Post-Render (`on_post_render`)::
+6. Layout Compilation & Post-Render (`on_post_render`)::
    Executed after Chameleon template layout rendering. Plugins receive the compiled HTML page string and return modified HTML before it is written to disk.
 7. Build Finish (`on_build_finish`)::
    Executed once after all documents have been written to disk. Receives a BuildResult with compiled_files and output_dir.
@@ -54,7 +52,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
-from asciidoctrine.nodes import Node
+from asciidoctrine.nodes import Document, Node
 import click
 import pluggy
 
@@ -150,12 +148,13 @@ class GolemSpecs:
 
     [source,python]
     ----
+    from pathlib import Path
     from golem.plugins import hookimpl
 
     class CustomPlugin:
         @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content.replace(":custom_tag:", "Expanded Tag")
+        def on_asg_created(self, asg, doc_path: Path, strict: bool = False):
+            return asg
     ----
 
     Plugin Activation::
@@ -165,7 +164,7 @@ class GolemSpecs:
         not activate a plugin. This ensures reproducible builds and explicit opt-in.
 
     Hook Execution Order::
-        Transform hooks (`on_pre_parse`, `on_ast_created`, `on_asg_created`, `on_template_context`, `on_post_render`)
+        Transform hooks (`on_ast_created`, `on_asg_created`, `on_template_context`, `on_post_render`)
         execute in the order plugins appear in `config.plugins`. The first listed plugin runs
         first; its output becomes the input to the second, and so on. A `logging.WARNING` is
         emitted at build time when multiple plugins modify the same value in a single hook,
@@ -185,55 +184,14 @@ class GolemSpecs:
     """
 
     @hookspec
-    def on_pre_parse(self, raw_content: str) -> str:
-        """Intercept and transform raw AsciiDoc source content prior to syntax parsing.
-
-        Executed sequentially across registered plugins during site compilation before
-        Lark parsing is performed. Each plugin receives the output of the preceding plugin,
-        enabling source text macro expansion, dynamic token replacement, and variable injection.
-
-        [parameters]
-        `raw_content` (str):: Raw AsciiDoc source text read from the document file.
-
-        [returns]
-        `str`:: Transformed AsciiDoc source text passed to downstream parsers.
-
-        [source,python]
-        ----
-        from golem.plugins import hookimpl
-
-        @hookimpl
-        def on_pre_parse(raw_content: str) -> str:
-            return raw_content.replace("{current_year}", "2026")
-        ----
-        """
-        return raw_content
-
-    @hookspec
-    def on_ast_created(self, ast: Any) -> Any:
-        """Intercept and transform the parsed Abstract Syntax Tree (AST) before semantic resolution.
-
-        Executed after Lark parses raw AsciiDoc text into an initial syntax tree.
-        Plugins can mutate AST nodes, inject custom syntax constructs, or validate tree
-        structure before the AST is passed to the semantic ASG resolver.
-
-        [parameters]
-        `ast` (Any):: Parsed Abstract Syntax Tree root node produced by the Lark parser.
-
-        [returns]
-        `Any`:: Mutated or substituted AST structure for semantic resolution.
-
-        [source,python]
-        ----
-        from typing import Any
-        from golem.plugins import hookimpl
-
-        @hookimpl
-        def on_ast_created(ast: Any) -> Any:
-            # Inspect or mutate AST tree nodes
-            return ast
-        ----
-        """
+    def on_ast_created(
+        self,
+        ast: Document,
+        doc_path: Path,
+        config: GolemConfig,
+        strict: bool = False,
+    ) -> Document:
+        """Intercept and transform the parsed Abstract Syntax Tree (AST) before semantic resolution."""
         return ast
 
     @hookspec
@@ -255,7 +213,7 @@ class GolemSpecs:
 
         [source,python]
         ----
-        from asciidoctrine.nodes import Node
+        from asciidoctrine.nodes import Document, Node
         from golem.plugins import hookimpl
 
         @hookimpl
@@ -296,30 +254,45 @@ class GolemSpecs:
         return context
 
     @hookspec
-    def on_post_render(self, html_content: str) -> str:
-        """Intercept and transform compiled HTML content prior to writing to disk.
-
-        Executed after ASG body rendering and Chameleon layout template compilation
-        have generated the complete HTML document string. Plugins can perform post-processing
-        such as HTML minification, injecting tracking scripts, syntax highlighting adjustments,
-        or rewriting asset URLs.
-
-        [parameters]
-        `html_content` (str):: Fully compiled HTML document string including layout shell and rendered body.
-
-        [returns]
-        `str`:: Transformed HTML document string to write to output destination.
-
-        [source,python]
-        ----
-        from golem.plugins import hookimpl
-
-        @hookimpl
-        def on_post_render(html_content: str) -> str:
-            return html_content.replace("</body>", "<!-- rendered by golem --></body>")
-        ----
-        """
+    def on_post_render(
+        self,
+        html_content: str,
+        doc_path: Path,
+        out_path: Path,
+        config: GolemConfig,
+    ) -> str:
+        """Intercept and transform compiled HTML content prior to writing to disk."""
         return html_content
+
+    @hookspec
+    def golem_template_dirs(self, config: GolemConfig) -> list[Path]:
+        """Return plugin template directories to register in the template search path."""
+        return []
+
+    @hookspec
+    def golem_static_dirs(self, config: GolemConfig) -> list[Path]:
+        """Return plugin static asset directories (above default theme, below user themes)."""
+        return []
+
+    @hookspec
+    def golem_watch_dirs(self, config: GolemConfig) -> list[Path]:
+        """Return additional directories for ``golem serve`` to watch for changes."""
+        return []
+
+    @hookspec
+    def golem_external_inputs(self, config: GolemConfig) -> list[Path]:
+        """Return external non-``.adoc`` input files to hash for incremental builds."""
+        return []
+
+    @hookspec
+    def on_check_document(
+        self,
+        asg: Node,
+        doc_path: Path,
+        config: GolemConfig,
+    ) -> list[Any]:
+        """Emit custom diagnostics for a document during ``golem check``."""
+        return []
 
     @hookspec
     def golem_add_subcommands(self, cli: click.Group) -> None:

@@ -39,11 +39,12 @@ my-docs-project/
 
 == Asset Precedence & Overrides
 
-When resolving and synchronizing static files, Golem applies a strict three-tier precedence hierarchy:
+When resolving and synchronizing static files, Golem applies a strict four-tier precedence hierarchy (highest first):
 
 1. *Project Static Directory* (`<project_root>/static/` or configured `static_dir`)
 2. *Custom Theme Static Directory* (`themes/<theme_name>/static/` or `<templates_dir>/static/`)
-3. *Golem Built-in Default Theme Assets* (`templates/default/static/`)
+3. *Plugin Static Directories* (directories returned by the `golem_static_dirs` hook)
+4. *Golem Built-in Default Theme Assets* (`templates/default/static/`)
 
 Project-level static files always override theme files of the same relative path. For example, placing a custom favicon or logo at `static/images/logo.svg` will override any theme-provided `logo.svg` without modifying the theme template or package files.
 

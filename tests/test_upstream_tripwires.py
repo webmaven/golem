@@ -6,7 +6,6 @@ asciidoctype, asciidocstring, asciidoctest) and fail with XPASS once fixed upstr
 
 from __future__ import annotations
 
-import pytest
 import asciidocstring
 import asciidoctype
 import asciidoctrine
@@ -30,12 +29,8 @@ def test_star_delimited_block_yields_sidebar_node():
     assert "sidebar" in _block_names(_top_level_blocks("****\nSidebar prose.\n****\n"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Upstream bug webmaven/asciidoctype#9: remove GolemRenderer.highlight_code callout workaround when fixed",
-)
 def test_tripwire_asciidoctype_highlight_code_preserves_callouts():
-    """Tripwire: fails with XPASS once base AsciiDoctypeRenderer preserves callouts during syntax highlighting."""
+    """Verify base AsciiDoctypeRenderer preserves callouts during syntax highlighting (#9)."""
     source = "[source,python]\n----\nprint('hello') <1>\n----\n<1> Prints greeting\n"
     ast = asciidoctrine.parse_to_ast(source)
     asg = ASGResolver().resolve(ast)
@@ -46,12 +41,8 @@ def test_tripwire_asciidoctype_highlight_code_preserves_callouts():
     assert 'class="conum"' in html or 'data-value="1"' in html
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Upstream feature webmaven/asciidoctype#10: remove GolemRenderer.get_listing_uid workaround when fixed",
-)
 def test_tripwire_asciidoctype_listing_uid():
-    """Tripwire: fails with XPASS once base AsciiDoctypeRenderer supports get_listing_uid or emits listing IDs."""
+    """Verify base AsciiDoctypeRenderer supports get_listing_uid (#10)."""
     assert hasattr(asciidoctype.AsciiDoctypeRenderer, "get_listing_uid")
 
 

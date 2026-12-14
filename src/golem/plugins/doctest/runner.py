@@ -1,74 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-import importlib.util
 from pathlib import Path
-import sys
 from typing import Any
 import click
 
 from asciidoctest import AsciiDocTestFailure, extract_and_run_docstring_tests
 from asciidoctest.parser import parse_adoc_tests
 from asciidoctest.runner import run_test_blocks
-
-
-def _patch_asciidoctest_docstring_fastpath() -> None:
-    """Skip full AsciiDoc parsing for docstrings that cannot contain a listing block.
-
-    Upstream issue: https://github.com/webmaven/asciidoctest/issues/19
-
-    ``asciidoctest._run_tests_on_module`` walks every class member (including
-    inherited stdlib/builtin methods) and invokes ``extract_docstring_tests``
-    on each docstring. Guarding against docstrings without listing delimiters
-    avoids thousands of redundant Lark parses.
-    """
-    import asciidoctest.docstring_extractor as _de
-    import asciidoctest.parser as _parser
-
-    orig_extract = _parser.extract_docstring_tests
-    if getattr(orig_extract, "_golem_fastpath_patched", False):
-        return
-
-    def _fast_extract_docstring_tests(docstring: str, mode: str = "explicit") -> list[Any]:
-        if "----" not in docstring and "[source" not in docstring and "[listing" not in docstring:
-            return []
-        return orig_extract(docstring, mode=mode)
-
-    _fast_extract_docstring_tests._golem_fastpath_patched = True  # type: ignore[attr-defined]
-    _fast_extract_docstring_tests._golem_orig_extract = orig_extract  # type: ignore[attr-defined]
-    _parser.extract_docstring_tests = _fast_extract_docstring_tests  # type: ignore[assignment]
-    _de.extract_docstring_tests = _fast_extract_docstring_tests  # type: ignore[assignment]
-
-
-def _resolve_package_module(path: Path) -> tuple[str | None, Path | None]:
-    """Resolve a ``.py`` file inside a Python package to ``(module_name, pkg_root)``.
-
-    Workaround for https://github.com/webmaven/asciidoctest/issues/22.
-
-    Returns ``(None, None)`` if *path* is not inside a package (no ``__init__.py``
-    in its directory).
-    """
-    resolved = path.resolve()
-    if resolved.suffix != ".py" or not resolved.is_file():
-        return None, None
-
-    if not (resolved.parent / "__init__.py").exists():
-        return None, None
-
-    parts: list[str] = []
-    if resolved.name != "__init__.py":
-        parts.append(resolved.stem)
-
-    curr = resolved.parent
-    while (curr / "__init__.py").exists():
-        parts.append(curr.name)
-        curr = curr.parent
-
-    if not parts:
-        return None, None
-
-    parts.reverse()
-    return ".".join(parts), curr
 
 
 def run_adoc_file(
@@ -154,43 +93,8 @@ def run_docstring_tests(source_target: Path | str, mode: str = "explicit") -> tu
     Returns:
         tuple[int, int, list[str]]: (passed_count, failed_count, error_messages)
     """
-    _patch_asciidoctest_docstring_fastpath()
-
-    target: Path | str = source_target
-    added_sys_path: str | None = None
-    preexisting_top_pkg = True
-    top_pkg: str | None = None
-
-    if isinstance(source_target, Path) or (isinstance(source_target, str) and Path(source_target).is_file()):
-        file_path = Path(source_target).resolve()
-        module_name, pkg_root = _resolve_package_module(file_path)
-        if module_name is not None and pkg_root is not None:
-            # Prefer passing the dotted module name so Python executes relative
-            # imports within the proper package context.
-            if module_name in sys.modules:
-                existing_file = getattr(sys.modules[module_name], "__file__", None)
-                if existing_file and Path(existing_file).resolve() == file_path:
-                    target = module_name
-            else:
-                spec = None
-                try:
-                    spec = importlib.util.find_spec(module_name)
-                except (ImportError, ValueError, ModuleNotFoundError):
-                    spec = None
-
-                if spec is not None and spec.origin and Path(spec.origin).resolve() == file_path:
-                    target = module_name
-                else:
-                    pkg_root_str = str(pkg_root)
-                    top_pkg = module_name.split(".", 1)[0]
-                    preexisting_top_pkg = top_pkg in sys.modules
-                    if not preexisting_top_pkg and pkg_root_str not in sys.path:
-                        sys.path.insert(0, pkg_root_str)
-                        added_sys_path = pkg_root_str
-                        target = module_name
-
     try:
-        stats = extract_and_run_docstring_tests(target, mode=mode)
+        stats = extract_and_run_docstring_tests(source_target, mode=mode)
         passed = stats.get("passed", 0)
         failed = stats.get("failed", 0)
         return passed, failed, []
@@ -198,16 +102,6 @@ def run_docstring_tests(source_target: Path | str, mode: str = "explicit") -> tu
         return 0, 1, [str(e)]
     except Exception as e:
         return 0, 1, [f"Error extracting docstring tests from {source_target}: {e}"]
-    finally:
-        if added_sys_path is not None:
-            if sys.path and sys.path[0] == added_sys_path:
-                sys.path.pop(0)
-            elif added_sys_path in sys.path:
-                sys.path.remove(added_sys_path)
-            if top_pkg is not None and not preexisting_top_pkg:
-                prefix = f"{top_pkg}."
-                for mod_key in [k for k in sys.modules if k == top_pkg or k.startswith(prefix)]:
-                    sys.modules.pop(mod_key, None)
 
 
 def run_path(

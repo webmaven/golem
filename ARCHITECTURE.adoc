@@ -161,7 +161,7 @@ flowchart TD
 === 4.1 Phase 1: Native Include Preprocessing & Lark Parsing
 *   **Action:** Executes `asciidoctrine.parse_to_ast(source, base_dir)`.
 *   **Include-Tree Tracking:** Since `asciidoctrine` natively includes nested files, Golem bypasses manual file scanning. After Lark completes parsing, Golem extracts `ast.included_files` (pre-sorted absolute paths populated by the preprocessor) to establish inclusion edges in Golem's dependency DAG.
-*   **Plugin Hooks:** Triggers `on_pre_parse(raw_content: str) -> str` to allow text-level replacements before parsing (such as custom preprocessor macros).
+*   **Plugin Hooks:** Pre-flight checks run via `on_build_start(config: GolemConfig) -> None` before parsing; document metadata headers are extracted cleanly via `asciidoctrine.parse_header()`.
 
 === 4.2 Phase 2: Lark Syntax Parsing & Error Interception
 *   **Output:** Returns a `Document` object (subclass of `BlockNode`), representing the syntax-level AST.
@@ -173,18 +173,18 @@ flowchart TD
 === 4.3 Phase 3: AST Normalization Transformations
 *   **Action:** Executes Golem-specific AST transformers subclassing `asciidoctrine.nodes.NodeTransformer`.
 *   **Tasks:** Translates custom Golem inline and block macros.
-*   **Plugin Hooks:** Triggers `on_ast_created(ast: Document) -> Document`.
+*   **Plugin Hooks:** Triggers `on_ast_created(ast: Document, doc_path: Path | None, config: GolemConfig, strict: bool) -> Document`.
 
 === 4.4 Phase 4: Semantic Resolution (ASG Generation)
 *   **Action:** Resolves variables, attributes, conditionals, and outline structures.
-*   **Implementation:** Calls `asciidoctrine.resolver.ASGResolver().resolve(ast)`. This filters out comment nodes and substitutes attribute variables (e.g. `{site-name}`) with their values.
-*   **Plugin Hooks:** Triggers `on_asg_created(asg: dict) -> dict` (operating on the resolved ASG dictionary structure returned by the resolver).
+*   **Implementation:** Calls `asciidoctrine.resolver.ASGResolver().resolve_to_ast(ast)`. This filters out comment nodes and substitutes attribute variables (e.g. `{site-name}`) with their values while returning a typed `Node` tree.
+*   **Plugin Hooks:** Triggers `on_asg_created(asg: Node, doc_path: Path | None, strict: bool) -> Node` (operating on the resolved typed ASG `Node` tree, e.g. splicing `ExtensionBlock(kind=...)`).
 
 === 4.5 Phase 5: HTML Rendering & Template Layout Assembly
-*   **Action:** Combines fine-grained recursive translation and layout framing:
-    1. **Recursive HTML Translation (`HtmlRenderer`):** Since recursive document node structures (such as lists nested inside sidebars or inline formatting) are complex and inefficient to map in HTML template files, Golem's pure-Python walker traverses the ASG and compiles the recursive document body into a clean, flat HTML content segment.
+*   **Action:** Combines fine-grained template rendering and layout framing:
+    1. **ASG Body Rendering (`GolemRenderer`):** Subclasses `asciidoctype.AsciiDoctypeRenderer`, registering `ViewProvider` derived listing views and `@asciidoctype.trusted_markup` helpers across layered `search_paths` and `plugin_search_paths`.
     2. **Layout Framing (Chameleon):** The compiled HTML content segment is passed to Golem's Chameleon templates along with resolved ASG attributes, sidebar navigation maps, and the active TOC tree. Chameleon TAL integrates these variables into the main layout slots using standard structure assignment.
-*   **Plugin Hooks:** Triggers `on_post_render(html_content: str) -> str` on the final compiled page.
+*   **Plugin Hooks:** Triggers `on_post_render(html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str` on the final compiled page.
 *   **Output:** Writes the optimized HTML file to the target output directory.
 
 ---
@@ -252,31 +252,57 @@ hookimpl = pluggy.HookimplMarker("golem")
 
 class GolemSpecs:
     @hookspec
-    def on_pre_parse(self, raw_content: str) -> str:
-        """
-        Invoked before the source is parsed by Lark.
-        Allows global text-level replacements (e.g. custom macro expansion).
-        """
+    def on_build_start(self, config: Any) -> None:
+        """Invoked once before stale detection for pre-flight validation."""
 
     @hookspec
-    def on_ast_created(self, ast: Document) -> Document:
+    def on_build_finish(self, config: Any, result: Any) -> None:
+        """Invoked once after all documents have been written to disk."""
+
+    @hookspec
+    def on_ast_created(
+        self,
+        ast: Document,
+        doc_path: Path | None,
+        config: Any,
+        strict: bool,
+    ) -> Document | None:
         """
         Invoked immediately after Lark parser transforms the document.
         Allows mutating the syntax-level AST nodes before semantic resolution.
         """
 
     @hookspec
-    def on_asg_created(self, asg: dict) -> dict:
+    def on_asg_created(
+        self,
+        asg: Any,
+        doc_path: Path | None,
+        strict: bool,
+    ) -> Any:
         """
-        Invoked after the ASGResolver compiles the AST to a resolved dictionary.
+        Invoked after ASGResolver.resolve_to_ast() compiles the AST to a typed ASG Node tree.
         Allows mutating variables, outlines, and structural layout parameters.
         """
 
     @hookspec
-    def on_post_render(self, html_content: str) -> str:
+    def on_check_document(self, asg: Any, doc_path: Path, config: Any) -> list[Any] | None:
+        """Invoked during `golem check` to emit custom Diagnostic objects."""
+
+    @hookspec
+    def on_template_context(self, context: Any, doc_path: Path) -> Any:
+        """Invoked per document before Chameleon layout rendering."""
+
+    @hookspec
+    def on_post_render(
+        self,
+        html_content: str,
+        doc_path: Path,
+        out_path: Path,
+        config: Any,
+    ) -> str | None:
         """
         Invoked after Chameleon integrates the content into the template.
-        Allows rewriting generated HTML (e.g. injecting Pygments class names).
+        Allows rewriting generated HTML before writing to disk.
         """
 
     @hookspec
@@ -296,6 +322,22 @@ class GolemSpecs:
         Invoked during incremental build dependency resolution.
         Allows plugins to analyze changes and flag additional pages as stale.
         """
+
+    @hookspec
+    def golem_template_dirs(self, config: Any) -> list[Path]:
+        """Return template directories layered above built-in theme defaults."""
+
+    @hookspec
+    def golem_static_dirs(self, config: Any) -> list[Path]:
+        """Return static asset directories layered above built-in theme assets."""
+
+    @hookspec
+    def golem_watch_dirs(self, config: Any) -> list[Path]:
+        """Return extra directories watched by `golem serve`."""
+
+    @hookspec
+    def golem_external_inputs(self, config: Any) -> list[Path]:
+        """Return external input files hashed into `StalenessTracker` from build 1."""
 ----
 
 === 6.2 Hybrid Discovery Model
@@ -343,7 +385,7 @@ and resolves it into typed AST `Node` objects that are spliced directly into the
 
 == 8. HTML ASG Rendering Engine (`golem/renderer.py`)
 
-Golem's `HtmlRenderer` translates `asciidoctrine` ASG structures directly into HTML5. Since the resolved ASG returned by `ASGResolver().resolve()` is structured as a nested Python dictionary representation of the AST nodes, Golem's renderer implements a robust recursive dictionary walker that mirrors `NodeVisitor`.
+Golem's `GolemRenderer` subclasses `asciidoctype.AsciiDoctypeRenderer`, registering `ViewProvider` derived listing views (`golem/views.py`) and `@asciidoctype.trusted_markup` helpers across layered `search_paths` and `plugin_search_paths`.
 
 === 8.1 Node to HTML Tag Mappings
 
@@ -587,7 +629,7 @@ Golem hosts static files from `build.output_dir` using Python's built-in `http.s
   };
 })();
 ----
-*   **Server Watcher:** The dev server maintains a list of open SSE socket connections. In the background, a file-system monitor polls files inside `content/` for SHA-256 or timestamp updates.
+*   **Server Watcher:** The dev server maintains a list of open SSE socket connections. In the background, a file-system monitor polls `content_dir`, `templates_dir`, `themes/`, `static_dir`, `plugins_dir`, and plugin-registered `golem_watch_dirs` for SHA-256 or timestamp updates.
 *   **Trigger:** Once a change is found, Golem launches an incremental rebuild of invalidated compilation DAG nodes and immediately writes `data: reload\n\n` to all active SSE streams, causing browser tabs to refresh instantly.
 
 ---

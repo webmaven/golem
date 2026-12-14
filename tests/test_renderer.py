@@ -75,21 +75,14 @@ Another paragraph in the subsection.
     assert "<p>Another paragraph in the subsection.</p>" in html
 
 
-def test_render_section_with_sidebar_track_uses_default_doc_grid(monkeypatch):
+def test_render_section_with_sidebar_track_uses_default_doc_grid():
     """Basic prose sidebars render into the split-screen doc-grid via the default theme.
 
     The split-screen layout (``doc-grid`` / ``prose-column`` / ``aside.sidebar-track`` /
     ``sidebar-content``) is default-theme behaviour and must not depend on the apidoc plugin
     being enabled or having registered its own section template.
     """
-    import asciidoctype
     from golem.renderer import DEFAULT_TEMPLATES_DIR
-
-    monkeypatch.setattr(
-        asciidoctype.AsciiDoctypeRenderer,
-        "get_registered_template_directories",
-        classmethod(lambda cls: []),
-    )
 
     adoc_source = """
 = Sidebar Test
@@ -424,7 +417,7 @@ x = 1
 
 
 def test_extract_plain_text_no_duplication():
-    from golem.views_protocol import extract_plain_text
+    from asciidoctrine import extract_plain_text
 
     adoc_source = """= Document Title
 

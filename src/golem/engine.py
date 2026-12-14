@@ -28,14 +28,13 @@ The compilation pipeline proceeds through sequential phases:
 0. Build Pre-flight Hook Execution: Triggers registered `on_build_start` plugin hooks before stale detection.
 1. Stale Detection: Scans `content_dir` for `.adoc` files, purges deleted cache entries, and identifies outdated documents.
 2. Static Asset Synchronization: Copies package theme, user theme, and custom static directory assets into `output_dir / "static"`.
-3. Pre-Parse Hook Execution: Triggers registered `on_pre_parse` plugin hooks on raw source text.
-4. AST Parsing & Hook Execution: Parses source documents into ASTs via `asciidoctrine` and executes `on_ast_created` hooks.
-5. ASG Resolution & Hook Execution: Resolves ASTs into Abstract Semantic Graphs (ASG) and executes `on_asg_created` hooks.
-6. Body & Table of Contents Rendering: Evaluates ASG nodes into HTML body content and generates structural table-of-contents HTML.
-7. Navigation & Pagination Assembly: Discovers site navigation trees and calculates page-specific sequential pagination links.
-8. Template Context Framing & Post-Render Hooks: Executes `on_template_context` hooks, compiles the complete HTML page via Chameleon templates (`PageCompiler`), and executes `on_post_render` hooks.
-9. Disk Output & Cache Update: Writes compiled HTML files to `output_dir` and updates content hashes and include dependencies in the cache.
-10. Build Finish Hook Execution: Triggers registered `on_build_finish` plugin hooks with a `BuildResult`.
+3. AST Parsing & Hook Execution: Parses source documents into ASTs via `asciidoctrine` and executes `on_ast_created` hooks.
+4. ASG Resolution & Hook Execution: Resolves ASTs into Abstract Semantic Graphs (ASG) and executes `on_asg_created` hooks.
+5. Body & Table of Contents Rendering: Evaluates ASG nodes into HTML body content and generates structural table-of-contents HTML.
+6. Navigation & Pagination Assembly: Discovers site navigation trees and calculates page-specific sequential pagination links.
+7. Template Context Framing & Post-Render Hooks: Executes `on_template_context` hooks, compiles the complete HTML page via Chameleon templates (`PageCompiler`), and executes `on_post_render` hooks.
+8. Disk Output & Cache Update: Writes compiled HTML files to `output_dir` and updates content hashes and include dependencies in the cache.
+9. Build Finish Hook Execution: Triggers registered `on_build_finish` plugin hooks with a `BuildResult`.
 """
 
 from __future__ import annotations
@@ -50,7 +49,7 @@ from collections.abc import Sequence
 
 import asciidoctrine
 from asciidoctrine import get_document_title
-from golem.views_protocol import extract_plain_text
+from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import Document, Node
 from asciidoctrine.resolver import ASGResolver
 import click
@@ -355,13 +354,15 @@ class BuildEngine:
         parts = rel.parts
         if not parts:
             return ""
+        if parts[-1].lower() == "index.adoc":
+            return parts[-2] if len(parts) >= 2 else ""
         return Path(*parts).stem
 
     def _get_or_resolve_asg(self, doc_path: Path, content: str) -> tuple[Node, list[str]]:
         """Resolve the ASG for a document, reusing a cached ASG when the source is unchanged.
 
         Returns the resolved ASG node and its included-file dependency list. When the SHA-256
-        digest of the (post pre-parse) source content matches a previously resolved ASG cached for
+        digest of the source content matches a previously resolved ASG cached for
         this document, the parse/AST/resolve/ASG-hook chain is skipped and the cached ASG is reused.
         This allows template-only rebuilds to reuse the resolved semantic graph instead of reparsing
         unchanged AsciiDoc sources.
@@ -369,7 +370,7 @@ class BuildEngine:
         [parameters]
         `doc_path` (Path):: Absolute source document path being compiled.
 
-        `content` (str):: Post pre-parse source content for the document.
+        `content` (str):: Raw AsciiDoc source content for the document.
 
         [returns]
         `tuple[Node, list[str]]`:: Resolved ASG node and included-file dependency list.
@@ -404,9 +405,15 @@ class BuildEngine:
 
         ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
         _ast_modifiers: list[str] = []
+        strict_mode = getattr(self.config, "strict", False)
         for impl in self.pm.hook.on_ast_created.get_hookimpls():
             try:
-                result = impl.function(ast=ast)
+                result = impl.function(
+                    ast=ast,
+                    doc_path=doc_path,
+                    config=self.config,
+                    strict=strict_mode,
+                )
             except Exception as e:
                 logging.warning(
                     "[Plugin] %s raised an exception in on_ast_created for %s: %s",
@@ -414,6 +421,8 @@ class BuildEngine:
                     doc_path.name,
                     e,
                 )
+                if strict_mode:
+                    raise
                 continue
             if isinstance(result, Document) and result is not ast:
                 _ast_modifiers.append(impl.plugin_name or str(impl.function))
@@ -484,7 +493,7 @@ class BuildEngine:
            or resolves the forced compilation targets if `partial_targets` is provided.
         3. Synchronizes static assets into the output directory via `sync_static_assets()`.
         4. Compiles each outdated document through sequential AST parsing (`asciidoctrine`), ASG semantic resolution (`ASGResolver`), body rendering (`render_body`), navigation and TOC generation, and Chameleon template layout compilation (`PageCompiler`).
-        5. Executes plugin hooks (`on_pre_parse`, `on_ast_created`, `on_asg_created`, `on_template_context`, `on_post_render`) across each lifecycle phase.
+        5. Executes plugin hooks (`on_ast_created`, `on_asg_created`, `on_template_context`, `on_post_render`) across each lifecycle phase.
         6. Writes compiled HTML files to disk and updates the DAG cache via `staleness_tracker.update_cache_for_file()`.
         7. Executes `on_build_finish` after all documents have been compiled and written to disk.
 
@@ -618,9 +627,28 @@ class BuildEngine:
         output_dir = Path(self.config.output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        sync_static_assets(self.config, self.content_dir, Path(self.config.output_dir))
+        sync_static_assets(
+            self.config,
+            self.content_dir,
+            Path(self.config.output_dir),
+            plugin_manager=self.pm,
+        )
 
-        search_paths = self.staleness_tracker._get_template_search_paths()
+        search_paths = self.staleness_tracker._get_template_search_paths(include_plugins=False, include_builtins=False)
+        plugin_search_paths: list[Path] = []
+        if self.pm and hasattr(self.pm, "hook"):
+            for dirs in self.pm.hook.golem_template_dirs(config=self.config) or []:
+                for d in dirs or []:
+                    p = Path(d)
+                    if p not in plugin_search_paths:
+                        plugin_search_paths.append(p)
+        pkg_templates_root = Path(__file__).parent / "templates"
+        pkg_theme = pkg_templates_root / getattr(self.config, "theme", "default")
+        for builtin_dir in (pkg_theme, pkg_templates_root / "default"):
+            if builtin_dir.exists() and builtin_dir.is_dir():
+                b_res = builtin_dir.resolve()
+                if b_res not in search_paths and b_res not in plugin_search_paths:
+                    plugin_search_paths.append(b_res)
 
         for idx, doc_path in enumerate(sorted_to_build, start=1):
             if not doc_path.exists() or is_partial(doc_path, self.content_dir):
@@ -629,38 +657,17 @@ class BuildEngine:
                 with open(doc_path, "r", encoding="utf-8", errors="replace") as f:
                     content = f.read()
 
-                # Trigger pre-parse hooks sequentially (chain modifications)
-                _pre_parse_modifiers: list[str] = []
-                for impl in self.pm.hook.on_pre_parse.get_hookimpls():
-                    try:
-                        result = impl.function(raw_content=content)
-                    except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_pre_parse for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
-                        continue
-                    if isinstance(result, str) and result != content:
-                        _pre_parse_modifiers.append(impl.plugin_name or str(impl.function))
-                        content = result
-                if len(_pre_parse_modifiers) > 1:
-                    logging.warning(
-                        "[Plugin] Multiple plugins modified raw_content in on_pre_parse for %s: %s. "
-                        "The final result depends on their order in config.plugins. "
-                        "Consider whether your transforms are additive.",
-                        doc_path.name,
-                        _pre_parse_modifiers,
-                    )
-
                 # 1. Parse using asciidoctrine, or reuse the cached resolved ASG when source is unchanged.
                 asg, included_files = self._get_or_resolve_asg(doc_path, content)
 
                 page_node_types = collect_node_types(asg)
 
                 # 3. Render body using Golem's ASG visitor
-                body_content = render_body(asg, search_paths=search_paths)
+                body_content = render_body(
+                    asg,
+                    search_paths=search_paths,
+                    plugin_search_paths=plugin_search_paths,
+                )
 
                 # Extract title for layout framing from typed Document node
                 title_str = self._extract_page_title(asg, doc_path)
@@ -743,11 +750,20 @@ class BuildEngine:
 
                 final_html = self.compiler.compile_page(**context_dict)
 
+                # 5. Resolve correct output file path
+                out_path = output_dir / rel_path.with_suffix(".html")
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+
                 # Trigger post-render hooks sequentially (chain modifications)
                 _post_render_modifiers: list[str] = []
                 for impl in self.pm.hook.on_post_render.get_hookimpls():
                     try:
-                        result = impl.function(html_content=final_html)
+                        result = impl.function(
+                            html_content=final_html,
+                            doc_path=doc_path,
+                            out_path=out_path,
+                            config=self.config,
+                        )
                     except Exception as e:
                         logging.warning(
                             "[Plugin] %s raised an exception in on_post_render for %s: %s",
@@ -767,10 +783,6 @@ class BuildEngine:
                         doc_path.name,
                         _post_render_modifiers,
                     )
-
-                # 5. Resolve correct output file path
-                out_path = output_dir / rel_path.with_suffix(".html")
-                out_path.parent.mkdir(parents=True, exist_ok=True)
 
                 # 6. Write final page to disk
                 with open(out_path, "w", encoding="utf-8") as f_out:
@@ -872,21 +884,6 @@ class BuildEngine:
                 diagnostics.append(diag)
                 continue
 
-            # Trigger pre-parse hooks sequentially
-            if hasattr(self, "pm") and self.pm:
-                for impl in self.pm.hook.on_pre_parse.get_hookimpls():
-                    try:
-                        result = impl.function(raw_content=content)
-                        if isinstance(result, str):
-                            content = result
-                    except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_pre_parse for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
-
             # 1. Parse using asciidoctrine
             try:
                 ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
@@ -897,9 +894,15 @@ class BuildEngine:
 
             # Trigger AST hooks sequentially
             if hasattr(self, "pm") and self.pm:
+                strict_mode = getattr(self.config, "strict", False)
                 for impl in self.pm.hook.on_ast_created.get_hookimpls():
                     try:
-                        result = impl.function(ast=ast)
+                        result = impl.function(
+                            ast=ast,
+                            doc_path=doc_path,
+                            config=self.config,
+                            strict=strict_mode,
+                        )
                         if isinstance(result, Document):
                             ast = result
                     except Exception as e:
@@ -933,6 +936,21 @@ class BuildEngine:
                         if isinstance(result, Node):
                             asg = result
                     except Exception as e:
+                        diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
+
+                # Trigger document check hooks
+                strict_mode = getattr(self.config, "strict", False)
+                for impl in self.pm.hook.on_check_document.get_hookimpls():
+                    try:
+                        check_results = impl.function(asg=asg, doc_path=doc_path, config=self.config)
+                        for item in check_results or []:
+                            if isinstance(item, Diagnostic):
+                                diagnostics.append(item)
+                            elif isinstance(item, dict):
+                                diagnostics.append(Diagnostic(**item))
+                    except Exception as e:
+                        if strict_mode:
+                            raise
                         diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
 
         self.diagnostics = diagnostics

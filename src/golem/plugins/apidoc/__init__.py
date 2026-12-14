@@ -12,7 +12,6 @@ import click
 
 from golem.model import AsgTransformer, Node
 from golem.plugins import hookimpl
-import asciidoctype
 from .core.api import ApiGenOptions, AsciiDocApi
 
 
@@ -54,12 +53,33 @@ def _invsphinx_hint(url: str, error: str | None) -> str:
 
 
 _TEMPLATES_DIR: Path = Path(__file__).parent / "templates" / "html5"
-if _TEMPLATES_DIR.exists():
-    asciidoctype.AsciiDoctypeRenderer.register_template_directory(_TEMPLATES_DIR)
 
 if TYPE_CHECKING:
     from golem.cache import BuildCache
     from golem.config import GolemConfig
+
+
+@hookimpl
+def golem_template_dirs(config: GolemConfig) -> list[Path]:
+    """Return the apidoc plugin template directory."""
+    _ = config
+    return [_TEMPLATES_DIR] if _TEMPLATES_DIR.exists() else []
+
+
+@hookimpl
+def golem_watch_dirs(config: GolemConfig) -> list[Path]:
+    """Return configured ``api_packages`` source roots for ``golem serve`` watching."""
+    watch_dirs: list[Path] = []
+    for pkg in getattr(config, "api_packages", None) or []:
+        pkg_path = Path(str(pkg))
+        if pkg_path.exists() and pkg_path.is_dir() and pkg_path not in watch_dirs:
+            watch_dirs.append(pkg_path)
+        else:
+            src_pkg = Path("src") / str(pkg).replace(".", "/")
+            if src_pkg.exists() and src_pkg.is_dir() and src_pkg not in watch_dirs:
+                watch_dirs.append(src_pkg)
+    return watch_dirs
+
 
 __all__ = [
     "AsciiDocApi",
@@ -68,6 +88,8 @@ __all__ = [
     "on_asg_created",
     "on_build_start",
     "golem_add_subcommands",
+    "golem_template_dirs",
+    "golem_watch_dirs",
     "generate_all_docs",
 ]
 
@@ -403,6 +425,23 @@ def on_asg_created(
     ).transform(asg, doc_path=doc_path)
 
 
+def _prune_stale_apidoc_stubs(dest_dir: Path, packages: list[str], generated: dict[str, str]) -> None:
+    """Remove stale generated ``golem.apidoc::`` stubs for deleted modules."""
+    for pkg in packages:
+        pkg_root = dest_dir / pkg.replace(".", "/")
+        if not pkg_root.is_dir():
+            continue
+        for existing in pkg_root.rglob("*.adoc"):
+            rel_str = existing.relative_to(dest_dir).as_posix()
+            if rel_str in generated:
+                continue
+            try:
+                if "golem.apidoc::" in existing.read_text(encoding="utf-8", errors="replace"):
+                    existing.unlink()
+            except Exception as e:
+                logger.warning("Failed to prune stale apidoc stub %s: %s", existing, e)
+
+
 @hookimpl
 def on_build_start(config: GolemConfig) -> None:
     """Generate API documentation before compilation begins.
@@ -485,7 +524,9 @@ def on_build_start(config: GolemConfig) -> None:
                             except Exception as e:
                                 logger.warning("Failed to remove stale HTML %s: %s", stale_html, e)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(content, encoding="utf-8")
+                if not dest.exists() or dest.read_text(encoding="utf-8") != content:
+                    dest.write_text(content, encoding="utf-8")
+            _prune_stale_apidoc_stubs(dest_dir, list(config.api_packages), docs)
         except Exception as e:
             logger.warning("Failed to generate API documentation during build: %s", e)
             if getattr(config, "strict", False):
@@ -569,5 +610,7 @@ def golem_add_subcommands(cli: click.Group) -> None:
                     except Exception as e:
                         click.echo(f"Warning: Failed to remove stale sibling {stale_sibling}: {e}")
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(content, encoding="utf-8")
+            if not dest.exists() or dest.read_text(encoding="utf-8") != content:
+                dest.write_text(content, encoding="utf-8")
+        _prune_stale_apidoc_stubs(dest_dir, packages_to_build, generated)
         click.echo(f"Successfully generated {len(generated)} API documentation file(s).")

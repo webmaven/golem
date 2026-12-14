@@ -5,10 +5,26 @@ import re
 
 import click
 from click.testing import CliRunner
+import pytest
 
 from golem.config import GolemConfig
 from golem.engine import BuildEngine
 from golem.plugins import get_plugin_manager
+
+
+@pytest.fixture(autouse=True)
+def _include_apidoc_templates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from golem.plugins.apidoc import _TEMPLATES_DIR
+    import golem.renderer as _r
+
+    orig_render_body = _r.render_body
+
+    def _wrapped(asg_root: Any, search_paths: Any = None, highlighter: Any = None) -> str:
+        if search_paths is None:
+            search_paths = [_TEMPLATES_DIR, _r.DEFAULT_TEMPLATES_DIR]
+        return orig_render_body(asg_root, search_paths=search_paths, highlighter=highlighter)
+
+    monkeypatch.setattr(_r, "render_body", _wrapped)
 
 
 def test_apidoc_plugin_registration():
@@ -335,7 +351,7 @@ def test_source_drawer_collapses_long_docstring_marker() -> None:
         "Source before the docstring must not carry a trailing whitespace line (#24 follow-up)"
     )
     docstring_fold = drawer.blocks[1]
-    assert docstring_fold.name == "docstring-fold", "Long docstrings must nest a docstring fold"
+    assert docstring_fold.kind == "docstring-fold", "Long docstrings must nest a docstring fold"
     assert docstring_fold.attributes.get("docstring-marker") == "Docstring (4 lines)", (
         "Long docstrings must carry the collapsed-state label"
     )
@@ -722,12 +738,11 @@ def test_signature_block_attribute_label(tmp_path):
 
 def test_apidoc_template_directory_registered():
     from pathlib import Path
-    import asciidoctype
     import golem.plugins.apidoc
 
-    registered = asciidoctype.AsciiDoctypeRenderer.get_registered_template_directories()
+    dirs = golem.plugins.apidoc.golem_template_dirs(GolemConfig())
     apidoc_tpl_dir = Path(golem.plugins.apidoc.__file__).parent / "templates" / "html5"
-    assert apidoc_tpl_dir.resolve() in [p.resolve() for p in registered]
+    assert apidoc_tpl_dir.resolve() in [p.resolve() for p in dirs]
 
 
 def test_apidoc_renders_member_card_and_class_multi_grid(tmp_path):
@@ -1916,7 +1931,7 @@ def compute(x: int, y: float = 1.0) -> float:
 
 def test_apidoc_docstring_returns_raises_render_card(tmp_path):
     """Verify that docstring Returns/Raises sections render as cards."""
-    from asciidoctrine.nodes import Open
+    from asciidoctrine.nodes import ExtensionBlock
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "admon_pkg"
@@ -1948,7 +1963,7 @@ def divide(a: float, b: float) -> float:
         assert nodes, "expected at least one node"
 
         # Raises and Returns now render as cards (returns-card)
-        cards = [n for root in nodes for n in _find_nodes(root, Open) if getattr(n, "name", "") == "returns-card"]
+        cards = [n for root in nodes for n in _find_nodes(root, ExtensionBlock) if getattr(n, "kind", "") == "returns-card"]
         assert len(cards) >= 1, f"expected at least one returns-card, got {cards}"
 
         # Verify exception name appears in the card
@@ -2024,7 +2039,7 @@ def test_apidoc_docstring_raises_type_renders_type_popover_link(tmp_path):
     """#18: raises exception names render as clickable type-popover Ref links."""
     import sys
 
-    from asciidoctrine.nodes import Open
+    from asciidoctrine.nodes import ExtensionBlock
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "raise_popover_pkg"
@@ -2062,7 +2077,7 @@ def divide(a: float, b: float) -> float:
         assert nodes, "expected at least one node"
 
         # Raises now render as cards (returns-card) like Returns
-        cards = [n for root in nodes for n in _find_nodes(root, Open) if getattr(n, "name", "") == "returns-card"]
+        cards = [n for root in nodes for n in _find_nodes(root, ExtensionBlock) if getattr(n, "kind", "") == "returns-card"]
         assert len(cards) >= 1, f"expected at least one returns-card, got {cards}"
 
         # Verify exception names appear in the card

@@ -597,9 +597,9 @@ def test_engine_passes_template_search_paths_to_render_body(tmp_path, monkeypatc
 
     orig_render_body = golem.engine.render_body
 
-    def mock_render_body(asg, search_paths=None):
+    def mock_render_body(asg, search_paths=None, plugin_search_paths=None):
         captured_search_paths.append(search_paths)
-        return orig_render_body(asg, search_paths=search_paths)
+        return orig_render_body(asg, search_paths=search_paths, plugin_search_paths=plugin_search_paths)
 
     monkeypatch.setattr(golem.engine, "render_body", mock_render_body)
 
@@ -1586,6 +1586,55 @@ Body text.
     assert meta_none["has_toc"] is False
 
 
+def test_metadata_extract_header_before_apidoc_macro(tmp_path):
+    """Header attributes before a golem.apidoc:: macro must extract title and nav_title cleanly."""
+    from golem.metadata import extract_metadata_from_doc, extract_title_from_doc
+
+    doc = tmp_path / "index.adoc"
+    doc.write_text(
+        ":title: Plugins\n:nav_title: Plugins\n\ngolem.apidoc::golem.plugins[depth=all]\n",
+        encoding="utf-8",
+    )
+    meta = extract_metadata_from_doc(doc)
+    assert meta["title"] == "Plugins"
+    assert meta["nav_title"] == "Plugins"
+    assert extract_title_from_doc(doc) == "Plugins"
+
+
+def test_incremental_build_invalidates_on_section_nav_title_change(tmp_path):
+    """Updating a section index.adoc :nav_title: must rebuild sibling/child pages' nav & breadcrumbs."""
+    content = tmp_path / "content"
+    section = content / "pkg"
+    section.mkdir(parents=True)
+    (content / "index.adoc").write_text("= Home\n\nWelcome.\n", encoding="utf-8")
+    sec_index = section / "index.adoc"
+    sec_index.write_text(":title: Index\n:nav_title: Index\n\nSection overview.\n", encoding="utf-8")
+    child = section / "child.adoc"
+    child.write_text("= Child\n\nChild page.\n", encoding="utf-8")
+
+    output = tmp_path / "dist"
+    config = GolemConfig(content_dir=str(content), output_dir=str(output))
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+
+    compiled1 = engine.build_site()
+    assert len(compiled1) == 3
+    child_html_1 = (output / "pkg" / "child.html").read_text(encoding="utf-8")
+    assert ">Index<" in child_html_1
+
+    # Update section index :nav_title: and run incremental build (no --clean)
+    sec_index.write_text(":title: Pkg\n:nav_title: Pkg\n\nSection overview.\n", encoding="utf-8")
+    compiled2 = engine.build_site()
+    compiled2_resolved = {p.resolve() for p in compiled2}
+    assert (output / "pkg" / "child.html").resolve() in compiled2_resolved
+    assert (output / "index.html").resolve() in compiled2_resolved
+
+    child_html_2 = (output / "pkg" / "child.html").read_text(encoding="utf-8")
+    assert ">Pkg<" in child_html_2
+    assert ">Index<" not in child_html_2
+    pkg_index_html = (output / "pkg" / "index.html").read_text(encoding="utf-8")
+    assert "adoc-fallback" not in pkg_index_html
+
+
 def test_build_cache_direct_operations(tmp_path):
     """Verify BuildCache class direct initialization, saving, loading, hashing, and clean operations."""
     from golem.cache import BuildCache
@@ -1946,15 +1995,11 @@ def test_extract_page_title_prefers_module_name_for_api_pages(tmp_path: Path) ->
 def test_extract_page_title_falls_back_to_first_heading_for_handauthored_docs(tmp_path: Path) -> None:
     """Hand-authored pages fall back to the first section heading when no header/module title exists."""
 
-    class _Inline:
-        value = "Hand Authored Heading"
-
-    class _HeadingTitle:
-        inlines = [_Inline()]
+    from asciidoctrine.nodes import Text, Title
 
     class _HeadingBlock:
         name = "section"
-        title = _HeadingTitle()
+        title = Title(inlines=[Text("Hand Authored Heading")])
 
     class _Asg:
         header = None
@@ -2102,6 +2147,7 @@ def test_engine_build_site_after_file_deletion_no_diagnostics(tmp_path):
     assert len(engine.diagnostics) == 0
     assert not (tmp_path / "dist" / "about.html").exists()
     assert (tmp_path / "dist" / "index.html").exists()
+    assert "about.html" not in (tmp_path / "dist" / "index.html").read_text(encoding="utf-8")
 
 
 def test_engine_check_ignores_missing_files(tmp_path):

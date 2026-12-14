@@ -945,13 +945,15 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from asciidoctrine.nodes import ExtensionBlock
 from golem.plugins import hookimpl
 
 if TYPE_CHECKING:
+    from asciidoctrine.nodes import Node
     from golem.config import GolemConfig
-    from golem.model import PageContext
+    from golem.diagnostics import Diagnostic
 
 logger = logging.getLogger("{mod_name}")
 
@@ -967,31 +969,43 @@ def on_build_start(config: GolemConfig) -> None:
 
 
 @hookimpl
-def on_template_context(context: PageContext, doc_path: Path) -> PageContext:
-    """Enrich the template context before Chameleon HTML rendering.
+def on_asg_created(
+    asg: Node,
+    doc_path: Path | None = None,
+    strict: bool = False,
+) -> Node:
+    """Inspect or transform the resolved ASG document before HTML rendering.
 
     [parameters]
-    `context` (PageContext):: Active template context dictionary.
-    `doc_path` (Path):: Path to the source document being compiled.
+    `asg` (Node):: Resolved document ASG node.
+    `doc_path` (Path | None):: Source document path.
+    `strict` (bool):: Whether strict mode is enabled.
 
     [returns]
-    `PageContext`:: Enriched template context.
+    `Node`:: Transformed ASG node.
     """
-    context["{mod_name}_active"] = True
-    return context
+    _ = (doc_path, strict, ExtensionBlock)
+    return asg
 
 
 @hookimpl
-def on_post_render(html_content: str) -> str:
-    """Transform compiled HTML content prior to writing to disk.
+def on_check_document(
+    asg: Node,
+    doc_path: Path,
+    config: GolemConfig,
+) -> list[Diagnostic]:
+    """Emit custom diagnostics during ``golem check``.
 
     [parameters]
-    `html_content` (str):: Rendered HTML document markup.
+    `asg` (Node):: Resolved document ASG node.
+    `doc_path` (Path):: Source document path.
+    `config` (GolemConfig):: Active site configuration.
 
     [returns]
-    `str`:: Transformed HTML markup.
+    `list[Diagnostic]`:: Custom diagnostics for this document.
     """
-    return html_content
+    _ = (asg, doc_path, config)
+    return []
 '''
         try:
             target_file.write_text(template, encoding="utf-8")
@@ -1372,6 +1386,18 @@ def serve(port, host, strict, directory=None, test_only=False):
             Path(golem_config.templates_dir),
             Path("themes"),
         ]
+        for extra_dir_attr in ("static_dir", "plugins_dir"):
+            extra_dir_val = getattr(golem_config, extra_dir_attr, None)
+            if extra_dir_val:
+                extra_path = Path(extra_dir_val)
+                if extra_path not in watch_directories:
+                    watch_directories.append(extra_path)
+        if hasattr(engine, "pm") and engine.pm and hasattr(engine.pm, "hook"):
+            for dirs in engine.pm.hook.golem_watch_dirs(config=golem_config) or []:
+                for d in dirs or []:
+                    p = Path(d)
+                    if p not in watch_directories:
+                        watch_directories.append(p)
 
         def on_rebuild():
             t0 = time.perf_counter()
