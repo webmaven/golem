@@ -128,6 +128,7 @@ select = ["E", "F", "W", "C90"]
 ignore = ["C901", "E501"]
 
 [tool.ruff.format]
+line-ending = "lf"
 quote-style = "double"
 
 [tool.coverage.run]
