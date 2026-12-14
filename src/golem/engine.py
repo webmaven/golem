@@ -380,8 +380,27 @@ class BuildEngine:
         source_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
         cached_key = str(doc_path.resolve())
         cached_entry = self._asg_cache.get(cached_key)
-        if cached_entry is not None and cached_entry[0] == source_sha:
-            return cached_entry[1], list(cached_entry[2])
+        if cached_entry is not None:
+            cached_sha, cached_asg, cached_includes = cached_entry
+            if cached_sha == source_sha:
+                # Verify no included partial changed since this parent ASG was cached
+                includes_fresh = True
+                for inc in cached_includes:
+                    inc_path = Path(inc)
+                    if not inc_path.is_absolute():
+                        inc_path = (doc_path.parent / inc_path).resolve()
+                    try:
+                        inc_bytes = inc_path.read_bytes()
+                        inc_sha = hashlib.sha256(inc_bytes).hexdigest()
+                    except OSError:
+                        includes_fresh = False
+                        break
+                    prev_inc_sha = getattr(self, "_asg_include_shas", {}).get((cached_key, str(inc_path)))
+                    if prev_inc_sha != inc_sha:
+                        includes_fresh = False
+                        break
+                if includes_fresh:
+                    return cached_asg, list(cached_includes)
 
         ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
         _ast_modifiers: list[str] = []
@@ -443,7 +462,17 @@ class BuildEngine:
             )
 
         included_files = list(getattr(ast, "included_files", []) or [])
-        self._asg_cache[str(doc_path.resolve())] = (source_sha, asg, included_files)
+        if not hasattr(self, "_asg_include_shas"):
+            self._asg_include_shas: dict[tuple[str, str], str] = {}
+        for inc in included_files:
+            inc_path = Path(inc)
+            if not inc_path.is_absolute():
+                inc_path = (doc_path.parent / inc_path).resolve()
+            try:
+                self._asg_include_shas[(cached_key, str(inc_path))] = hashlib.sha256(inc_path.read_bytes()).hexdigest()
+            except OSError:
+                pass
+        self._asg_cache[cached_key] = (source_sha, asg, included_files)
         return asg, included_files
 
     def build_site(self, partial_targets: Sequence[Path | str] | None = None) -> list[Path]:
@@ -553,6 +582,8 @@ class BuildEngine:
             for doc in list(to_build):
                 parents = self.staleness_tracker.get_reverse_deps(doc)
                 dependent_parents.update(p for p in parents if not is_partial(p, self.content_dir))
+            for parent_doc in dependent_parents:
+                self._asg_cache.pop(str(parent_doc.resolve()), None)
             to_build.update(dependent_parents)
         else:
             outdated = self.staleness_tracker.get_outdated_files()
@@ -813,6 +844,14 @@ class BuildEngine:
         self._inject_plugin_cache()
         diagnostics: list[Diagnostic] = []
 
+        # Invoke on_build_start hooks so plugins initialize config and run pre-flight checks
+        if hasattr(self, "pm") and self.pm:
+            for impl in self.pm.hook.on_build_start.get_hookimpls():
+                try:
+                    impl.function(config=self.config)
+                except Exception as e:
+                    diagnostics.append(Diagnostic.from_exception(e, file=str(self.content_dir)))
+
         if files is None:
             all_docs = (
                 [f for f in sorted(self.content_dir.glob("**/*.adoc")) if not is_partial(f, self.content_dir)]
@@ -864,12 +903,7 @@ class BuildEngine:
                         if isinstance(result, Document):
                             ast = result
                     except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_ast_created for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
+                        diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
 
             # 2. Resolve AST to ASG
             try:
@@ -888,16 +922,18 @@ class BuildEngine:
             if hasattr(self, "pm") and self.pm:
                 for impl in self.pm.hook.on_asg_created.get_hookimpls():
                     try:
-                        result = _invoke_doc_hook(impl, "asg", asg, doc_path, cache=self.cache)
+                        result = _invoke_doc_hook(
+                            impl,
+                            "asg",
+                            asg,
+                            doc_path,
+                            cache=self.cache,
+                            strict=getattr(self.config, "strict", False),
+                        )
                         if isinstance(result, Node):
                             asg = result
                     except Exception as e:
-                        logging.warning(
-                            "[Plugin] %s raised an exception in on_asg_created for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
-                        )
+                        diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
 
         self.diagnostics = diagnostics
         return diagnostics

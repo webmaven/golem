@@ -28,7 +28,6 @@ dependencies = [
     "pluggy",
     "pygments>=2.18",
     "griffe>=1.5.0",
-    "tomli; python_version < '3.11'",
 ]
 
 [project.urls]
@@ -136,10 +135,6 @@ source = ["src/golem"]
 omit = ["*/tests/*", "*/__pycache__/*"]
 
 [tool.mypy]
-[[tool.mypy.overrides]]
-module = "asciidoctype.*"
-ignore_missing_imports = true
-
 [[tool.mypy.overrides]]
 module = "requests"
 ignore_missing_imports = true

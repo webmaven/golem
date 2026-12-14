@@ -12,6 +12,13 @@ toc::[]
 
 == Unreleased
 
+=== Fixed
+* **P0 Remediation (Issue pass:[#44]):**
+  ** Invalidated `BuildEngine._asg_cache` entries when any `include::` partial changes (and evicted dependent parents during partial builds).
+  ** Repaired `BuildEngine.check()` to invoke `on_build_start(config=...)`, pass `strict=` to `on_asg_created`, and convert plugin exceptions into error `Diagnostic`s.
+  ** Stopped mutating input `node["_golem_uid"]` in `GolemRenderer.get_listing_uid()`.
+  ** Removed `asciidoctype.*` `ignore_missing_imports` override, `# type: ignore[import-untyped]` in `renderer.py`, and dead `tomli` Python `<3.11` dependency.
+
 === Added
 
 ==== CLI & Scaffolding

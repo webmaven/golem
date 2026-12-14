@@ -34,7 +34,7 @@ import re
 from pathlib import Path
 from collections.abc import Callable, Sequence
 from typing import Any
-import asciidoctype  # type: ignore[import-untyped]
+import asciidoctype
 from asciidoctrine.nodes import Node
 from golem.highlighting import make_highlighter
 from golem.views import extract_listing_views
@@ -90,19 +90,23 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
         if not isinstance(node, dict):
             return "listing"
 
-        # Cached on node to ensure stability across multiple template evaluations
-        if "_golem_uid" in node:
-            return str(node["_golem_uid"])
+        # Cached on renderer (not mutated onto input node) to ensure stability across template evaluations
+        uid_cache: dict[int, str] = getattr(self, "_listing_uids", None) or {}
+        if not hasattr(self, "_listing_uids"):
+            self._listing_uids = uid_cache
+        node_key = id(node)
+        if node_key in uid_cache:
+            return uid_cache[node_key]
 
         attrs = node.get("attributes")
         if isinstance(attrs, dict) and attrs.get("id"):
             uid = str(attrs["id"])
-            node["_golem_uid"] = uid
+            uid_cache[node_key] = uid
             return uid
 
         if node.get("id"):
             uid = str(node["id"])
-            node["_golem_uid"] = uid
+            uid_cache[node_key] = uid
             return uid
 
         title = node.get("title")
@@ -116,7 +120,7 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
         counter = getattr(self, "_listing_counter", 0) + 1
         self._listing_counter = counter
         uid = f"{base}-{counter}"
-        node["_golem_uid"] = uid
+        uid_cache[node_key] = uid
         return uid
 
     def get_listing_roles(self, node: dict[str, Any]) -> list[str]:
