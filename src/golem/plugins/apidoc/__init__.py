@@ -442,6 +442,54 @@ def _prune_stale_apidoc_stubs(dest_dir: Path, packages: list[str], generated: di
                 logger.warning("Failed to prune stale apidoc stub %s: %s", existing, e)
 
 
+def _apidoc_stubs_up_to_date(config: GolemConfig, dest_dir: Path) -> bool:
+    """Return True if generated API macro stubs in ``dest_dir`` are newer than all package ``.py`` sources."""
+    index_file = dest_dir / "index.adoc"
+    if not index_file.exists():
+        return False
+    try:
+        index_mtime = index_file.stat().st_mtime_ns
+    except OSError:
+        return False
+
+    cfg_path = getattr(config, "config_path", None)
+    if cfg_path:
+        try:
+            if Path(cfg_path).stat().st_mtime_ns >= index_mtime:
+                return False
+        except OSError:
+            return False
+
+    api_packages = getattr(config, "api_packages", None) or []
+    if not api_packages:
+        return False
+
+    found_any = False
+    for pkg in api_packages:
+        pkg_rel = Path(*pkg.split("."))
+        pkg_root: Path | None = None
+        for base in (Path("src"), Path.cwd()):
+            cand = base / pkg_rel
+            if cand.is_dir():
+                pkg_root = cand
+                break
+            if cand.with_suffix(".py").is_file():
+                pkg_root = cand.with_suffix(".py")
+                break
+        if pkg_root is None:
+            return False
+        found_any = True
+        if pkg_root.is_file():
+            if pkg_root.stat().st_mtime_ns >= index_mtime:
+                return False
+        else:
+            for py_file in pkg_root.rglob("*.py"):
+                if py_file.stat().st_mtime_ns >= index_mtime:
+                    return False
+
+    return found_any
+
+
 @hookimpl
 def on_build_start(config: GolemConfig) -> None:
     """Generate API documentation before compilation begins.
@@ -468,6 +516,8 @@ def on_build_start(config: GolemConfig) -> None:
     if getattr(config, "api_packages", None):
         try:
             dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
+            if _apidoc_stubs_up_to_date(config, dest_dir):
+                return
             api = AsciiDocApi(
                 search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
                 options=ApiGenOptions(
