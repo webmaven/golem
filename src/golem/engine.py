@@ -52,6 +52,7 @@ from asciidoctrine import get_document_title
 from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import Document, Node
 from asciidoctrine.resolver import ASGResolver
+from asciidoctrine.workspace import WorkspaceCatalog
 import click
 from golem.assets import sync_static_assets
 from golem.cache import BuildCache
@@ -198,12 +199,9 @@ class BuildEngine:
         # Load Pluggy Plugin Manager
         plugins_dir = Path(getattr(config, "plugins_dir", "plugins"))
         self.pm = get_plugin_manager(config=config, plugins_dir=plugins_dir)
-        asg_spec = getattr(getattr(self.pm.hook, "on_asg_created", None), "spec", None)
-        if asg_spec and "doc_path" not in asg_spec.argnames:
-            asg_spec.argnames = (*asg_spec.argnames, "doc_path")
-        if asg_spec and "strict" not in asg_spec.argnames:
-            asg_spec.argnames = (*asg_spec.argnames, "strict")
         self._inject_plugin_cache()
+        self._workspace_catalog: WorkspaceCatalog | None = None
+        self._macro_handlers: dict[str, Any] = {}
 
         self.staleness_tracker = StalenessTracker(
             config=self.config,
@@ -292,6 +290,26 @@ class BuildEngine:
         p = Path(rel_path)
         return clean_index_url(p.with_suffix(".html").as_posix())
 
+    def _init_build_resolution_context(self) -> tuple[WorkspaceCatalog, dict[str, Any]]:
+        """Initialize build-scoped WorkspaceCatalog and plugin MacroHandlers."""
+        catalog = WorkspaceCatalog()
+        self.pm.hook.on_workspace_indexed(catalog=catalog, config=self.config)
+        handlers: dict[str, Any] = {}
+        for result in self.pm.hook.golem_macro_handlers(config=self.config):
+            if isinstance(result, dict):
+                handlers.update(result)
+        self._workspace_catalog = catalog
+        self._macro_handlers = handlers
+        return catalog, handlers
+
+    def _discover_virtual_pages(self) -> list[Any]:
+        """Collect VirtualPage targets from ``golem_discover_virtual_pages`` plugins."""
+        pages: list[Any] = []
+        for result in self.pm.hook.golem_discover_virtual_pages(config=self.config, cache=self.cache):
+            if isinstance(result, list):
+                pages.extend(result)
+        return pages
+
     def _get_cached_nav_tree(self) -> list[dict[str, Any]]:
         """Return nav tree, computing once per build cycle.
 
@@ -302,7 +320,12 @@ class BuildEngine:
         `list[dict[str, Any]]`:: Hierarchical list of navigation item dictionaries.
         """
         if not hasattr(self, "_nav_tree_cache") or self._nav_tree_cache is None:
-            self._nav_tree_cache = self.nav_builder.discover_navigation()
+            nav_tree = self.nav_builder.discover_navigation()
+            for impl in self.pm.hook.on_navigation_built.get_hookimpls():
+                res = impl.function(nav_tree=nav_tree, config=self.config)
+                if isinstance(res, list):
+                    nav_tree = res
+            self._nav_tree_cache = nav_tree
         return self._nav_tree_cache
 
     def _extract_page_title(self, asg: Node, doc_path: Path) -> str:
@@ -436,7 +459,17 @@ class BuildEngine:
                 _ast_modifiers,
             )
 
-        resolver = ASGResolver()
+        if self._workspace_catalog is None:
+            self._init_build_resolution_context()
+        try:
+            current_file_id = doc_path.resolve().relative_to(self.content_dir).as_posix()
+        except ValueError:
+            current_file_id = doc_path.name
+        resolver = ASGResolver(
+            catalog=self._workspace_catalog,
+            current_file_id=current_file_id,
+            macro_handlers=self._macro_handlers or None,
+        )
         asg: Node = resolver.resolve_to_ast(ast)
 
         if hasattr(resolver, "warnings") and resolver.warnings:

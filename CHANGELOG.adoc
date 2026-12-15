@@ -13,6 +13,10 @@ toc::[]
 == Unreleased
 
 === Changed
+* **WorkspaceCatalog, Multi-Document Hooks & Clean `on_asg_created` Spec (Issue pass:[#47]):**
+  ** Declared `doc_path` and `strict` directly on `GolemSpecs.on_asg_created` and removed runtime `asg_spec.argnames` mutation in `BuildEngine`.
+  ** Wired build-scoped `WorkspaceCatalog`, `on_workspace_indexed(catalog, config)`, and `golem_macro_handlers(config)` into `BuildEngine`'s `ASGResolver`.
+  ** Added `VirtualPage` + `golem_discover_virtual_pages(config, cache)` and `on_navigation_built(nav_tree, config)` (invoked once per build in `_get_cached_nav_tree()`).
 * **Plugin Hook Overhaul & Sibling P1 Adoption (Issue pass:[#46]):**
   ** Removed `on_pre_parse(raw_content)` from `GolemSpecs`; re-parameterized `on_ast_created(ast, doc_path, config, strict)` and `on_post_render(html_content, doc_path, out_path, config)`.
   ** Added `golem_template_dirs(config)`, `golem_static_dirs(config)`, `golem_watch_dirs(config)`, and `golem_external_inputs(config)` hooks wired into `StalenessTracker`, `BuildEngine`, `sync_static_assets()`, and `golem serve`.

@@ -43,7 +43,7 @@ When initializing via `get_plugin_manager()`, plugins are discovered and registe
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import importlib
 import importlib.metadata
 import importlib.util
@@ -59,6 +59,9 @@ import pluggy
 from golem.model import TemplateContext
 
 if TYPE_CHECKING:
+    from asciidoctrine.workspace import WorkspaceCatalog
+
+    from golem.cache import BuildCache
     from golem.config import GolemConfig
 
 __all__ = [
@@ -67,10 +70,22 @@ __all__ = [
     "GolemPlugin",
     "GolemSpecs",
     "HOOK_NAMESPACE",
+    "VirtualPage",
     "get_plugin_manager",
     "hookimpl",
     "hookspec",
 ]
+
+
+@dataclass
+class VirtualPage:
+    """In-memory virtual page synthesized by ``golem_discover_virtual_pages``."""
+
+    rel_path: str
+    source_or_ast: str | Document
+    metadata: dict[str, Any] = field(default_factory=dict)
+    dependencies: list[Path] = field(default_factory=list)
+
 
 HOOK_NAMESPACE = "golem"
 
@@ -195,7 +210,7 @@ class GolemSpecs:
         return ast
 
     @hookspec
-    def on_asg_created(self, asg: Node, doc_path: Path | None = None, strict: bool = False) -> Node:
+    def on_asg_created(self, asg: Node, doc_path: Path | None, strict: bool) -> Node:
         """Intercept and transform the Abstract Semantic Graph (ASG) Node after resolution.
 
         Executed after the semantic resolver converts the AST into a structured Document node.
@@ -283,6 +298,41 @@ class GolemSpecs:
     def golem_external_inputs(self, config: GolemConfig) -> list[Path]:
         """Return external non-``.adoc`` input files to hash for incremental builds."""
         return []
+
+    @hookspec
+    def on_workspace_indexed(
+        self,
+        catalog: WorkspaceCatalog,
+        config: GolemConfig,
+    ) -> None:
+        """Inspect or seed cross-document anchor targets in the build-scoped ``WorkspaceCatalog``."""
+        pass
+
+    @hookspec
+    def golem_macro_handlers(
+        self,
+        config: GolemConfig,
+    ) -> dict[str, Any]:
+        """Return portable ``asciidoctrine.MacroHandler`` callables mapped by macro name."""
+        return {}
+
+    @hookspec
+    def golem_discover_virtual_pages(
+        self,
+        config: GolemConfig,
+        cache: BuildCache,
+    ) -> list[VirtualPage]:
+        """Synthesize in-memory ``VirtualPage`` targets without stub ``.adoc`` files on disk."""
+        return []
+
+    @hookspec
+    def on_navigation_built(
+        self,
+        nav_tree: list[dict[str, Any]],
+        config: GolemConfig,
+    ) -> list[dict[str, Any]]:
+        """Mutate or enrich the cached site navigation tree once per build."""
+        return nav_tree
 
     @hookspec
     def on_check_document(
