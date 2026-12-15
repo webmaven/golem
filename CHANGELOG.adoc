@@ -13,6 +13,9 @@ toc::[]
 == Unreleased
 
 === Changed
+* **Gate VII Profiling Optimizations:**
+  ** Cached intersphinx and per-module symbol link maps in `SymbolsMixin._build_link_map()` (`src/golem/plugins/apidoc/core/symbols.py`), eliminating 340 redundant full-inventory scans (~40s saved on cold full-site build).
+  ** Eliminated exponential $O(2^d)$ double-traversal in `extract_used_node_types()` (`src/golem/renderer.py`) by returning after `get_child_collections()` and tracking visited node IDs (~26s / 3.9M calls saved on cold full-site build).
 * **WorkspaceCatalog, Multi-Document Hooks & Clean `on_asg_created` Spec (Issue pass:[#47]):**
   ** Declared `doc_path` and `strict` directly on `GolemSpecs.on_asg_created` and removed runtime `asg_spec.argnames` mutation in `BuildEngine`.
   ** Wired build-scoped `WorkspaceCatalog`, `on_workspace_indexed(catalog, config)`, and `golem_macro_handlers(config)` into `BuildEngine`'s `ASGResolver`.

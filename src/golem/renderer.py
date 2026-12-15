@@ -405,6 +405,7 @@ def collect_node_types(asg_root: Node | dict[str, Any]) -> list[str]:
     `list[str]`:: Sorted list of unique lowercase node type names present in the tree.
     """
     node_types: set[str] = set()
+    visited: set[int] = set()
 
     def _traverse(node: Any) -> None:
         if not node:
@@ -413,6 +414,11 @@ def collect_node_types(asg_root: Node | dict[str, Any]) -> list[str]:
             for item in node:
                 _traverse(item)
             return
+        node_id = id(node)
+        if node_id in visited:
+            return
+        visited.add(node_id)
+
         if isinstance(node, dict):
             name = node.get("name")
             if name and isinstance(name, str):
@@ -440,6 +446,11 @@ def collect_node_types(asg_root: Node | dict[str, Any]) -> list[str]:
                 if isinstance(collections, dict):
                     for collection in collections.values():
                         _traverse(collection)
+                    for extra in ("title", "footnotes", "header"):
+                        val = getattr(node, extra, None)
+                        if val is not None:
+                            _traverse(val)
+                    return
             except Exception:
                 pass
 
