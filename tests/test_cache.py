@@ -121,3 +121,49 @@ def test_build_cache_get_sha256_internal_alias(tmp_path: Path) -> None:
 
     assert cache._get_sha256(target) == cache.get_sha256(target)
     assert len(cache.get_sha256(target)) == 64
+
+
+def test_build_cache_file_stats_skips_rehash_when_stat_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify unchanged (st_mtime_ns, st_size) skips opening and hashing the file across reloads."""
+    import os
+
+    target = tmp_path / "index.adoc"
+    target.write_text("hello world", encoding="utf-8")
+    st = os.stat(target)
+
+    cache_file = tmp_path / "cache.json"
+    cache = BuildCache(cache_file)
+    digest = cache.get_sha256(target)
+    cache.data["files"][str(target.resolve())] = digest
+    cache.save_cache()
+
+    reloaded = BuildCache(cache_file)
+    assert reloaded.data["file_stats"][str(target.resolve())] == [st.st_mtime_ns, st.st_size, digest]
+
+    def _fail_sha256(*args: object, **kwargs: object) -> object:
+        raise AssertionError("hashlib.sha256 must not be called when stat matches")
+
+    monkeypatch.setattr("golem.cache.hashlib.sha256", _fail_sha256)
+    assert reloaded.get_sha256(target) == digest
+
+
+def test_build_cache_file_stats_rehashes_when_stat_changes(tmp_path: Path) -> None:
+    """Verify modifying file content updates (st_mtime_ns, st_size) and recomputes SHA-256."""
+    import os
+
+    target = tmp_path / "index.adoc"
+    target.write_text("hello world", encoding="utf-8")
+
+    cache_file = tmp_path / "cache.json"
+    cache = BuildCache(cache_file)
+    old_digest = cache.get_sha256(target)
+    cache.data["files"][str(target.resolve())] = old_digest
+    cache.save_cache()
+
+    target.write_text("hello world updated!", encoding="utf-8")
+    new_st = os.stat(target)
+
+    reloaded = BuildCache(cache_file)
+    new_digest = reloaded.get_sha256(target)
+    assert new_digest != old_digest
+    assert reloaded.data["file_stats"][str(target.resolve())] == [new_st.st_mtime_ns, new_st.st_size, new_digest]

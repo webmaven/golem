@@ -3012,3 +3012,107 @@ def test_apidoc_on_build_start_clears_griffe_cache_for_fresh_edits(tmp_path):
     finally:
         sys.path.remove(str(tmp_path))
         apidoc.clear_griffe_cache()
+
+
+def test_apidoc_unified_staleness_and_no_stubs_up_to_date(tmp_path, monkeypatch):
+    """_apidoc_stubs_up_to_date is removed; warm no-op skips stub regen and .py edits invalidate."""
+    import sys
+    from golem.plugins import apidoc
+    from golem.plugins.apidoc import AsciiDocApi
+
+    assert not hasattr(apidoc, "_apidoc_stubs_up_to_date")
+
+    pkg_dir = tmp_path / "unified_pkg"
+    pkg_dir.mkdir()
+    mod_file = pkg_dir / "__init__.py"
+    mod_file.write_text('"""Unified initial docstring."""\n', encoding="utf-8")
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Home\n\nWelcome.", encoding="utf-8")
+    output_dir = tmp_path / "dist"
+
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(output_dir),
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["unified_pkg"],
+        api_output_dir="api",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        ext_inputs = [p.resolve() for p in apidoc.golem_external_inputs(config)]
+        assert mod_file.resolve() in ext_inputs
+
+        # 1. Cold build generates stubs and HTML
+        compiled1 = BuildEngine(config).build_site()
+        out_html = output_dir / "api" / "unified_pkg.html"
+        assert out_html in compiled1
+        assert "Unified initial docstring." in out_html.read_text(encoding="utf-8")
+
+        # 2. Warm no-op build skips stub regeneration completely
+        def _fail_generate(self, package_name, format="macro"):
+            raise AssertionError("generate_package_docs must not run on warm no-op build")
+
+        with monkeypatch.context() as mp:
+            mp.setattr(AsciiDocApi, "generate_package_docs", _fail_generate)
+            compiled2 = BuildEngine(config).build_site()
+        assert compiled2 == []
+
+        # 3. Editing .py triggers unified staleness invalidation and rebuilds HTML
+        mod_file.write_text('"""Unified updated docstring with new content."""\n', encoding="utf-8")
+        compiled3 = BuildEngine(config).build_site()
+        assert out_html in compiled3
+        assert "Unified updated docstring with new content." in out_html.read_text(encoding="utf-8")
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+        apidoc.clear_griffe_cache()
+
+
+def test_apidoc_deleted_py_module_purges_stub_html_and_cache_on_same_build(tmp_path):
+    """Deleting a .py module prunes its stub, unlinks its .html, and purges cache in the same build."""
+    import sys
+    from golem.plugins import apidoc
+
+    pkg_dir = tmp_path / "del_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Del package."""\n', encoding="utf-8")
+    extra_mod = pkg_dir / "extra.py"
+    extra_mod.write_text('"""Extra module."""\n', encoding="utf-8")
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Home\n\nWelcome.", encoding="utf-8")
+    output_dir = tmp_path / "dist"
+
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(output_dir),
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["del_pkg"],
+        api_output_dir="api",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        BuildEngine(config).build_site()
+        extra_stub = content_dir / "api" / "del_pkg" / "extra.adoc"
+        extra_html = output_dir / "api" / "del_pkg" / "extra.html"
+        assert extra_stub.exists()
+        assert extra_html.exists()
+
+        # Delete the .py module and run an incremental build
+        extra_mod.unlink()
+        engine2 = BuildEngine(config)
+        engine2.build_site()
+
+        assert not extra_stub.exists()
+        assert not extra_html.exists()
+        assert str(extra_stub.resolve()) not in engine2.cache.data.get("files", {})
+        assert str(extra_mod.resolve()) not in engine2.cache.data.get("files", {})
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+        apidoc.clear_griffe_cache()

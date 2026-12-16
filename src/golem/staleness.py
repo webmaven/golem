@@ -619,8 +619,11 @@ class StalenessTracker:
         content_root = self.content_dir.resolve()
         for d in deleted_files:
             self.cache.data.get("files", {}).pop(d, None)
+            self.cache.data.get("file_stats", {}).pop(d, None)
             self.cache.data.get("dependencies", {}).pop(d, None)
             self.cache.data.get("metadata", {}).pop(d, None)
+            if hasattr(self.cache, "_sha_cache"):
+                self.cache._sha_cache.pop(d, None)
             d_path = Path(d)
             if not clean_html or d_path.suffix != ".adoc" or self.is_partial(d_path):
                 continue
@@ -756,6 +759,22 @@ class StalenessTracker:
             if marked:
                 outdated |= marked
                 changed_directly |= marked
+                all_file_set = {f.resolve() for f in all_files}
+                if any(p.suffix == ".adoc" and not self.is_partial(p) and p not in all_file_set for p in marked):
+                    outdated.update(
+                        f.resolve()
+                        for f in all_files
+                        if str(f.resolve()) not in deleted_files and f.exists() and not self.is_partial(f)
+                    )
+            newly_deleted = self._find_deleted_files() - deleted_files
+            if newly_deleted:
+                deleted_files |= newly_deleted
+                if any(Path(d).suffix == ".adoc" and not self.is_partial(Path(d)) for d in newly_deleted):
+                    outdated.update(
+                        f.resolve()
+                        for f in all_files
+                        if str(f.resolve()) not in deleted_files and f.exists() and not self.is_partial(f)
+                    )
 
         # Progress: detecting global/template changes
         self._report_progress("templates", 0, 1, "Checking templates and configuration...")

@@ -39,8 +39,8 @@ class BuildCache:
 
     [attributes]
     `cache_file` (Path):: Path to the JSON cache storage file.
-    `data` (dict[str, Any]):: In-memory cache dictionary containing files, dependencies, metadata, and mtimes tables.
-    `_sha_cache` (dict[str, tuple[float, int, str]]):: In-memory lookup mapping absolute file paths to `(mtime, size, sha256)` tuples.
+    `data` (dict[str, Any]):: In-memory cache dictionary containing files, dependencies, metadata, and file_stats tables.
+    `_sha_cache` (dict[str, tuple[int, int, str]]):: In-memory lookup mapping absolute file paths to `(mtime_ns, size, sha256)` tuples.
 
     === Examples
 
@@ -70,7 +70,7 @@ class BuildCache:
         `cache_file` (Path):: Path to the JSON cache storage file.
         """
         self.cache_file = cache_file
-        self._sha_cache: dict[str, tuple[float, int, str]] = {}
+        self._sha_cache: dict[str, tuple[int, int, str]] = {}
         self.data: dict[str, Any] = self._load_cache()
 
     def _load_cache(self) -> dict[str, Any]:
@@ -91,11 +91,12 @@ class BuildCache:
                         data.setdefault("files", {})
                         data.setdefault("dependencies", {})
                         data.setdefault("metadata", {})
-                        if "mtimes" in data and isinstance(data["mtimes"], dict):
+                        file_stats = data.get("file_stats")
+                        if isinstance(file_stats, dict):
                             self._sha_cache = {
-                                k: (v[0], v[1], v[2])
-                                for k, v in data["mtimes"].items()
-                                if isinstance(v, (list, tuple)) and len(v) == 3
+                                k: (int(v[0]), int(v[1]), v[2])
+                                for k, v in file_stats.items()
+                                if isinstance(v, (list, tuple)) and len(v) == 3 and isinstance(v[2], str)
                             }
                         return data
                 except Exception:
@@ -128,8 +129,6 @@ class BuildCache:
         ----
         """
         with self._cache_lock():
-            if hasattr(self, "_sha_cache") and self._sha_cache:
-                self.data["mtimes"] = {k: list(v) for k, v in self._sha_cache.items()}
             self.cache_file.parent.mkdir(parents=True, exist_ok=True)
             dir_path = self.cache_file.parent
             with tempfile.NamedTemporaryFile("w", dir=dir_path, delete=False, encoding="utf-8") as tf:
@@ -218,18 +217,31 @@ class BuildCache:
         """
         p_abs = str(path.resolve())
         try:
-            stat = path.stat()
-            mtime = stat.st_mtime
-            size = stat.st_size
+            st = os.stat(path)
+            mtime_ns = st.st_mtime_ns
+            size = st.st_size
         except OSError:
             return ""
 
         if hasattr(self, "_sha_cache"):
             cached = self._sha_cache.get(p_abs)
-            if cached and cached[0] == mtime and cached[1] == size:
+            if cached and cached[0] == mtime_ns and cached[1] == size:
                 return cached[2]
         else:
             self._sha_cache = {}
+
+        file_stats = self.data.get("file_stats", {})
+        stat_entry = file_stats.get(p_abs)
+        if (
+            isinstance(stat_entry, (list, tuple))
+            and len(stat_entry) == 3
+            and stat_entry[0] == mtime_ns
+            and stat_entry[1] == size
+            and isinstance(stat_entry[2], str)
+            and stat_entry[2]
+        ):
+            self._sha_cache[p_abs] = (mtime_ns, size, stat_entry[2])
+            return stat_entry[2]
 
         h = hashlib.sha256()
         try:
@@ -239,7 +251,8 @@ class BuildCache:
         except OSError:
             return ""
         hexdigest = h.hexdigest()
-        self._sha_cache[p_abs] = (mtime, size, hexdigest)
+        self._sha_cache[p_abs] = (mtime_ns, size, hexdigest)
+        self.data.setdefault("file_stats", {})[p_abs] = [mtime_ns, size, hexdigest]
         return hexdigest
 
     def _get_sha256(self, path: Path) -> str:

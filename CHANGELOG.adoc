@@ -13,6 +13,9 @@ toc::[]
 == Unreleased
 
 === Changed
+* **Unified Single `(mtime_ns, size)` Scan for `StalenessTracker` & `apidoc` (Issue pass:[#48]):**
+  ** Stored `(st_mtime_ns, st_size)` stat metadata under `file_stats` in `.golem/cache.json` (`BuildCache` / `StalenessTracker`) so unchanged files return their cached SHA-256 without opening or hashing.
+  ** Removed `_apidoc_stubs_up_to_date()` and the duplicate pre-build `.py` directory walk from `golem.plugins.apidoc`; wired `api_packages` `.py` inputs through `golem_external_inputs()` and `golem_mark_stale()`.
 * **Build-Scoped Griffe Module Cache (`apidoc`):**
   ** Added build-scoped shared `GriffeLoader` and symbol/module lookup caching (`get_shared_griffe_loader()`, `clear_griffe_cache()`, `lookup_loaded_object()`) in `golem.plugins.apidoc.core.extractor`, wired across `on_build_start`, `on_asg_created`, `ApidocMacroTransformer._get_api()`, `MembersMixin.load_package()`, and `resolve_symbol()` so each package is parsed by Griffe at most once per build and caches reset cleanly on `on_build_start`.
 * **Adopt `asciidoctrine.parse_to_asg()` & Zero-Shim Cleanup:**

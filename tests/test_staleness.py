@@ -852,3 +852,53 @@ def test_staleness_tracker_external_inputs_commit_false_preserves_changed_files(
     outdated_commit = tracker.get_outdated_files(commit=True)
     assert doc.resolve() in outdated_commit
     assert any(ext_file.resolve() in [p.resolve() for p in batch] for batch in seen_changed)
+
+
+def test_staleness_tracker_skips_file_reads_when_stat_unchanged(tmp_path: Path, monkeypatch: Any) -> None:
+    """Reloaded StalenessTracker skips file hashing when (st_mtime_ns, st_size) matches cache."""
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nBody\n", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    cache_file = tmp_path / "cache.json"
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist))
+    tracker = StalenessTracker(config, BuildCache(cache_file), content)
+    tracker.update_cache_for_file(doc)
+    tracker.get_outdated_files(commit=True)
+    tracker.cache.save_cache()
+
+    reloaded_tracker = StalenessTracker(config, BuildCache(cache_file), content)
+
+    def _fail_sha256(*args: object, **kwargs: object) -> object:
+        raise AssertionError("hashlib.sha256 must not be called when stat is unchanged")
+
+    monkeypatch.setattr("golem.cache.hashlib.sha256", _fail_sha256)
+    assert reloaded_tracker.get_outdated_files(commit=False) == set()
+
+
+def test_staleness_tracker_rehashes_and_detects_staleness_on_stat_change(tmp_path: Path) -> None:
+    """Modifying a file's content/size invalidates the cached stat and marks it outdated."""
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nBody\n", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    cache_file = tmp_path / "cache.json"
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist))
+    tracker = StalenessTracker(config, BuildCache(cache_file), content)
+    tracker.update_cache_for_file(doc)
+    tracker.get_outdated_files(commit=True)
+    tracker.cache.save_cache()
+
+    doc.write_text("= Home\n\nModified body content!\n", encoding="utf-8")
+    reloaded_tracker = StalenessTracker(config, BuildCache(cache_file), content)
+    assert doc.resolve() in reloaded_tracker.get_outdated_files(commit=False)
