@@ -13,6 +13,7 @@ import click
 from golem.model import AsgTransformer, Node
 from golem.plugins import hookimpl
 from .core.api import ApiGenOptions, AsciiDocApi
+from .core.extractor import clear_griffe_cache, get_shared_griffe_loader, lookup_loaded_object
 
 
 def _invsphinx_hint(url: str, error: str | None) -> str:
@@ -85,6 +86,7 @@ __all__ = [
     "AsciiDocApi",
     "ApiGenOptions",
     "ApidocMacroTransformer",
+    "clear_griffe_cache",
     "on_asg_created",
     "on_build_start",
     "golem_add_subcommands",
@@ -145,7 +147,8 @@ class ApidocMacroTransformer(AsgTransformer):
         cache_key = (search_paths_key, options_key)
         api = self._api_cache.get(cache_key)
         if api is None or type(api) is not AsciiDocApi:
-            api = AsciiDocApi(search_paths=self.search_paths, options=options)
+            shared_loader = get_shared_griffe_loader(search_paths=self.search_paths)
+            api = AsciiDocApi(search_paths=self.search_paths, options=options, loader=shared_loader)
             if type(api) is AsciiDocApi:
                 self._api_cache[cache_key] = api
         return api
@@ -292,7 +295,11 @@ class ApidocMacroTransformer(AsgTransformer):
                         module_paths.add(alias_key)
                         if isinstance(loaded, str):
                             try:
-                                loaded = loader.load(loaded) if loader is not None else None
+                                if loader is not None:
+                                    cached_mod = lookup_loaded_object(loader, loaded)
+                                    loaded = cached_mod if cached_mod is not None else loader.load(loaded)
+                                else:
+                                    loaded = None
                             except Exception:
                                 loaded = None
                         if loaded is None:
@@ -418,7 +425,9 @@ def on_asg_created(
     """ASG transform hook: splices golem.apidoc block macros into the document ASG."""
     if not isinstance(asg, Node):
         return asg
+    build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
     return ApidocMacroTransformer(
+        search_paths=build_search_paths,
         cache=cache,
         strict=strict,
         max_resolve_depth=_configured_max_resolve_depth,
@@ -513,18 +522,21 @@ def on_build_start(config: GolemConfig) -> None:
     _configured_max_resolve_depth = getattr(config, "max_resolve_depth", None)
     ApidocMacroTransformer._api_cache.clear()
     ApidocMacroTransformer._module_file_cache.clear()
+    clear_griffe_cache()
     if getattr(config, "api_packages", None):
         try:
             dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
             if _apidoc_stubs_up_to_date(config, dest_dir):
                 return
+            build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
             api = AsciiDocApi(
-                search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
+                search_paths=build_search_paths,
                 options=ApiGenOptions(
                     docstring_style=getattr(config, "api_docstring_style", "auto"),
                     source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
                     max_resolve_depth=getattr(config, "max_resolve_depth", None),
                 ),
+                loader=get_shared_griffe_loader(search_paths=build_search_paths),
             )
             intersphinx_inventory: dict[str, dict[str, str]] = {}
             intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
@@ -612,13 +624,15 @@ def golem_add_subcommands(cli: click.Group) -> None:
 
         dest_dir = Path(output) if output else Path(config.content_dir) / config.api_output_dir
 
+        build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
         api = AsciiDocApi(
-            search_paths=[Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p],
+            search_paths=build_search_paths,
             options=ApiGenOptions(
                 docstring_style=docstring_style or config.api_docstring_style,
                 source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
                 max_resolve_depth=getattr(config, "max_resolve_depth", None),
             ),
+            loader=get_shared_griffe_loader(search_paths=build_search_paths),
         )
         intersphinx_inventory: dict[str, dict[str, str]] = {}
         intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)

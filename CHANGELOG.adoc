@@ -13,6 +13,8 @@ toc::[]
 == Unreleased
 
 === Changed
+* **Build-Scoped Griffe Module Cache (`apidoc`):**
+  ** Added build-scoped shared `GriffeLoader` and symbol/module lookup caching (`get_shared_griffe_loader()`, `clear_griffe_cache()`, `lookup_loaded_object()`) in `golem.plugins.apidoc.core.extractor`, wired across `on_build_start`, `on_asg_created`, `ApidocMacroTransformer._get_api()`, `MembersMixin.load_package()`, and `resolve_symbol()` so each package is parsed by Griffe at most once per build and caches reset cleanly on `on_build_start`.
 * **Adopt `asciidoctrine.parse_to_asg()` & Zero-Shim Cleanup:**
   ** Simplified `golem.views._get_asg()` to call `asciidoctrine.parse_to_asg(code_text, preprocess_directives=False, safe_mode=20)` directly, removing `ASGResolver()`, `to_dict()` / `Node` fallback shims, stale `# type: ignore[import-untyped]` comments, and `BodyRendererProtocol` docstring references.
   ** Collapsed `ASGResolver().resolve(parse_to_ast(...))` pairs in `tests/test_renderer.py` and `tests/test_upstream_tripwires.py` to `asciidoctrine.parse_to_asg(...)`.

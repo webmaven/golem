@@ -2919,3 +2919,96 @@ def test_apidoc_transformer_reuses_api_and_forwards_max_resolve_depth(tmp_path, 
     assert seen_depths == [0, 0]
     assert len(seen_apis) == 2
     assert seen_apis[0] is seen_apis[1]
+
+
+def test_apidoc_build_shares_griffe_loader_across_options_and_skips_redundant_loads(tmp_path, monkeypatch):
+    """Different macro options share one GriffeLoader and reuse modules_collection without re-loading."""
+    import asciidoctrine
+    import griffe
+    from golem.plugins.apidoc import ApidocMacroTransformer, clear_griffe_cache
+
+    clear_griffe_cache()
+    ApidocMacroTransformer._api_cache.clear()
+    ApidocMacroTransformer._module_file_cache.clear()
+
+    pkg_dir = tmp_path / "cached_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Cached package."""\n', encoding="utf-8")
+    (pkg_dir / "mod_a.py").write_text(
+        '"""Module A."""\n\nclass Alpha:\n    """Alpha class."""\n',
+        encoding="utf-8",
+    )
+    (pkg_dir / "mod_b.py").write_text(
+        '"""Module B."""\n\ndef beta() -> int:\n    """Return one."""\n    return 1\n',
+        encoding="utf-8",
+    )
+
+    load_calls: list[str] = []
+    orig_load = griffe.GriffeLoader.load
+
+    def counting_load(self, objspec, *args, **kwargs):
+        load_calls.append(str(objspec))
+        return orig_load(self, objspec, *args, **kwargs)
+
+    monkeypatch.setattr(griffe.GriffeLoader, "load", counting_load)
+
+    def _macro_node(target: str, depth: str) -> Any:
+        node = asciidoctrine.nodes.Node()
+        node.name = "golem.apidoc"
+        node.attributes = {"target": target, "depth": depth}
+        return node
+
+    t1 = ApidocMacroTransformer(search_paths=[tmp_path])
+    t2 = ApidocMacroTransformer(search_paths=[tmp_path])
+
+    res_a = t1._expand_macro_node(_macro_node("cached_pkg.mod_a", "all"))
+    res_b = t2._expand_macro_node(_macro_node("cached_pkg.mod_b", "classes"))
+    res_alpha = t2._expand_macro_node(_macro_node("cached_pkg.mod_a.Alpha", "summary"))
+    res_a_again = t2._expand_macro_node(_macro_node("cached_pkg.mod_a", "all"))
+
+    assert len(res_a) > 0
+    assert len(res_b) > 0
+    assert len(res_alpha) > 0
+    assert len(res_a_again) > 0
+    assert load_calls == ["cached_pkg.mod_a"]
+    assert len(ApidocMacroTransformer._api_cache) == 3
+    apis = list(ApidocMacroTransformer._api_cache.values())
+    assert apis[0]._loader is apis[1]._loader is apis[2]._loader
+
+    clear_griffe_cache()
+
+
+def test_apidoc_on_build_start_clears_griffe_cache_for_fresh_edits(tmp_path):
+    """on_build_start clears the Griffe cache so subsequent builds pick up .py edits."""
+    import sys
+    from asciidoctrine import parse_to_ast
+    from asciidoctrine.resolver import ASGResolver
+    from golem.plugins import apidoc
+    from golem.renderer import render_body
+
+    pkg_dir = tmp_path / "fresh_pkg"
+    pkg_dir.mkdir()
+    mod_file = pkg_dir / "mod.py"
+    (pkg_dir / "__init__.py").write_text('"""Fresh package."""\n', encoding="utf-8")
+    mod_file.write_text('"""First version docstring."""\n', encoding="utf-8")
+
+    raw_doc = "= Fresh Cache Test\n\ngolem.apidoc::fresh_pkg.mod[depth=all]\n"
+    cfg = GolemConfig(content_dir=str(tmp_path), output_dir=str(tmp_path / "dist"))
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        apidoc.on_build_start(cfg)
+        asg1 = ASGResolver().resolve_to_ast(parse_to_ast(raw_doc))
+        html1 = render_body(apidoc.on_asg_created(asg=asg1))
+        assert "First version docstring." in html1
+
+        mod_file.write_text('"""Second version docstring."""\n', encoding="utf-8")
+
+        apidoc.on_build_start(cfg)
+        asg2 = ASGResolver().resolve_to_ast(parse_to_ast(raw_doc))
+        html2 = render_body(apidoc.on_asg_created(asg=asg2))
+        assert "Second version docstring." in html2
+        assert "First version docstring." not in html2
+    finally:
+        sys.path.remove(str(tmp_path))
+        apidoc.clear_griffe_cache()
