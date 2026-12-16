@@ -13,6 +13,9 @@ toc::[]
 == Unreleased
 
 === Changed
+* **Adopt `asciidoctrine.parse_to_asg()` & Zero-Shim Cleanup:**
+  ** Simplified `golem.views._get_asg()` to call `asciidoctrine.parse_to_asg(code_text, preprocess_directives=False, safe_mode=20)` directly, removing `ASGResolver()`, `to_dict()` / `Node` fallback shims, stale `# type: ignore[import-untyped]` comments, and `BodyRendererProtocol` docstring references.
+  ** Collapsed `ASGResolver().resolve(parse_to_ast(...))` pairs in `tests/test_renderer.py` and `tests/test_upstream_tripwires.py` to `asciidoctrine.parse_to_asg(...)`.
 * **Gate VII Profiling Optimizations:**
   ** Cached intersphinx and per-module symbol link maps in `SymbolsMixin._build_link_map()` (`src/golem/plugins/apidoc/core/symbols.py`), eliminating 340 redundant full-inventory scans (~40s saved on cold full-site build).
   ** Eliminated exponential $O(2^d)$ double-traversal in `extract_used_node_types()` (`src/golem/renderer.py`) by returning after `get_child_collections()` and tracking visited node IDs (~26s / 3.9M calls saved on cold full-site build).

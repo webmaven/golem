@@ -1,4 +1,4 @@
-"""Tests for golem.views, golem.views_protocol, and circular import elimination."""
+"""Tests for golem.views and circular import elimination."""
 
 from __future__ import annotations
 
@@ -191,3 +191,21 @@ def test_extract_listing_views_preserves_indentation() -> None:
     content = views[0]["content"]
     assert "    def compile_all" in content or "    <span" in content or '<span class="w">    </span>' in content
     assert "        stale" in content or "        <span" in content or '<span class="w">        </span>' in content
+
+
+def test_views_uses_parse_to_asg_without_legacy_shims() -> None:
+    """Verify golem.views delegates directly to asciidoctrine.parse_to_asg without ASGResolver or to_dict shims."""
+    import inspect
+    import golem.views
+
+    src = inspect.getsource(golem.views)
+    assert "parse_to_asg" in src
+    assert "ASGResolver" not in src
+    assert 'hasattr(asg_obj, "to_dict")' not in src
+    assert "type: ignore[import-untyped]" not in src
+
+    snippet = ":pkg: golem\n\nWelcome to *{pkg}*.\n"
+    views = generate_asciidoc_views(snippet, ["asg", "preview"], renderer=render_body)
+    assert len(views) == 2
+    assert "Welcome to" in views[1]["content"]
+    assert "<strong>golem</strong>" in views[1]["content"]

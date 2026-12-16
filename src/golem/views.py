@@ -16,9 +16,7 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Any
 
-import asciidoctrine  # type: ignore[import-untyped]
-from asciidoctrine import extract_plain_text  # type: ignore[import-untyped]
-from asciidoctrine.resolver import ASGResolver  # type: ignore[import-untyped]
+from asciidoctrine import extract_plain_text, parse_to_asg
 
 from golem.highlighting import make_highlighter
 
@@ -68,16 +66,6 @@ def _strip_view_attributes(node: Any) -> None:
             if key in node and isinstance(node[key], list):
                 for child in node[key]:
                     _strip_view_attributes(child)
-        return
-    if hasattr(node, "attributes") and isinstance(node.attributes, dict):
-        for k in VIEW_ATTRIBUTES:
-            node.attributes.pop(k, None)
-    if hasattr(node, "blocks") and node.blocks:
-        for child in node.blocks:
-            _strip_view_attributes(child)
-    elif hasattr(node, "children") and node.children:
-        for child in node.children:
-            _strip_view_attributes(child)
 
 
 def parse_views_attribute(attributes: dict[str, Any] | None) -> list[str]:
@@ -136,8 +124,8 @@ def generate_asciidoc_views(
     `code_text` (str):: Raw AsciiDoc source snippet to compile.
     `views` (str | Sequence[str]):: Comma-separated string or sequence of requested view names.
     `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
-    `renderer_func` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation. Defaults to `None`.
-    `renderer` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation alias. Defaults to `None`.
+    `renderer_func` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
+    `renderer` (Callable[..., str] | None, optional):: Body renderer callable alias. Defaults to `None`.
     `source_language` (str, optional):: Declared language of the source snippet for syntax highlighting. Defaults to `"asciidoc"`.
 
     [returns]
@@ -162,47 +150,35 @@ def generate_asciidoc_views(
     if active_renderer is None:
         import asciidoctype
 
-        def _fallback_render(asg: Any, search_paths: Any = None, highlighter: Any = None) -> str:
-            node_dict = asg.to_dict() if hasattr(asg, "to_dict") else asg
-            if isinstance(node_dict, dict) and node_dict.get("name") == "document":
+        def _fallback_render(asg: dict[str, Any], search_paths: Any = None, highlighter: Any = None) -> str:
+            if isinstance(asg, dict) and asg.get("name") == "document":
                 return "\n".join(
-                    asciidoctype.render(b, search_paths=search_paths, highlighter=highlighter)
-                    for b in node_dict.get("blocks", [])
+                    asciidoctype.render(b, search_paths=search_paths, highlighter=highlighter) for b in asg.get("blocks", [])
                 )
-            return asciidoctype.render(node_dict, search_paths=search_paths, highlighter=highlighter)
+            return asciidoctype.render(asg, search_paths=search_paths, highlighter=highlighter)
 
         active_renderer = _fallback_render
 
     # Cached intermediate representations
-    asg_obj: Any = None
     asg_dict: dict[str, Any] | None = None
     rendered_html_str: str | None = None
 
-    def _get_asg() -> tuple[Any, dict[str, Any]]:
-        nonlocal asg_obj, asg_dict
-        if asg_dict is not None and asg_obj is not None:
-            return asg_obj, asg_dict
+    def _get_asg() -> dict[str, Any]:
+        nonlocal asg_dict
+        if asg_dict is not None:
+            return asg_dict
         try:
-            ast = asciidoctrine.parse_to_ast(code_text, preprocess_directives=False, safe_mode=20)
-            resolver = ASGResolver()
-            asg_obj = resolver.resolve(ast)
-            if hasattr(asg_obj, "to_dict"):
-                asg_dict = asg_obj.to_dict()
-            elif isinstance(asg_obj, dict):
-                asg_dict = asg_obj
-            else:
-                asg_dict = {"name": "document", "blocks": []}
+            asg_dict = parse_to_asg(code_text, preprocess_directives=False, safe_mode=20)
         except Exception as err:
             logger.warning("Failed to parse AsciiDoc snippet into ASG: %s", err)
             asg_dict = {"error": str(err)}
-            asg_obj = asg_dict
-        return asg_obj, asg_dict
+        return asg_dict
 
     def _get_rendered_html() -> str:
         nonlocal rendered_html_str
         if rendered_html_str is not None:
             return rendered_html_str
-        resolved_asg, _ = _get_asg()
+        resolved_asg = _get_asg()
         try:
             if active_renderer is not None:
                 asg_to_render = copy.deepcopy(resolved_asg)
@@ -235,7 +211,7 @@ def generate_asciidoc_views(
             )
 
         elif view_id == "asg":
-            _, data_dict = _get_asg()
+            data_dict = _get_asg()
             json_str = json.dumps(data_dict, indent=2, default=str)
             highlighted_json = active_highlighter(json_str, "json")
             if not highlighted_json:
@@ -293,8 +269,8 @@ def extract_listing_views(
     [parameters]
     `node` (dict[str, Any]):: ASG listing node dictionary.
     `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
-    `renderer_func` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation. Defaults to `None`.
-    `renderer` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation alias. Defaults to `None`.
+    `renderer_func` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
+    `renderer` (Callable[..., str] | None, optional):: Body renderer callable alias. Defaults to `None`.
 
     [returns]
     `list[dict[str, str]]`:: List of derived view representations, or an empty list if no views were requested.

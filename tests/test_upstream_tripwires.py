@@ -9,7 +9,6 @@ from __future__ import annotations
 import asciidocstring
 import asciidoctype
 import asciidoctrine
-from asciidoctrine.resolver import ASGResolver
 from golem.highlighting import make_highlighter
 
 
@@ -32,8 +31,7 @@ def test_star_delimited_block_yields_sidebar_node():
 def test_tripwire_asciidoctype_highlight_code_preserves_callouts():
     """Verify base AsciiDoctypeRenderer preserves callouts during syntax highlighting (#9)."""
     source = "[source,python]\n----\nprint('hello') <1>\n----\n<1> Prints greeting\n"
-    ast = asciidoctrine.parse_to_ast(source)
-    asg = ASGResolver().resolve(ast)
+    asg = asciidoctrine.parse_to_asg(source)
     listing_node = asg["blocks"][0]
 
     renderer = asciidoctype.AsciiDoctypeRenderer(highlighter=make_highlighter())
