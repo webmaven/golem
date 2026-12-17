@@ -108,12 +108,13 @@ Start the multi-threaded live-reload dev server with Server-Sent Events (SSE) an
 .Terminal
 [source,bash]
 ----
-golem serve [--port=<port>] [--host=<host>] [--strict] [-C <dir>]
+golem serve [--port=<port>] [--host=<host>] [--strict] [--reload-engine] [-C <dir>]
 ----
 
 * `--port`: TCP port to listen on (default: `8000`).
 * `--host`: Host interface address (default: `127.0.0.1`).
 * `--strict`: Fail on syntax errors during serving.
+* `--reload-engine`: Restart the dev server automatically when editable `golem` or `asciidoctrine` `.py`/`.lark` files change.
 * `-C, --directory`: Working directory context.
 
 == `golem doctest`

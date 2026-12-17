@@ -103,10 +103,18 @@ def test_report_engine_diagnostics_empty():
 def test_report_engine_diagnostics_permissive(capsys):
     engine = BuildEngine(GolemConfig())
     engine.diagnostics = [Diagnostic(file="test.adoc", line=1, column=1, message="Syntax error", severity="error")]
-    report_engine_diagnostics(engine, strict=False)
+    report_engine_diagnostics(engine, strict=False, fail_on_error=False)
     captured = capsys.readouterr()
     assert "test.adoc:1:1" in captured.err
     assert "Syntax error" in captured.err
+
+
+def test_report_engine_diagnostics_fails_on_error_by_default():
+    engine = BuildEngine(GolemConfig())
+    engine.diagnostics = [Diagnostic(file="test.adoc", line=1, column=1, message="Syntax error", severity="error")]
+    with pytest.raises(click.ClickException) as excinfo:
+        report_engine_diagnostics(engine, strict=False)
+    assert "Compilation failed due to build errors." in str(excinfo.value)
 
 
 def test_report_engine_diagnostics_strict_raises():
@@ -114,16 +122,19 @@ def test_report_engine_diagnostics_strict_raises():
     engine.diagnostics = [Diagnostic(file="test.adoc", line=5, column=2, message="Fatal error", severity="error")]
     with pytest.raises(click.ClickException) as excinfo:
         report_engine_diagnostics(engine, strict=True)
-    assert "Compilation failed due to build diagnostics in strict mode." in str(excinfo.value)
+    assert "Compilation failed due to build errors." in str(excinfo.value)
 
 
 def test_report_engine_diagnostics_strict_warnings_only(capsys):
     engine = BuildEngine(GolemConfig())
     engine.diagnostics = [Diagnostic(file="test.adoc", line=3, column=1, message="Warning msg", severity="warning")]
-    # Warnings only in strict mode should not raise
-    report_engine_diagnostics(engine, strict=True)
+    report_engine_diagnostics(engine, strict=False)
     captured = capsys.readouterr()
     assert "test.adoc:3:1" in captured.err
+
+    with pytest.raises(click.ClickException) as excinfo:
+        report_engine_diagnostics(engine, strict=True)
+    assert "Compilation failed due to diagnostic warnings in strict mode." in str(excinfo.value)
 
 
 def test_cli_check_clean_directory(tmp_path: Path):

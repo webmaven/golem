@@ -18,6 +18,7 @@ from typing import Any
 
 from asciidoctrine import extract_plain_text, parse_to_asg
 
+from golem.diagnostics import Diagnostic
 from golem.highlighting import make_highlighter
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,58 @@ VIEW_LABELS: dict[str, str] = {
     "html": "HTML",
     "preview": "Preview",
 }
+
+ASCIIDOC_LANGUAGES: frozenset[str] = frozenset({"asciidoc", "adoc"})
+DERIVED_ASCIIDOC_VIEWS: frozenset[str] = frozenset({"asg", "html", "preview"})
+
+
+def check_listing_views(asg: Any, doc_path: Any) -> list[Diagnostic]:
+    """Return warning diagnostics for derived AsciiDoc views on non-AsciiDoc listings."""
+    diagnostics: list[Diagnostic] = []
+
+    def _visit(node: Any) -> None:
+        if node is None:
+            return
+        if isinstance(node, list):
+            for item in node:
+                _visit(item)
+            return
+
+        name = node.get("name") if isinstance(node, dict) else getattr(node, "name", None)
+        if name == "listing":
+            attrs = node.get("attributes") if isinstance(node, dict) else getattr(node, "attributes", None)
+            lang = node.get("language") if isinstance(node, dict) else getattr(node, "language", None)
+            if not lang and isinstance(attrs, dict):
+                lang = attrs.get("language")
+            views = parse_views_attribute(attrs if isinstance(attrs, dict) else None)
+            derived = [v for v in views if v in DERIVED_ASCIIDOC_VIEWS]
+            if derived and isinstance(lang, str) and lang.strip() and lang.strip().lower() not in ASCIIDOC_LANGUAGES:
+                loc = node.get("location") if isinstance(node, dict) else getattr(node, "location", None)
+                line: int | None = None
+                if isinstance(loc, list) and loc and isinstance(loc[0], dict):
+                    raw_line = loc[0].get("line")
+                    if isinstance(raw_line, int):
+                        line = raw_line
+                diagnostics.append(
+                    Diagnostic(
+                        severity="warning",
+                        message=(
+                            f"Derived multi-view render ({', '.join(derived)}) on a "
+                            f"'{lang}' listing block only makes sense for AsciiDoc blocks."
+                        ),
+                        file=str(doc_path),
+                        line=line,
+                        code="invalid-listing-view",
+                    )
+                )
+
+        for child_attr in ("blocks", "items", "rows", "cells"):
+            child = node.get(child_attr) if isinstance(node, dict) else getattr(node, child_attr, None)
+            if child:
+                _visit(child)
+
+    _visit(asg)
+    return diagnostics
 
 
 def _strip_view_attributes(node: Any) -> None:

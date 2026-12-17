@@ -57,6 +57,9 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
         severity = error.severity or "error"
         context_str = error.context or (getattr(exc, "context", None) if exc else None)
 
+    code = getattr(exc, "code", None) if isinstance(error, Exception) else error.code
+    code_suffix = f" [{code}]" if code else ""
+
     # If line / column not found, parse coordinates from message if present
     if (line is None or column is None) and message:
         m_coord = re.search(r"(?:line\s*|:)(\d+)(?:,\s*col(?:umn)?\s*|:)(\d+)", message, re.IGNORECASE)
@@ -88,11 +91,11 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
 
     if line is not None and line > 0:
         if column is not None and column > 0:
-            header = f"{prefix} in {file_display}:{line}:{column}"
+            header = f"{prefix} in {file_display}:{line}:{column}{code_suffix}"
         else:
-            header = f"{prefix} in {file_display}:{line}"
+            header = f"{prefix} in {file_display}:{line}{code_suffix}"
     else:
-        header = f"{prefix} in {file_display}: {message}"
+        header = f"{prefix} in {file_display}{code_suffix}: {message}"
 
     lines: list[str] = []
     if file_path_raw:
@@ -149,6 +152,7 @@ class Diagnostic:
     error_type: str | None = None
     context: str | None = None
     exception: Exception | None = None
+    code: str | None = None
 
     def __post_init__(self) -> None:
         if self.file:
@@ -164,6 +168,7 @@ class Diagnostic:
         exc: Exception,
         file: str | Path | None = None,
         severity: str = "error",
+        code: str | None = None,
     ) -> Diagnostic:
         """Construct a Diagnostic from an upstream syntax error or generic compilation exception.
 
@@ -181,6 +186,7 @@ class Diagnostic:
             getattr(exc, "offset", getattr(exc, "col_offset", None)),
         )
         context = getattr(exc, "context", None)
+        resolved_code = code or ("syntax-error" if isinstance(exc, AsciiDocSyntaxError) else "compile-error")
 
         if (line is None or column is None) and msg:
             m_coord = re.search(r"(?:line\s*|:)(\d+)(?:,\s*col(?:umn)?\s*|:)(\d+)", str(exc), re.IGNORECASE)
@@ -203,6 +209,7 @@ class Diagnostic:
             error_type=type(exc).__name__,
             context=context,
             exception=exc,
+            code=resolved_code,
         )
 
     @classmethod
@@ -237,6 +244,8 @@ class Diagnostic:
 
         warn_file = _get_val(warning, "file", "")
         target_file = str(file or warn_file or "")
+        target_val = _get_val(warning, "target")
+        resolved_code = str(_get_val(warning, "code") or ("unresolved-xref" if target_val else "resolver-warning"))
 
         return cls(
             file=target_file,
@@ -246,13 +255,42 @@ class Diagnostic:
             severity="warning",
             error_type=str(_get_val(warning, "type", "ResolverWarning")),
             context=_get_val(warning, "context"),
+            code=resolved_code,
+        )
+
+    def to_cache_dict(self) -> dict[str, Any]:
+        """Serialize this diagnostic into a JSON-compatible dictionary for cache persistence."""
+        return {
+            "file": self.file,
+            "line": self.line,
+            "column": self.column,
+            "message": self.message,
+            "severity": self.severity,
+            "error_type": self.error_type,
+            "context": self.context,
+            "code": self.code,
+        }
+
+    @classmethod
+    def from_cache_dict(cls, data: dict[str, Any]) -> Diagnostic:
+        """Reconstruct a Diagnostic from a cached dictionary."""
+        return cls(
+            file=str(data.get("file", "")),
+            line=data.get("line"),
+            column=data.get("column"),
+            message=str(data.get("message", "")),
+            severity=str(data.get("severity", "warning")),
+            error_type=data.get("error_type"),
+            context=data.get("context"),
+            code=data.get("code"),
         )
 
     def __str__(self) -> str:
         return format_diagnostic(self)
 
     def __repr__(self) -> str:
+        code_part = f", code={self.code!r}" if self.code is not None else ""
         return (
             f"Diagnostic(file={self.file!r}, line={self.line!r}, column={self.column!r}, "
-            f"severity={self.severity!r}, message={self.message!r})"
+            f"severity={self.severity!r}, message={self.message!r}{code_part})"
         )

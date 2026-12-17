@@ -36,16 +36,114 @@ Connected browser clients receive live updates via standard Server-Sent Events (
 import http.server
 import io
 import logging
+import os
 import queue
+import subprocess
 import threading
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from collections.abc import Callable
 from typing import Any
 
 from golem.diagnostics import Diagnostic, format_diagnostic
 
 logger = logging.getLogger("golem.server")
+
+ENGINE_RELOAD_ENV = "GOLEM_ENGINE_RELOAD_CHILD"
+
+
+def discover_engine_watch_dirs() -> list[Path]:
+    """Discover source directories for editable `golem` and `asciidoctrine` packages.
+
+    [returns]
+    `list[Path]`:: Deduplicated list of existing package root directories.
+    """
+    import asciidoctrine
+    import golem
+
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+    for mod in (golem, asciidoctrine):
+        mod_file = getattr(mod, "__file__", None)
+        if not mod_file:
+            continue
+        root = Path(mod_file).resolve().parent
+        if root.is_dir() and root not in seen:
+            seen.add(root)
+            dirs.append(root)
+    return dirs
+
+
+def _snapshot_engine_files(watch_dirs: Sequence[Path]) -> dict[str, tuple[int, int]]:
+    """Capture `(mtime_ns, size)` for `.py` and `.lark` files under `watch_dirs`."""
+    snapshot: dict[str, tuple[int, int]] = {}
+    for root in watch_dirs:
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*"):
+            if "__pycache__" in path.parts or path.suffix not in {".py", ".lark"}:
+                continue
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            snapshot[str(path)] = (st.st_mtime_ns, st.st_size)
+    return snapshot
+
+
+def _terminate_process(proc: subprocess.Popen[Any], timeout: float) -> None:
+    """Terminate a child process gracefully, falling back to `kill()` on timeout."""
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def run_with_engine_reload(
+    child_cmd: list[str],
+    watch_dirs: Sequence[Path],
+    poll_interval: float = 0.5,
+    stop_timeout: float = 5.0,
+    env: dict[str, str] | None = None,
+) -> None:
+    """Run `child_cmd` in a cross-platform supervisor loop, restarting on engine changes.
+
+    Monitors `.py` and `.lark` files under `watch_dirs`. When any tracked file is added,
+    modified, or removed, terminates the child server process and spawns a fresh one so
+    updated Python modules and Lark grammars are reloaded cleanly.
+
+    [parameters]
+    `child_cmd` (list[str]):: Command-line arguments used to launch the child `golem serve` process.
+    `watch_dirs` (Sequence[Path]):: Engine source directories to monitor for changes.
+    `poll_interval` (float, optional):: Seconds between filesystem snapshot checks. Defaults to `0.5`.
+    `stop_timeout` (float, optional):: Seconds to wait for graceful termination before `kill()`. Defaults to `5.0`.
+    `env` (dict[str, str] | None, optional):: Optional base environment mapping for the child process.
+
+    [returns]
+    `None`:: Runs until interrupted (`KeyboardInterrupt`) or the child exits without a pending reload.
+    """
+    child_env = dict(os.environ if env is None else env)
+    child_env[ENGINE_RELOAD_ENV] = "1"
+
+    last_snapshot = _snapshot_engine_files(watch_dirs)
+    proc = subprocess.Popen(child_cmd, env=child_env)
+    try:
+        while True:
+            time.sleep(poll_interval)
+            if proc.poll() is not None:
+                return
+            current_snapshot = _snapshot_engine_files(watch_dirs)
+            if current_snapshot != last_snapshot:
+                logger.info("Engine source change detected; restarting golem serve...")
+                _terminate_process(proc, stop_timeout)
+                last_snapshot = current_snapshot
+                proc = subprocess.Popen(child_cmd, env=child_env)
+    except KeyboardInterrupt:
+        _terminate_process(proc, stop_timeout)
 
 
 def detect_watcher_backend() -> str:

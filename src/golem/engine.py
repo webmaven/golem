@@ -43,6 +43,7 @@ import hashlib
 import inspect
 import logging
 import time
+import warnings
 from pathlib import Path
 from typing import Any
 from collections.abc import Sequence
@@ -177,7 +178,7 @@ class BuildEngine:
     nav_builder: NavigationBuilder
     diagnostics: list[Diagnostic]
     _nav_tree_cache: list[dict[str, Any]] | None
-    _asg_cache: dict[str, tuple[str, Node, list[str]]]
+    _asg_cache: dict[str, tuple[str, Node, list[str], list[Diagnostic]]]
 
     def __init__(self, config: GolemConfig, cache_file: Path | None = None, progress_callback: Any = None) -> None:
         """Initialize the build engine with configuration and cache storage.
@@ -220,7 +221,7 @@ class BuildEngine:
         )
         self.diagnostics: list[Diagnostic] = []
         self._nav_tree_cache: list[dict[str, Any]] | None = None
-        self._asg_cache: dict[str, tuple[str, Node, list[str]]] = {}
+        self._asg_cache: dict[str, tuple[str, Node, list[str], list[Diagnostic]]] = {}
 
     def _inject_plugin_cache(self) -> None:
         """Inject the BuildCache instance into registered plugins that accept it."""
@@ -381,7 +382,49 @@ class BuildEngine:
             return parts[-2] if len(parts) >= 2 else ""
         return Path(*parts).stem
 
-    def _get_or_resolve_asg(self, doc_path: Path, content: str) -> tuple[Node, list[str]]:
+    def _should_emit_diagnostic(self, diag: Diagnostic) -> bool:
+        """Return False when a warning diagnostic is suppressed by `config.ignore_warnings`."""
+        if diag.severity != "warning":
+            return True
+        ignored = set(getattr(self.config, "ignore_warnings", ()) or ())
+        if not ignored:
+            return True
+        return not ({diag.code, diag.error_type} & ignored)
+
+    def _parse_ast_capturing_warnings(self, content: str, doc_path: Path) -> tuple[Document, list[Diagnostic]]:
+        """Parse AsciiDoc content into an AST while capturing upstream parser warnings."""
+        captured_diags: list[Diagnostic] = []
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
+        for w in caught:
+            filename = (w.filename or "").lower()
+            cat_name = w.category.__name__
+            msg_str = str(w.message)
+            if "asciidoctrine" in filename or "AsciiDoc" in cat_name or "open block delimiter" in msg_str:
+                line_no = w.lineno if getattr(w, "lineno", 0) and "asciidoctrine" not in filename else None
+                captured_diags.append(
+                    Diagnostic(
+                        file=str(doc_path),
+                        line=line_no,
+                        severity="warning",
+                        code="deprecated-syntax",
+                        error_type=cat_name,
+                        message=msg_str,
+                    )
+                )
+            else:
+                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+        return ast, captured_diags
+
+    def _get_or_resolve_asg(
+        self,
+        doc_path: Path,
+        content: str,
+        *,
+        collect_all: bool = False,
+        use_cache: bool = True,
+    ) -> tuple[Node, list[str]]:
         """Resolve the ASG for a document, reusing a cached ASG when the source is unchanged.
 
         Returns the resolved ASG node and its included-file dependency list. When the SHA-256
@@ -403,9 +446,9 @@ class BuildEngine:
         """
         source_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
         cached_key = str(doc_path.resolve())
-        cached_entry = self._asg_cache.get(cached_key)
+        cached_entry = self._asg_cache.get(cached_key) if use_cache else None
         if cached_entry is not None:
-            cached_sha, cached_asg, cached_includes = cached_entry
+            cached_sha, cached_asg, cached_includes, cached_diags = cached_entry
             if cached_sha == source_sha:
                 # Verify no included partial changed since this parent ASG was cached
                 includes_fresh = True
@@ -424,9 +467,12 @@ class BuildEngine:
                         includes_fresh = False
                         break
                 if includes_fresh:
+                    for d in cached_diags:
+                        if self._should_emit_diagnostic(d):
+                            self.diagnostics.append(d)
                     return cached_asg, list(cached_includes)
 
-        ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
+        ast, doc_diags = self._parse_ast_capturing_warnings(content, doc_path)
         _ast_modifiers: list[str] = []
         strict_mode = getattr(self.config, "strict", False)
         for impl in self.pm.hook.on_ast_created.get_hookimpls():
@@ -444,7 +490,9 @@ class BuildEngine:
                     doc_path.name,
                     e,
                 )
-                if strict_mode:
+                doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
+                if strict_mode and not collect_all:
+                    self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
                     raise
                 continue
             if isinstance(result, Document) and result is not ast:
@@ -475,14 +523,12 @@ class BuildEngine:
         if hasattr(resolver, "warnings") and resolver.warnings:
             for warn in resolver.warnings:
                 warn_diag = Diagnostic.from_resolver_warning(warn, file=str(doc_path), content=content)
-                self.diagnostics.append(warn_diag)
+                doc_diags.append(warn_diag)
 
         _asg_modifiers = []
         for impl in self.pm.hook.on_asg_created.get_hookimpls():
             try:
-                result = _invoke_doc_hook(
-                    impl, "asg", asg, doc_path, cache=self.cache, strict=getattr(self.config, "strict", False)
-                )
+                result = _invoke_doc_hook(impl, "asg", asg, doc_path, cache=self.cache, strict=strict_mode)
             except Exception as e:
                 logging.warning(
                     "[Plugin] %s raised an exception in on_asg_created for %s: %s",
@@ -490,6 +536,10 @@ class BuildEngine:
                     doc_path.name,
                     e,
                 )
+                doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
+                if strict_mode and not collect_all:
+                    self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
+                    raise
                 continue
             if isinstance(result, Node) and result is not asg:
                 _asg_modifiers.append(impl.plugin_name or str(impl.function))
@@ -503,6 +553,30 @@ class BuildEngine:
                 _asg_modifiers,
             )
 
+        from golem.views import check_listing_views
+
+        doc_diags.extend(check_listing_views(asg, doc_path))
+
+        for impl in self.pm.hook.on_check_document.get_hookimpls():
+            try:
+                check_results = impl.function(asg=asg, doc_path=doc_path, config=self.config)
+                for item in check_results or []:
+                    if isinstance(item, Diagnostic):
+                        doc_diags.append(item)
+                    elif isinstance(item, dict):
+                        doc_diags.append(Diagnostic(**item))
+            except Exception as e:
+                logging.warning(
+                    "[Plugin] %s raised an exception in on_check_document for %s: %s",
+                    impl.plugin_name,
+                    doc_path.name,
+                    e,
+                )
+                doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
+                if strict_mode and not collect_all:
+                    self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
+                    raise
+
         included_files = list(getattr(ast, "included_files", []) or [])
         if not hasattr(self, "_asg_include_shas"):
             self._asg_include_shas: dict[tuple[str, str], str] = {}
@@ -514,10 +588,11 @@ class BuildEngine:
                 self._asg_include_shas[(cached_key, str(inc_path))] = hashlib.sha256(inc_path.read_bytes()).hexdigest()
             except OSError:
                 pass
-        self._asg_cache[cached_key] = (source_sha, asg, included_files)
+        self._asg_cache[cached_key] = (source_sha, asg, included_files, list(doc_diags))
+        self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
         return asg, included_files
 
-    def build_site(self, partial_targets: Sequence[Path | str] | None = None) -> list[Path]:
+    def build_site(self, partial_targets: Sequence[Path | str] | None = None, *, collect_all: bool = False) -> list[Path]:
         """Orchestrate the incremental compilation pipeline for outdated AsciiDoc documents.
 
         Executes the complete documentation compilation lifecycle:
@@ -683,15 +758,26 @@ class BuildEngine:
                 if b_res not in search_paths and b_res not in plugin_search_paths:
                     plugin_search_paths.append(b_res)
 
+        if not partial_targets:
+            cached_diags_map = self.cache.data.get("diagnostics", {})
+            for doc_p in all_docs:
+                if doc_p in to_build or not doc_p.exists() or is_partial(doc_p, self.content_dir):
+                    continue
+                for raw_diag in cached_diags_map.get(str(doc_p.resolve()), []) or []:
+                    diag = Diagnostic.from_cache_dict(raw_diag)
+                    if self._should_emit_diagnostic(diag):
+                        self.diagnostics.append(diag)
+
         for idx, doc_path in enumerate(sorted_to_build, start=1):
             if not doc_path.exists() or is_partial(doc_path, self.content_dir):
                 continue
+            diag_start_idx = len(self.diagnostics)
             try:
                 with open(doc_path, "r", encoding="utf-8", errors="replace") as f:
                     content = f.read()
 
                 # 1. Parse using asciidoctrine, or reuse the cached resolved ASG when source is unchanged.
-                asg, included_files = self._get_or_resolve_asg(doc_path, content)
+                asg, included_files = self._get_or_resolve_asg(doc_path, content, collect_all=collect_all)
 
                 page_node_types = collect_node_types(asg)
 
@@ -775,7 +861,8 @@ class BuildEngine:
                             doc_path.name,
                             e,
                         )
-                        if getattr(self.config, "strict", False):
+                        self.diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
+                        if getattr(self.config, "strict", False) and not collect_all:
                             raise
                         continue
                     if isinstance(result, dict):
@@ -804,6 +891,9 @@ class BuildEngine:
                             doc_path.name,
                             e,
                         )
+                        self.diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
+                        if getattr(self.config, "strict", False) and not collect_all:
+                            raise
                         continue
                     if isinstance(result, str) and result != final_html:
                         _post_render_modifiers.append(impl.plugin_name or str(impl.function))
@@ -821,7 +911,10 @@ class BuildEngine:
                 with open(out_path, "w", encoding="utf-8") as f_out:
                     f_out.write(final_html)
 
-                # 7. Update file dependency hash in DAG cache
+                # 7. Persist warning diagnostics and update file dependency hash in DAG cache
+                self.cache.data.setdefault("diagnostics", {})[str(doc_path.resolve())] = [
+                    d.to_cache_dict() for d in self.diagnostics[diag_start_idx:] if d.severity == "warning"
+                ]
                 self.staleness_tracker.update_cache_for_file(doc_path, included_files, node_types=page_node_types)
                 compiled_files.append(out_path)
 
@@ -840,10 +933,10 @@ class BuildEngine:
                     pct = (idx / len(sorted_to_build)) * 100 if sorted_to_build else 0
                     click.echo(f"\r  [{rel_doc}] -> {rel_out} ({pct:.1f}% complete, {elapsed_so_far:.1f}s)")
             except Exception as e:
-                error_info = Diagnostic.from_exception(e, file=str(doc_path))
-                self.diagnostics.append(error_info)
+                if not any(d.exception is e for d in self.diagnostics[diag_start_idx:]):
+                    self.diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
                 logging.error(f"Failed to build file {doc_path}: {e}")
-                if getattr(self.config, "strict", False):
+                if getattr(self.config, "strict", False) and not collect_all:
                     raise e
 
         if not getattr(self.config, "quiet", False) and sorted_to_build:
@@ -857,7 +950,7 @@ class BuildEngine:
 
         return compiled_files
 
-    def check(self, files: list[Path] | None = None) -> list[Diagnostic]:
+    def check(self, files: list[Path] | None = None, *, collect_all: bool = True) -> list[Diagnostic]:
         """Perform syntax parsing and semantic graph resolution diagnostics.
 
         Parses document ASTs and resolves ASGs to capture AsciiDoc syntax errors,
@@ -887,7 +980,6 @@ class BuildEngine:
         """
         self.diagnostics = []
         self._inject_plugin_cache()
-        diagnostics: list[Diagnostic] = []
 
         # Invoke on_build_start hooks so plugins initialize config and run pre-flight checks
         if hasattr(self, "pm") and self.pm:
@@ -895,7 +987,7 @@ class BuildEngine:
                 try:
                     impl.function(config=self.config)
                 except Exception as e:
-                    diagnostics.append(Diagnostic.from_exception(e, file=str(self.content_dir)))
+                    self.diagnostics.append(Diagnostic.from_exception(e, file=str(self.content_dir), code="plugin-hook-error"))
 
         if files is None:
             all_docs = (
@@ -906,85 +998,21 @@ class BuildEngine:
         else:
             all_docs = files
 
+        if self._workspace_catalog is None:
+            self._init_build_resolution_context()
+
         for doc_path in all_docs:
             if not doc_path.exists():
                 continue
+            diag_start_idx = len(self.diagnostics)
             try:
                 with open(doc_path, "r", encoding="utf-8", errors="replace") as f:
                     content = f.read()
+                self._get_or_resolve_asg(doc_path, content, collect_all=collect_all, use_cache=False)
             except Exception as e:
-                diag = Diagnostic.from_exception(e, file=str(doc_path))
-                diagnostics.append(diag)
-                continue
+                if not any(d.exception is e for d in self.diagnostics[diag_start_idx:]):
+                    self.diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
+                if getattr(self.config, "strict", False) and not collect_all:
+                    raise
 
-            # 1. Parse using asciidoctrine
-            try:
-                ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
-            except Exception as e:
-                diag = Diagnostic.from_exception(e, file=str(doc_path))
-                diagnostics.append(diag)
-                continue
-
-            # Trigger AST hooks sequentially
-            if hasattr(self, "pm") and self.pm:
-                strict_mode = getattr(self.config, "strict", False)
-                for impl in self.pm.hook.on_ast_created.get_hookimpls():
-                    try:
-                        result = impl.function(
-                            ast=ast,
-                            doc_path=doc_path,
-                            config=self.config,
-                            strict=strict_mode,
-                        )
-                        if isinstance(result, Document):
-                            ast = result
-                    except Exception as e:
-                        diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
-
-            # 2. Resolve AST to ASG
-            try:
-                resolver = ASGResolver()
-                asg: Node = resolver.resolve_to_ast(ast)
-                if hasattr(resolver, "warnings") and resolver.warnings:
-                    for warn in resolver.warnings:
-                        warn_diag = Diagnostic.from_resolver_warning(warn, file=str(doc_path), content=content)
-                        diagnostics.append(warn_diag)
-            except Exception as e:
-                diag = Diagnostic.from_exception(e, file=str(doc_path))
-                diagnostics.append(diag)
-                continue
-
-            # Trigger ASG hooks sequentially
-            if hasattr(self, "pm") and self.pm:
-                for impl in self.pm.hook.on_asg_created.get_hookimpls():
-                    try:
-                        result = _invoke_doc_hook(
-                            impl,
-                            "asg",
-                            asg,
-                            doc_path,
-                            cache=self.cache,
-                            strict=getattr(self.config, "strict", False),
-                        )
-                        if isinstance(result, Node):
-                            asg = result
-                    except Exception as e:
-                        diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
-
-                # Trigger document check hooks
-                strict_mode = getattr(self.config, "strict", False)
-                for impl in self.pm.hook.on_check_document.get_hookimpls():
-                    try:
-                        check_results = impl.function(asg=asg, doc_path=doc_path, config=self.config)
-                        for item in check_results or []:
-                            if isinstance(item, Diagnostic):
-                                diagnostics.append(item)
-                            elif isinstance(item, dict):
-                                diagnostics.append(Diagnostic(**item))
-                    except Exception as e:
-                        if strict_mode:
-                            raise
-                        diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
-
-        self.diagnostics = diagnostics
-        return diagnostics
+        return list(self.diagnostics)

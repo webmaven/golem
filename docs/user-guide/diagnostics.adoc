@@ -99,7 +99,51 @@ golem build --clean
 golem build --strict
 ----
 
-== 4. Development Server Live-Reload Diagnostics
+== 4. Unified Severity Policy & Diagnostic Codes
+
+Golem enforces a single diagnostic severity contract across `golem build`, `golem check`, and `golem serve`:
+
+[cols="1,1,1,1"]
+|===
+| Command | `severity="error"` | `severity="warning"` (default) | `severity="warning"` (`--strict` / `strict = true`)
+
+| `golem build`
+| Collects all errors, prints diagnostics, exits `1`
+| Prints diagnostics, exits `0`
+| Prints diagnostics, exits `1`
+
+| `golem check`
+| Collects all errors, prints diagnostics, exits `1`
+| Prints diagnostics, exits `0`
+| Prints diagnostics, exits `1`
+
+| `golem serve`
+| Prints diagnostics and renders `#golem-error-overlay`
+| Prints diagnostics and renders `#golem-error-overlay`
+| Runs plugin hooks in strict mode while keeping `#golem-error-overlay` live
+|===
+
+=== Built-In Diagnostic Codes
+
+Every diagnostic carries an optional rule slug (`code`) displayed in brackets (e.g. `Warning in docs/page.adoc:12 [invalid-listing-view]`):
+
+* `syntax-error` — AsciiDoc syntax error during AST parsing.
+* `compile-error` — General compilation or rendering failure.
+* `unresolved-xref` — Unresolved cross-reference target (`<<target>>`).
+* `resolver-warning` — Semantic resolver warning without a specific target.
+* `invalid-listing-view` — Derived AsciiDoc view (`asg`, `html`, `preview`) requested on a non-AsciiDoc listing block.
+* `deprecated-syntax` — Upstream `asciidoctrine` deprecation or syntax warning.
+* `plugin-hook-error` — Exception raised by a plugin hook (`on_build_start`, `on_ast_created`, `on_asg_created`, `on_check_document`, `on_template_context`, `on_post_render`).
+
+To suppress specific warning codes or warning types in `golem.toml`:
+
+[source,toml]
+----
+[build]
+ignore_warnings = ["invalid-listing-view", "deprecated-syntax"]
+----
+
+== 5. Development Server Live-Reload Diagnostics
 
 When running `golem serve`, syntax errors do not crash the local server. Instead, Golem injects an interactive error overlay directly into your browser via Server-Sent Events (SSE), displaying the diagnostic traceback until the offending file is saved with valid syntax.
 

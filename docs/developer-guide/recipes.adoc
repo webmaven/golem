@@ -59,7 +59,7 @@ from golem.plugins import get_plugin_manager
 pm = get_plugin_manager()
 pm.register(AlertBadgePlugin())
 asg = Document(blocks=[Paragraph(inlines=[Text("Alert!")], attributes={"role": "alert"})])
-results = pm.hook.on_asg_created(asg=asg, doc_path=None)
+results = pm.hook.on_asg_created(asg=asg, doc_path=None, strict=False)
 assert any(
     r.blocks[0].attributes["class"] == "golem-custom-alert"
     for r in results

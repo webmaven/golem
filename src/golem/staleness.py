@@ -20,6 +20,7 @@ containing the matching ASG node types.
 from __future__ import annotations
 
 import logging
+import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -603,7 +604,47 @@ class StalenessTracker:
         if commit:
             self.cache.data.setdefault("meta", {})["theme_templates"] = current_templates
 
+        current_engine_fp = self._get_engine_fingerprint()
+        cached_engine_fp = self.cache.data.get("meta", {}).get("engine_fingerprint")
+        if cached_engine_fp is not None and cached_engine_fp != current_engine_fp:
+            global_changed = True
+        if commit:
+            self.cache.data.setdefault("meta", {})["engine_fingerprint"] = current_engine_fp
+
         return global_changed, templates_changed, changed_granular_nodes
+
+    def _get_engine_fingerprint(self) -> str:
+        """Compute a lightweight fingerprint for the active `asciidoctrine` engine.
+
+        Hashes `asciidoctrine.__version__` together with sorted `(rel_posix, mtime_ns, size)`
+        tuples for `.py` and `.lark` files under `asciidoctrine`'s package directory so
+        upgrades or editable parser/grammar changes invalidate cached builds.
+
+        [returns]
+        `str`:: Hexadecimal SHA-256 digest representing the active engine state.
+        """
+        version = getattr(asciidoctrine, "__version__", "unknown")
+        parts: list[str] = [str(version)]
+
+        engine_file = getattr(asciidoctrine, "__file__", None)
+        if engine_file:
+            engine_root = Path(engine_file).resolve().parent
+            if engine_root.is_dir():
+                entries: list[str] = []
+                for path in engine_root.rglob("*"):
+                    if "__pycache__" in path.parts or path.suffix not in {".py", ".lark"}:
+                        continue
+                    try:
+                        st = path.stat()
+                    except OSError:
+                        continue
+                    rel = path.relative_to(engine_root).as_posix()
+                    entries.append(f"{rel}:{st.st_mtime_ns}:{st.st_size}")
+                entries.sort()
+                parts.extend(entries)
+
+        digest = zlib.crc32("\n".join(parts).encode("utf-8"))
+        return f"{version}:{len(parts) - 1}:{digest:08x}"
 
     def _purge_deleted_files(self, deleted_files: set[str]) -> None:
         """Remove deleted file entries from the DAG cache database.
@@ -622,6 +663,7 @@ class StalenessTracker:
             self.cache.data.get("file_stats", {}).pop(d, None)
             self.cache.data.get("dependencies", {}).pop(d, None)
             self.cache.data.get("metadata", {}).pop(d, None)
+            self.cache.data.get("diagnostics", {}).pop(d, None)
             if hasattr(self.cache, "_sha_cache"):
                 self.cache._sha_cache.pop(d, None)
             d_path = Path(d)

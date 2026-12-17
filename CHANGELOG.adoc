@@ -12,6 +12,12 @@ toc::[]
 
 == Unreleased
 
+=== Added
+
+* **Engine Fingerprinting & `--reload-engine` Supervisor:** `StalenessTracker` now fingerprints `asciidoctrine.__version__` and editable `.py`/`.lark` parser files to invalidate stale caches on engine changes, and `golem serve --reload-engine` runs a cross-platform subprocess supervisor that restarts the server when editable `golem` or `asciidoctrine` source files change.
+* **Multi-View Listing Diagnostic:** `golem check` now emits a warning `Diagnostic` when derived AsciiDoc views (`asg`, `html`, `preview`) are requested on a non-AsciiDoc listing block.
+* **Unified Diagnostic Pipeline & Rule Codes:** Unified `build`, `check`, and `serve` around one severity contract (`error` always fails `build`/`check` after collecting all diagnostics; `--strict` promotes `warning` to fatal in both `build` and `check`; `serve` surfaces diagnostics in `#golem-error-overlay`), added `Diagnostic.code` rule slugs, captured upstream `asciidoctrine` warnings, replayed cached per-file warnings on incremental builds, and added `[build] ignore_warnings`.
+
 === Changed
 * **Unified Single `(mtime_ns, size)` Scan for `StalenessTracker` & `apidoc` (Issue pass:[#48]):**
   ** Stored `(st_mtime_ns, st_size)` stat metadata under `file_stats` in `.golem/cache.json` (`BuildCache` / `StalenessTracker`) so unchanged files return their cached SHA-256 without opening or hashing.
