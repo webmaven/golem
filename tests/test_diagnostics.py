@@ -127,15 +127,15 @@ def test_cli_build_permissive_mode_emits_diagnostics_and_continues(tmp_path, mon
         monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
 
         res = runner.invoke(main, ["build"])
-        assert res.exit_code == 0
-        # Valid pages are built
+        assert res.exit_code != 0
+        # Valid pages are still built (collect-all)
         assert Path("dist/valid.html").exists()
         assert Path("dist/index.html").exists()
-        # Diagnostics are emitted in the CLI output
+        # Diagnostics are emitted in the CLI output and fail the build
         assert "Error in " in res.output
         assert "broken.adoc" in res.output
         assert "Unclosed block macro delimiter" in res.output
-        assert "Compilation finished. Built 2 pages in " in res.output
+        assert "Compilation failed due to build errors." in res.output
 
 
 def test_cli_build_strict_flag_fails_on_error(tmp_path, monkeypatch):
@@ -160,7 +160,7 @@ def test_cli_build_strict_flag_fails_on_error(tmp_path, monkeypatch):
 
         res = runner.invoke(main, ["build", "--strict"])
         assert res.exit_code != 0
-        assert "Compilation failed due to build diagnostics in strict mode" in res.output
+        assert "Compilation failed due to build errors." in res.output
         assert "broken.adoc" in res.output
 
 
@@ -196,7 +196,7 @@ strict = true
 
         res = runner.invoke(main, ["build"])
         assert res.exit_code != 0
-        assert "Compilation Error" in res.output
+        assert "Compilation failed due to build errors." in res.output
 
 
 def test_cli_build_verbose_flag(tmp_path):
@@ -281,9 +281,21 @@ def test_cli_serve_strict_fails_on_compilation_error(tmp_path, monkeypatch):
 
         monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
 
+        captured_kwargs: dict = {}
+
+        class MockLiveReloadServer:
+            def __init__(self, **kwargs):
+                captured_kwargs.update(kwargs)
+
+            def run(self):
+                pass
+
+        monkeypatch.setattr("golem.server.LiveReloadServer", MockLiveReloadServer)
+
         res = runner.invoke(main, ["serve", "--strict"])
-        assert res.exit_code != 0
-        assert "Compilation failed due to build diagnostics in strict mode" in res.output
+        assert res.exit_code == 0
+        assert "Fatal parse error" in res.output
+        assert any("Fatal parse error" in d.message for d in captured_kwargs["errors_func"]())
 
 
 def test_cli_serve_permissive_emits_diagnostics_and_runs(tmp_path, monkeypatch):
@@ -547,3 +559,85 @@ def test_diagnostic_from_resolver_warning_get_failure_falls_back() -> None:
     assert diag.line is None
     assert diag.column is None
     assert diag.severity == "warning"
+
+
+def test_diagnostic_code_formatting_and_cache_roundtrip() -> None:
+    d = Diagnostic(
+        file="docs/page.adoc",
+        line=12,
+        column=3,
+        message="Derived multi-view render",
+        severity="warning",
+        code="invalid-listing-view",
+    )
+    assert "Warning in docs/page.adoc:12:3 [invalid-listing-view]" in format_diagnostic(d)
+    reloaded = Diagnostic.from_cache_dict(d.to_cache_dict())
+    assert reloaded.code == "invalid-listing-view"
+    assert reloaded.severity == "warning"
+    assert reloaded.line == 12
+
+
+def test_cli_build_strict_replays_cached_warnings_and_respects_ignore_warnings(tmp_path: Path) -> None:
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        runner.invoke(main, ["init"])
+        (Path("content") / "warn.adoc").write_text(
+            '= Warn\n\n[source,python,render="source,preview"]\n----\nx = 1\n----\n',
+            encoding="utf-8",
+        )
+        # Cold build --strict fails on warning
+        res1 = runner.invoke(main, ["build", "--strict"])
+        assert res1.exit_code != 0
+        assert "[invalid-listing-view]" in res1.output
+
+        # Warm build --strict replays cached warning and still fails
+        res2 = runner.invoke(main, ["build", "--strict"])
+        assert res2.exit_code != 0
+        assert "[invalid-listing-view]" in res2.output
+
+        # Suppressing the warning code in golem.toml makes build --strict pass
+        golem_toml = Path("golem.toml").read_text(encoding="utf-8")
+        Path("golem.toml").write_text(
+            golem_toml + '\nignore_warnings = ["invalid-listing-view"]\n',
+            encoding="utf-8",
+        )
+        res3 = runner.invoke(main, ["build", "--strict"])
+        assert res3.exit_code == 0
+
+
+def test_engine_captures_upstream_deprecation_warning(tmp_path: Path) -> None:
+    from golem.config import GolemConfig
+    from golem.engine import BuildEngine
+
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "legacy.adoc").write_text("= Legacy\n\n--\nOpen block\n--\n", encoding="utf-8")
+
+    engine = BuildEngine(GolemConfig(content_dir=str(docs_dir), output_dir=str(tmp_path / "dist")))
+    diags = engine.check()
+    assert any(d.code == "deprecated-syntax" and d.severity == "warning" for d in diags)
+
+
+def test_engine_hook_exceptions_record_plugin_hook_error(tmp_path: Path) -> None:
+    from golem.config import GolemConfig
+    from golem.engine import BuildEngine
+    from golem.plugins import hookimpl
+
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "index.adoc").write_text("= Home\n\nHello.\n", encoding="utf-8")
+
+    class BrokenAsgPlugin:
+        @hookimpl
+        def on_asg_created(self, asg, doc_path=None, strict=False):
+            raise RuntimeError("asg hook boom")
+
+        @hookimpl
+        def on_post_render(self, html_content, doc_path, out_path, config):
+            raise RuntimeError("post render boom")
+
+    engine = BuildEngine(GolemConfig(content_dir=str(docs_dir), output_dir=str(tmp_path / "dist")))
+    engine.pm.register(BrokenAsgPlugin())
+    engine.build_site(collect_all=True)
+    codes = [d.code for d in engine.diagnostics]
+    assert codes.count("plugin-hook-error") == 2

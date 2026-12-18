@@ -58,10 +58,13 @@ class AsciiDocApi(MembersMixin):
         search_paths: Sequence[str | Path] | None = None,
         options: ApiGenOptions | None = None,
         intersphinx_inventory: dict[str, dict[str, str]] | None = None,
+        loader: griffe.GriffeLoader | None = None,
     ) -> None:
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else []
         self.options: ApiGenOptions = options or ApiGenOptions()
-        self._loader: griffe.GriffeLoader = create_griffe_loader(search_paths=self.search_paths)
+        self._loader: griffe.GriffeLoader = (
+            loader if loader is not None else create_griffe_loader(search_paths=self.search_paths)
+        )
         self.intersphinx_inventory: dict[str, dict[str, str]] = intersphinx_inventory or {}
 
     def render_symbol(self, symbol_path: str, depth: str | None = None) -> Node | list[Node]:
@@ -164,7 +167,7 @@ class AsciiDocApi(MembersMixin):
                 if has_submodules:
                     adoc_path = f"{rel_name}/index.adoc"
                     title = _module_display_title(mod.name)
-                    docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n:title: {title}\n:nav_title: {title}\n"
+                    docs[adoc_path] = f"= {title}\n:nav_title: {title}\n\ngolem.apidoc::{mod.path}[depth=all]\n"
                 else:
                     adoc_path = f"{rel_name}.adoc"
                     docs[adoc_path] = f"golem.apidoc::{mod.path}[depth=all]\n"

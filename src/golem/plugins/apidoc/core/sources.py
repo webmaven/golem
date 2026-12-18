@@ -7,9 +7,9 @@ from typing import Any
 
 import griffe
 from asciidoctrine.nodes import (
+    ExtensionBlock,
     Listing,
     Node,
-    Open,
     Text,
 )
 
@@ -100,7 +100,7 @@ class SourcesMixin(DocstringsMixin):
         )
 
     @staticmethod
-    def _source_drawer(func: Any) -> Open | None:
+    def _source_drawer(func: Any) -> ExtensionBlock | None:
         """Represent a member's raw source as a closed-by-default source drawer (#24).
 
         Emits a renamed ``Open`` node (``source-drawer``) that the ``source-drawer.html``
@@ -137,24 +137,23 @@ class SourcesMixin(DocstringsMixin):
                         SourcesMixin._source_listing(before, listing_id="source-before"),
                     )
                 docstring_listing = SourcesMixin._source_listing(docstring, listing_id="docstring-full")
-                docstring_fold = Open(blocks=[docstring_listing])
-                docstring_fold.name = "docstring-fold"
-                docstring_fold.attributes["docstring-marker"] = _COLLAPSED_DOCSTRING_MARKER_TEMPLATE.format(count=rows)
+                docstring_fold = ExtensionBlock(
+                    kind="docstring-fold",
+                    blocks=[docstring_listing],
+                    attributes={"docstring-marker": _COLLAPSED_DOCSTRING_MARKER_TEMPLATE.format(count=rows)},
+                )
                 blocks.append(docstring_fold)
                 if after.strip():
                     blocks.append(
                         SourcesMixin._source_listing(after, listing_id="source-after"),
                     )
-                drawer = Open(blocks=blocks)
-                drawer.name = "source-drawer"
-                return drawer
-            drawer = Open(
+                return ExtensionBlock(kind="source-drawer", blocks=blocks)
+            return ExtensionBlock(
+                kind="source-drawer",
                 blocks=[
                     SourcesMixin._source_listing(source, listing_id="docstring-full"),
                 ],
             )
-            drawer.name = "source-drawer"
-            return drawer
         except Exception:
             return None
 
@@ -164,26 +163,17 @@ class SourcesMixin(DocstringsMixin):
         *,
         aria_label: str = "Method signature",
         link_map: dict[str, dict[str, str]] | None = None,
-    ) -> Listing:
-        """Represent a Python declaration as a typed source listing node.
-
-        Emits an ``apidoc-signature`` node (a renamed Listing) carrying both the
-        raw signature text in ``inlines`` and a pre-tokenised HTML rendering in
-        ``attributes['signature_html']`` so the Chameleon template can inject
-        ``ast-token`` spans without re-parsing. ``aria_label`` is stored on the
-        node so the template can emit a symbol-type-specific label (e.g.
-        "Class signature" for classes, "Attribute signature" for attributes).
-
-        `link_map` maps type names as they appear in the signature to fragment
-        anchors (e.g. ``#symbol-name``). When a type token resolves in the map it
-        is wrapped in an ``<a>`` link; otherwise it renders as a plain
-        ``<span class="ast-token">`` as before.
-        """
-        node = Listing(inlines=[Text(signature)], attributes={**_SOURCE_LISTING_ATTRIBUTES})
-        node.name = "apidoc-signature"
-        node.attributes["signature_html"] = SourcesMixin._tokenize_signature(signature, link_map=link_map)
-        node.attributes["aria-label"] = aria_label
-        return node
+    ) -> ExtensionBlock:
+        """Represent a Python declaration as a typed source listing node."""
+        return ExtensionBlock(
+            kind="apidoc-signature",
+            inlines=[Text(signature)],
+            attributes={
+                **_SOURCE_LISTING_ATTRIBUTES,
+                "signature_html": SourcesMixin._tokenize_signature(signature, link_map=link_map),
+                "aria-label": aria_label,
+            },
+        )
 
     @classmethod
     def _build_signature_listing(cls, obj: Any) -> str:

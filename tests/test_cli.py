@@ -103,10 +103,18 @@ def test_report_engine_diagnostics_empty():
 def test_report_engine_diagnostics_permissive(capsys):
     engine = BuildEngine(GolemConfig())
     engine.diagnostics = [Diagnostic(file="test.adoc", line=1, column=1, message="Syntax error", severity="error")]
-    report_engine_diagnostics(engine, strict=False)
+    report_engine_diagnostics(engine, strict=False, fail_on_error=False)
     captured = capsys.readouterr()
     assert "test.adoc:1:1" in captured.err
     assert "Syntax error" in captured.err
+
+
+def test_report_engine_diagnostics_fails_on_error_by_default():
+    engine = BuildEngine(GolemConfig())
+    engine.diagnostics = [Diagnostic(file="test.adoc", line=1, column=1, message="Syntax error", severity="error")]
+    with pytest.raises(click.ClickException) as excinfo:
+        report_engine_diagnostics(engine, strict=False)
+    assert "Compilation failed due to build errors." in str(excinfo.value)
 
 
 def test_report_engine_diagnostics_strict_raises():
@@ -114,16 +122,19 @@ def test_report_engine_diagnostics_strict_raises():
     engine.diagnostics = [Diagnostic(file="test.adoc", line=5, column=2, message="Fatal error", severity="error")]
     with pytest.raises(click.ClickException) as excinfo:
         report_engine_diagnostics(engine, strict=True)
-    assert "Compilation failed due to build diagnostics in strict mode." in str(excinfo.value)
+    assert "Compilation failed due to build errors." in str(excinfo.value)
 
 
 def test_report_engine_diagnostics_strict_warnings_only(capsys):
     engine = BuildEngine(GolemConfig())
     engine.diagnostics = [Diagnostic(file="test.adoc", line=3, column=1, message="Warning msg", severity="warning")]
-    # Warnings only in strict mode should not raise
-    report_engine_diagnostics(engine, strict=True)
+    report_engine_diagnostics(engine, strict=False)
     captured = capsys.readouterr()
     assert "test.adoc:3:1" in captured.err
+
+    with pytest.raises(click.ClickException) as excinfo:
+        report_engine_diagnostics(engine, strict=True)
+    assert "Compilation failed due to diagnostic warnings in strict mode." in str(excinfo.value)
 
 
 def test_cli_check_clean_directory(tmp_path: Path):
@@ -404,3 +415,58 @@ def test_cli_e2e_build_incremental(tmp_path, monkeypatch):
         # The output file should now contain the new text
         txt = out.read_text(encoding="utf-8")
         assert "Hello world modified." in txt, f"output not updated after edit; content: {txt[:100]}..."
+
+
+def test_serve_watch_directories_includes_static_plugins_and_apidoc_pkg(tmp_path, monkeypatch):
+    """golem serve must watch static_dir, plugins_dir, and golem_watch_dirs (including apidoc api_packages)."""
+    import golem.server as server_mod
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        Path("content").mkdir()
+        (Path("content") / "index.adoc").write_text("= Home\n\nHi\n", encoding="utf-8")
+        Path("templates").mkdir()
+        Path("static").mkdir()
+        Path("plugins").mkdir()
+        pkg_dir = Path("mypkg")
+        pkg_dir.mkdir()
+        (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+
+        Path("golem.toml").write_text(
+            '[build]\ncontent_dir = "content"\noutput_dir = "dist"\ntemplates_dir = "templates"\n'
+            'static_dir = "static"\nplugins_dir = "plugins"\n'
+            '[plugins]\nenabled = ["golem.plugins.apidoc"]\n'
+            '[api]\npackages = ["mypkg"]\n',
+            encoding="utf-8",
+        )
+        # Ensure load_config picks up api_packages
+        orig_load = __import__("golem.config", fromlist=["load_config"]).load_config
+
+        def _patched_load(*args, **kwargs):
+            cfg = orig_load(*args, **kwargs)
+            cfg.api_packages = ["mypkg"]
+            return cfg
+
+        monkeypatch.setattr("golem.cli.load_config", _patched_load)
+
+        captured_watch_dirs: list[Path] = []
+
+        class _FakeServer:
+            def __init__(self, **kwargs):
+                captured_watch_dirs.extend(kwargs.get("watch_directories") or [])
+
+            def bind(self):
+                return 8080
+
+            def run(self):
+                return None
+
+            def serve_forever(self):
+                return None
+
+        monkeypatch.setattr(server_mod, "LiveReloadServer", _FakeServer)
+        res = runner.invoke(main, ["serve", "--port", "8080"])
+        assert res.exit_code == 0, res.output
+        assert Path("static") in captured_watch_dirs
+        assert Path("plugins") in captured_watch_dirs
+        assert Path("mypkg") in captured_watch_dirs

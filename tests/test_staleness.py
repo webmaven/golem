@@ -93,34 +93,34 @@ def test_staleness_tracker_template_discovery(tmp_path):
 
 
 def test_staleness_tracker_registered_plugin_template_discovery(tmp_path):
-    import asciidoctype
+    from golem.plugins import get_plugin_manager, hookimpl
 
     plugin_tpls = tmp_path / "plugin_templates"
     plugin_tpls.mkdir()
     (plugin_tpls / "signature.html").write_text("<div class='sig'></div>", encoding="utf-8")
 
-    asciidoctype.AsciiDoctypeRenderer.register_template_directory(plugin_tpls)
-    try:
-        content = tmp_path / "content"
-        content.mkdir()
-        config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
-        cache = BuildCache(tmp_path / "cache.json")
-        tracker = StalenessTracker(config, cache, content)
+    class _TplPlugin:
+        @hookimpl
+        def golem_template_dirs(self, config):
+            return [plugin_tpls]
 
-        search_paths = tracker._get_template_search_paths()
-        assert plugin_tpls.resolve() in [p.resolve() for p in search_paths]
+    content = tmp_path / "content"
+    content.mkdir()
+    config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
+    pm = get_plugin_manager(config)
+    pm.register(_TplPlugin())
+    cache = BuildCache(tmp_path / "cache.json")
+    tracker = StalenessTracker(config, cache, content, plugin_manager=pm)
 
-        tpl_files = tracker._get_template_files()
-        assert any(t.name == "signature.html" for t in tpl_files)
-    finally:
-        if hasattr(asciidoctype.AsciiDoctypeRenderer, "clear_registered_template_directories"):
-            asciidoctype.AsciiDoctypeRenderer.clear_registered_template_directories()
-        elif hasattr(asciidoctype.AsciiDoctypeRenderer, "_PLUGIN_TEMPLATE_DIRS"):
-            asciidoctype.AsciiDoctypeRenderer._PLUGIN_TEMPLATE_DIRS.clear()
+    search_paths = tracker._get_template_search_paths()
+    assert plugin_tpls.resolve() in [p.resolve() for p in search_paths]
+
+    tpl_files = tracker._get_template_files()
+    assert any(t.name == "signature.html" for t in tpl_files)
 
 
 def test_staleness_tracker_registered_plugin_template_precedence(tmp_path):
-    import asciidoctype
+    from golem.plugins import get_plugin_manager, hookimpl
 
     custom_tpls = tmp_path / "custom_templates"
     custom_tpls.mkdir()
@@ -130,27 +130,27 @@ def test_staleness_tracker_registered_plugin_template_precedence(tmp_path):
     plugin_tpls.mkdir()
     (plugin_tpls / "signature.html").write_text("<div class='plugin'></div>", encoding="utf-8")
 
-    asciidoctype.AsciiDoctypeRenderer.register_template_directory(plugin_tpls)
-    try:
-        content = tmp_path / "content"
-        content.mkdir()
-        config = GolemConfig(
-            content_dir=str(content),
-            output_dir=str(tmp_path / "dist"),
-            templates_dir=str(custom_tpls),
-        )
-        cache = BuildCache(tmp_path / "cache.json")
-        tracker = StalenessTracker(config, cache, content)
+    class _TplPlugin:
+        @hookimpl
+        def golem_template_dirs(self, config):
+            return [plugin_tpls]
 
-        search_paths = tracker._get_template_search_paths()
-        resolved_paths = [p.resolve() for p in search_paths]
-        # Custom templates_dir takes precedence over registered plugin dirs
-        assert resolved_paths.index(custom_tpls.resolve()) < resolved_paths.index(plugin_tpls.resolve())
-    finally:
-        if hasattr(asciidoctype.AsciiDoctypeRenderer, "clear_registered_template_directories"):
-            asciidoctype.AsciiDoctypeRenderer.clear_registered_template_directories()
-        elif hasattr(asciidoctype.AsciiDoctypeRenderer, "_PLUGIN_TEMPLATE_DIRS"):
-            asciidoctype.AsciiDoctypeRenderer._PLUGIN_TEMPLATE_DIRS.clear()
+    content = tmp_path / "content"
+    content.mkdir()
+    config = GolemConfig(
+        content_dir=str(content),
+        output_dir=str(tmp_path / "dist"),
+        templates_dir=str(custom_tpls),
+    )
+    pm = get_plugin_manager(config)
+    pm.register(_TplPlugin())
+    cache = BuildCache(tmp_path / "cache.json")
+    tracker = StalenessTracker(config, cache, content, plugin_manager=pm)
+
+    search_paths = tracker._get_template_search_paths()
+    resolved_paths = [p.resolve() for p in search_paths]
+    # Custom templates_dir takes precedence over registered plugin dirs
+    assert resolved_paths.index(custom_tpls.resolve()) < resolved_paths.index(plugin_tpls.resolve())
 
 
 def test_staleness_tracker_outdated_file_detection(tmp_path):
@@ -645,15 +645,6 @@ def test_cli_build_reports_staleness_progress(tmp_path, monkeypatch):
         assert "Building static site" in combined or "Scanning source files" in combined
 
 
-def _clear_asciidoctype_plugin_dirs() -> None:
-    import asciidoctype
-
-    if hasattr(asciidoctype.AsciiDoctypeRenderer, "clear_registered_template_directories"):
-        asciidoctype.AsciiDoctypeRenderer.clear_registered_template_directories()
-    elif hasattr(asciidoctype.AsciiDoctypeRenderer, "_PLUGIN_TEMPLATE_DIRS"):
-        asciidoctype.AsciiDoctypeRenderer._PLUGIN_TEMPLATE_DIRS.clear()
-
-
 def test_staleness_tracker_rebuild_on_plugin_template_added(tmp_path):
     """Adding a plugin-registered template (new component) invalidates docs that use it."""
     from golem.config import GolemConfig
@@ -678,17 +669,22 @@ def test_staleness_tracker_rebuild_on_plugin_template_added(tmp_path):
     tracker.update_cache_for_file(doc, node_types=["document", "signature"])
 
     # Now register a plugin template dir containing signature.html
+    from golem.plugins import get_plugin_manager, hookimpl
+
     plugin_tpls = tmp_path / "plugin_templates"
     plugin_tpls.mkdir()
     (plugin_tpls / "signature.html").write_text("<div>plugin</div>", encoding="utf-8")
-    import asciidoctype
 
-    asciidoctype.AsciiDoctypeRenderer.register_template_directory(plugin_tpls)
-    try:
-        outdated = tracker.get_outdated_files()
-        assert doc.resolve() in outdated, f"doc should be outdated after plugin template added: {outdated}"
-    finally:
-        _clear_asciidoctype_plugin_dirs()
+    class _TplPlugin:
+        @hookimpl
+        def golem_template_dirs(self, config):
+            return [plugin_tpls]
+
+    pm = get_plugin_manager(config)
+    pm.register(_TplPlugin())
+    tracker.pm = pm
+    outdated = tracker.get_outdated_files()
+    assert doc.resolve() in outdated, f"doc should be outdated after plugin template added: {outdated}"
 
 
 def test_staleness_tracker_rebuild_on_new_theme_added(tmp_path):
@@ -762,3 +758,147 @@ def test_staleness_tracker_rebuild_on_new_custom_template_added(tmp_path):
 
     outdated = tracker.get_outdated_files()
     assert doc.resolve() in outdated, "doc should be outdated after adding custom template signature.html"
+
+
+def test_staleness_tracker_does_not_return_deleted_files(tmp_path):
+    """Deleted source files are purged from cache and never returned as outdated documents."""
+    from golem.cache import BuildCache
+    from golem.config import GolemConfig
+    from golem.staleness import StalenessTracker
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc_a = content / "index.adoc"
+    doc_b = content / "deleted.adoc"
+    doc_a.write_text("= Home\n\nContent", encoding="utf-8")
+    doc_b.write_text("= Deleted\n\nTo be removed", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir(parents=True, exist_ok=True)
+    out_a = dist / "index.html"
+    out_b = dist / "deleted.html"
+    out_a.write_text("<html>index</html>", encoding="utf-8")
+    out_b.write_text("<html>deleted</html>", encoding="utf-8")
+
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist))
+    cache = BuildCache(tmp_path / "cache.json")
+    tracker = StalenessTracker(config, cache, content)
+
+    # Initial registration + seed template metadata
+    tracker.update_cache_for_file(doc_a)
+    tracker.update_cache_for_file(doc_b)
+    tracker.get_outdated_files(commit=True)
+    assert len(tracker.get_outdated_files()) == 0
+
+    # Delete doc_b from disk and also test a non-.adoc dependency deletion safety
+    dep_py = content / "script.py"
+    dep_py.write_text("print(1)", encoding="utf-8")
+    tracker.update_cache_for_file(dep_py)
+    script_html = dist / "script.html"
+    script_html.write_text("<html>script</html>", encoding="utf-8")
+    dep_py.unlink()
+    doc_b.unlink()
+
+    # Query outdated files
+    outdated = tracker.get_outdated_files(commit=True)
+
+    # Deleted file must not be in outdated set
+    assert doc_b.resolve() not in outdated
+    assert all(p.exists() for p in outdated)
+    # Cache must no longer contain the deleted file
+    assert str(doc_b.resolve()) not in cache.data.get("files", {})
+    # Orphaned HTML output must be unlinked for deleted .adoc, but NOT for non-.adoc deps
+    assert not out_b.exists()
+    assert out_a.exists()
+    assert script_html.exists()
+
+
+def test_staleness_tracker_external_inputs_commit_false_preserves_changed_files(tmp_path):
+    """golem_external_inputs must be hashed from build 1 and commit=False must not swallow changes."""
+    from golem.plugins import get_plugin_manager, hookimpl
+
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nBody\n", encoding="utf-8")
+
+    ext_file = tmp_path / "refs.bib"
+    ext_file.write_text("@article{a, title={One}}\n", encoding="utf-8")
+
+    seen_changed: list[list[Path]] = []
+
+    class _ExtPlugin:
+        @hookimpl
+        def golem_external_inputs(self, config):
+            return [ext_file]
+
+        @hookimpl
+        def golem_mark_stale(self, changed_files, cache_metadata):
+            seen_changed.append(list(changed_files))
+            if any(p.resolve() == ext_file.resolve() for p in changed_files):
+                return [doc]
+            return []
+
+    config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
+    pm = get_plugin_manager(config)
+    pm.register(_ExtPlugin())
+    tracker = StalenessTracker(config, BuildCache(tmp_path / "cache.json"), content, plugin_manager=pm)
+
+    # Probe with commit=False (like golem serve) -> must NOT consume the change
+    outdated_probe = tracker.get_outdated_files(commit=False)
+    assert doc.resolve() in outdated_probe
+
+    # Subsequent commit=True build must still see ext_file as changed
+    outdated_commit = tracker.get_outdated_files(commit=True)
+    assert doc.resolve() in outdated_commit
+    assert any(ext_file.resolve() in [p.resolve() for p in batch] for batch in seen_changed)
+
+
+def test_staleness_tracker_skips_file_reads_when_stat_unchanged(tmp_path: Path, monkeypatch: Any) -> None:
+    """Reloaded StalenessTracker skips file hashing when (st_mtime_ns, st_size) matches cache."""
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nBody\n", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    cache_file = tmp_path / "cache.json"
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist))
+    tracker = StalenessTracker(config, BuildCache(cache_file), content)
+    tracker.update_cache_for_file(doc)
+    tracker.get_outdated_files(commit=True)
+    tracker.cache.save_cache()
+
+    reloaded_tracker = StalenessTracker(config, BuildCache(cache_file), content)
+
+    def _fail_sha256(*args: object, **kwargs: object) -> object:
+        raise AssertionError("hashlib.sha256 must not be called when stat is unchanged")
+
+    monkeypatch.setattr("golem.cache.hashlib.sha256", _fail_sha256)
+    assert reloaded_tracker.get_outdated_files(commit=False) == set()
+
+
+def test_staleness_tracker_rehashes_and_detects_staleness_on_stat_change(tmp_path: Path) -> None:
+    """Modifying a file's content/size invalidates the cached stat and marks it outdated."""
+    content = tmp_path / "content"
+    content.mkdir()
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n\nBody\n", encoding="utf-8")
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    cache_file = tmp_path / "cache.json"
+    config = GolemConfig(content_dir=str(content), output_dir=str(dist))
+    tracker = StalenessTracker(config, BuildCache(cache_file), content)
+    tracker.update_cache_for_file(doc)
+    tracker.get_outdated_files(commit=True)
+    tracker.cache.save_cache()
+
+    doc.write_text("= Home\n\nModified body content!\n", encoding="utf-8")
+    reloaded_tracker = StalenessTracker(config, BuildCache(cache_file), content)
+    assert doc.resolve() in reloaded_tracker.get_outdated_files(commit=False)

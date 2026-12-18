@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import asciidoctrine
+from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import DescriptionList, IndexTerm
 from golem.model import AsgVisitor, GlossaryEntry, Node, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
@@ -44,29 +45,7 @@ def _extract_text(node: Any) -> str:
         return ""
     if isinstance(node, str):
         return node.strip()
-    if hasattr(node, "walk"):
-        parts: list[str] = []
-        for child in node.walk():
-            if hasattr(child, "value") and isinstance(child.value, str):
-                parts.append(child.value)
-        return "".join(parts).strip()
-    if hasattr(node, "value") and isinstance(node.value, str):
-        return node.value.strip()
-    if isinstance(node, dict):
-        if "value" in node and isinstance(node["value"], str):
-            return node["value"].strip()
-        if "text" in node and isinstance(node["text"], str):
-            return node["text"].strip()
-        parts = []
-        for key in ("inlines", "children", "blocks"):
-            children = node.get(key)
-            if isinstance(children, list):
-                for child in children:
-                    txt = _extract_text(child)
-                    if txt:
-                        parts.append(txt)
-        return " ".join(parts).strip()
-    return ""
+    return extract_plain_text(node).strip()
 
 
 def _is_glossary_list(node: Any) -> bool:
@@ -78,6 +57,9 @@ def _is_glossary_list(node: Any) -> bool:
     [returns]
     `bool`:: True if the node is a description list with a glossary style or role.
     """
+    if hasattr(node, "has_marker"):
+        return node.has_marker("glossary")
+
     if isinstance(node, dict):
         attrs = node.get("attributes")
     else:
@@ -519,7 +501,7 @@ def _file_has_index_terms(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "indexterm:" not in content and "((" not in content:
             return False
-        doc = asciidoctrine.loads(content)
+        doc = asciidoctrine.parse_to_ast(content)
         visitor = AsgCollectorVisitor(index_entries={})
         visitor.visit(doc)
         return bool(visitor.index_entries)
@@ -542,7 +524,7 @@ def _file_has_glossary_definitions(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "[glossary]" not in content and "glossary" not in content.lower():
             return False
-        doc = asciidoctrine.loads(content)
+        doc = asciidoctrine.parse_to_ast(content)
         visitor = AsgCollectorVisitor(glossary_entries={})
         visitor.visit(doc)
         return bool(visitor.glossary_entries)

@@ -63,6 +63,50 @@ def create_griffe_loader(
     return griffe.GriffeLoader(search_paths=sp, docstring_parser=docstring_parser)
 
 
+_griffe_loader_cache: dict[tuple[tuple[str, ...], str], griffe.GriffeLoader] = {}
+_griffe_symbol_cache: dict[tuple[int, str, int | None], griffe.Object | griffe.Alias] = {}
+
+
+def get_shared_griffe_loader(
+    search_paths: Sequence[str | Path] | None = None,
+    docstring_parser: griffe.DocstringStyle | griffe.Parser | None = None,
+) -> griffe.GriffeLoader:
+    """Return a build-scoped shared GriffeLoader for the given search paths."""
+    sp_key = tuple(str(p) for p in search_paths) if search_paths is not None else ()
+    parser_key = str(docstring_parser) if docstring_parser is not None else ""
+    cache_key = (sp_key, parser_key)
+    loader = _griffe_loader_cache.get(cache_key)
+    if loader is None:
+        loader = create_griffe_loader(search_paths=search_paths, docstring_parser=docstring_parser)
+        _griffe_loader_cache[cache_key] = loader
+    return loader
+
+
+def clear_griffe_cache() -> None:
+    """Clear build-scoped Griffe loader and symbol lookup caches."""
+    _griffe_loader_cache.clear()
+    _griffe_symbol_cache.clear()
+
+
+def lookup_loaded_object(loader: griffe.GriffeLoader | object, dotted_path: str) -> griffe.Object | griffe.Alias | None:
+    """Return an already-loaded Griffe object from ``loader.modules_collection``, or ``None``."""
+    collection = getattr(loader, "modules_collection", None)
+    if collection is None:
+        return None
+    parts = [p for p in dotted_path.split(".") if p]
+    if not parts:
+        return None
+    current: object = collection
+    for part in parts:
+        members = getattr(current, "members", None)
+        if not isinstance(members, dict) or part not in members:
+            return None
+        current = members[part]
+    if isinstance(current, (griffe.Object, griffe.Alias)):
+        return current
+    return None
+
+
 def resolve_symbol(
     loader: griffe.GriffeLoader,
     symbol_path: str,
@@ -79,7 +123,15 @@ def resolve_symbol(
     deep transitive stdlib imports (and their ``AliasResolutionError`` warnings)
     when callers only need a shallow target.
     """
-    parts = symbol_path.strip().split(".")
+    normalized_path = symbol_path.strip()
+    is_shared_loader = any(cached is loader for cached in _griffe_loader_cache.values())
+    cache_key = (id(loader), normalized_path, max_depth)
+    if is_shared_loader:
+        cached_symbol = _griffe_symbol_cache.get(cache_key)
+        if cached_symbol is not None:
+            return cached_symbol
+
+    parts = normalized_path.split(".")
     if not parts or not parts[0]:
         raise ValueError(f"Invalid empty symbol path: '{symbol_path}'")
 
@@ -89,6 +141,15 @@ def resolve_symbol(
 
     for i in range(len(parts), 0, -1):
         mod_name = ".".join(parts[:i])
+        already_loaded = lookup_loaded_object(loader, mod_name)
+        if already_loaded is not None:
+            if isinstance(already_loaded, griffe.Module):
+                loaded_mod = already_loaded
+                remaining_parts = parts[i:]
+                break
+            # Already loaded as a non-module member (e.g. Class/Function/Attribute);
+            # skip loader.load(mod_name) and continue to its enclosing module prefix.
+            continue
         try:
             set_griffe_context(module_path=mod_name, object_name=mod_name)
             mod = loader.load(mod_name)
@@ -128,6 +189,8 @@ def resolve_symbol(
     finally:
         clear_griffe_context()
 
+    if is_shared_loader:
+        _griffe_symbol_cache[cache_key] = current
     return current
 
 

@@ -66,7 +66,7 @@ class Worker:
 golem.apidoc::sample_worker_pkg.Worker[]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         transformed = apidoc.on_asg_created(asg=asg)
 
         # 1. Assert ASG nodes have absolute-level set correctly
@@ -175,7 +175,7 @@ def compute_metrics(dataset: str) -> dict[str, int]:
 golem.apidoc::sample_fn_pkg.compute_metrics[]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         transformed = apidoc.on_asg_created(asg=asg)
 
         sections = _find_all_sections(transformed)
@@ -245,7 +245,7 @@ class Service:
 golem.apidoc::sample_offset_pkg.Service[heading_level_offset=1]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         transformed = apidoc.on_asg_created(asg=asg)
 
         sections = _find_all_sections(transformed)
@@ -316,7 +316,7 @@ class AppController:
 golem.apidoc::sample_wcag_pkg.AppController[]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         transformed = apidoc.on_asg_created(asg=asg)
         html = render_body(transformed)
 
@@ -345,7 +345,7 @@ def test_standard_sections_unaffected():
 ==== Level 3
 """
     ast = asciidoctrine.parse_to_ast(raw_doc)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     html = render_body(asg)
 
     assert re.search(r"<h2[^>]*>Level 1</h2>", html)

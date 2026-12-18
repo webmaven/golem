@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import griffe
 from asciidoctrine.nodes import Admonition, Node, Paragraph, Text
 
-from .extractor import clear_griffe_context, resolve_symbol, set_griffe_context
+from .extractor import clear_griffe_context, lookup_loaded_object, resolve_symbol, set_griffe_context
 from .nodes import NodesMixin
 from .primitives import _short_description
 
@@ -20,6 +20,9 @@ class MembersMixin(NodesMixin):
 
     def load_package(self, package_name: str) -> griffe.Module:
         """Load a Python package or module using Griffe."""
+        cached = lookup_loaded_object(self._loader, package_name)
+        if isinstance(cached, griffe.Module):
+            return cached
         set_griffe_context(module_path=package_name, object_name=package_name)
         try:
             obj = self._loader.load(package_name)

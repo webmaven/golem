@@ -16,15 +16,10 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Any
 
-import asciidoctrine  # type: ignore[import-untyped]
-from asciidoctrine.resolver import ASGResolver  # type: ignore[import-untyped]
+from asciidoctrine import extract_plain_text, parse_to_asg
 
+from golem.diagnostics import Diagnostic
 from golem.highlighting import make_highlighter
-from golem.views_protocol import (
-    BodyRendererProtocol,
-    extract_plain_text,
-    get_default_renderer,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +49,58 @@ VIEW_LABELS: dict[str, str] = {
     "preview": "Preview",
 }
 
+ASCIIDOC_LANGUAGES: frozenset[str] = frozenset({"asciidoc", "adoc"})
+DERIVED_ASCIIDOC_VIEWS: frozenset[str] = frozenset({"asg", "html", "preview"})
+
+
+def check_listing_views(asg: Any, doc_path: Any) -> list[Diagnostic]:
+    """Return warning diagnostics for derived AsciiDoc views on non-AsciiDoc listings."""
+    diagnostics: list[Diagnostic] = []
+
+    def _visit(node: Any) -> None:
+        if node is None:
+            return
+        if isinstance(node, list):
+            for item in node:
+                _visit(item)
+            return
+
+        name = node.get("name") if isinstance(node, dict) else getattr(node, "name", None)
+        if name == "listing":
+            attrs = node.get("attributes") if isinstance(node, dict) else getattr(node, "attributes", None)
+            lang = node.get("language") if isinstance(node, dict) else getattr(node, "language", None)
+            if not lang and isinstance(attrs, dict):
+                lang = attrs.get("language")
+            views = parse_views_attribute(attrs if isinstance(attrs, dict) else None)
+            derived = [v for v in views if v in DERIVED_ASCIIDOC_VIEWS]
+            if derived and isinstance(lang, str) and lang.strip() and lang.strip().lower() not in ASCIIDOC_LANGUAGES:
+                loc = node.get("location") if isinstance(node, dict) else getattr(node, "location", None)
+                line: int | None = None
+                if isinstance(loc, list) and loc and isinstance(loc[0], dict):
+                    raw_line = loc[0].get("line")
+                    if isinstance(raw_line, int):
+                        line = raw_line
+                diagnostics.append(
+                    Diagnostic(
+                        severity="warning",
+                        message=(
+                            f"Derived multi-view render ({', '.join(derived)}) on a "
+                            f"'{lang}' listing block only makes sense for AsciiDoc blocks."
+                        ),
+                        file=str(doc_path),
+                        line=line,
+                        code="invalid-listing-view",
+                    )
+                )
+
+        for child_attr in ("blocks", "items", "rows", "cells"):
+            child = node.get(child_attr) if isinstance(node, dict) else getattr(node, child_attr, None)
+            if child:
+                _visit(child)
+
+    _visit(asg)
+    return diagnostics
+
 
 def _strip_view_attributes(node: Any) -> None:
     """Recursively strip multi-view render attributes from node structures to prevent infinite recursion."""
@@ -72,16 +119,6 @@ def _strip_view_attributes(node: Any) -> None:
             if key in node and isinstance(node[key], list):
                 for child in node[key]:
                     _strip_view_attributes(child)
-        return
-    if hasattr(node, "attributes") and isinstance(node.attributes, dict):
-        for k in VIEW_ATTRIBUTES:
-            node.attributes.pop(k, None)
-    if hasattr(node, "blocks") and node.blocks:
-        for child in node.blocks:
-            _strip_view_attributes(child)
-    elif hasattr(node, "children") and node.children:
-        for child in node.children:
-            _strip_view_attributes(child)
 
 
 def parse_views_attribute(attributes: dict[str, Any] | None) -> list[str]:
@@ -124,8 +161,8 @@ def generate_asciidoc_views(
     code_text: str,
     views: str | Sequence[str],
     highlighter: Callable[[str, str], str | None] | None = None,
-    renderer_func: BodyRendererProtocol | Callable[..., str] | None = None,
-    renderer: BodyRendererProtocol | Callable[..., str] | None = None,
+    renderer_func: Callable[..., str] | None = None,
+    renderer: Callable[..., str] | None = None,
     source_language: str = "asciidoc",
 ) -> list[dict[str, str]]:
     """Synthesize multi-representation derived views for an AsciiDoc snippet.
@@ -140,8 +177,8 @@ def generate_asciidoc_views(
     `code_text` (str):: Raw AsciiDoc source snippet to compile.
     `views` (str | Sequence[str]):: Comma-separated string or sequence of requested view names.
     `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
-    `renderer_func` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation. Defaults to `None`.
-    `renderer` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation alias. Defaults to `None`.
+    `renderer_func` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
+    `renderer` (Callable[..., str] | None, optional):: Body renderer callable alias. Defaults to `None`.
     `source_language` (str, optional):: Declared language of the source snippet for syntax highlighting. Defaults to `"asciidoc"`.
 
     [returns]
@@ -164,38 +201,37 @@ def generate_asciidoc_views(
     active_highlighter = highlighter if highlighter is not None else make_highlighter()
     active_renderer = renderer if renderer is not None else renderer_func
     if active_renderer is None:
-        active_renderer = get_default_renderer()
+        import asciidoctype
+
+        def _fallback_render(asg: dict[str, Any], search_paths: Any = None, highlighter: Any = None) -> str:
+            if isinstance(asg, dict) and asg.get("name") == "document":
+                return "\n".join(
+                    asciidoctype.render(b, search_paths=search_paths, highlighter=highlighter) for b in asg.get("blocks", [])
+                )
+            return asciidoctype.render(asg, search_paths=search_paths, highlighter=highlighter)
+
+        active_renderer = _fallback_render
 
     # Cached intermediate representations
-    asg_obj: Any = None
     asg_dict: dict[str, Any] | None = None
     rendered_html_str: str | None = None
 
-    def _get_asg() -> tuple[Any, dict[str, Any]]:
-        nonlocal asg_obj, asg_dict
-        if asg_dict is not None and asg_obj is not None:
-            return asg_obj, asg_dict
+    def _get_asg() -> dict[str, Any]:
+        nonlocal asg_dict
+        if asg_dict is not None:
+            return asg_dict
         try:
-            ast = asciidoctrine.parse_to_ast(code_text, preprocess_directives=False, safe_mode=20)
-            resolver = ASGResolver(ast)
-            asg_obj = resolver.resolve(ast)
-            if hasattr(asg_obj, "to_dict"):
-                asg_dict = asg_obj.to_dict()
-            elif isinstance(asg_obj, dict):
-                asg_dict = asg_obj
-            else:
-                asg_dict = {"name": "document", "blocks": []}
+            asg_dict = parse_to_asg(code_text, preprocess_directives=False, safe_mode=20)
         except Exception as err:
             logger.warning("Failed to parse AsciiDoc snippet into ASG: %s", err)
             asg_dict = {"error": str(err)}
-            asg_obj = asg_dict
-        return asg_obj, asg_dict
+        return asg_dict
 
     def _get_rendered_html() -> str:
         nonlocal rendered_html_str
         if rendered_html_str is not None:
             return rendered_html_str
-        resolved_asg, _ = _get_asg()
+        resolved_asg = _get_asg()
         try:
             if active_renderer is not None:
                 asg_to_render = copy.deepcopy(resolved_asg)
@@ -228,7 +264,7 @@ def generate_asciidoc_views(
             )
 
         elif view_id == "asg":
-            _, data_dict = _get_asg()
+            data_dict = _get_asg()
             json_str = json.dumps(data_dict, indent=2, default=str)
             highlighted_json = active_highlighter(json_str, "json")
             if not highlighted_json:
@@ -278,16 +314,16 @@ def generate_asciidoc_views(
 def extract_listing_views(
     node: dict[str, Any],
     highlighter: Callable[[str, str], str | None] | None = None,
-    renderer_func: BodyRendererProtocol | Callable[..., str] | None = None,
-    renderer: BodyRendererProtocol | Callable[..., str] | None = None,
+    renderer_func: Callable[..., str] | None = None,
+    renderer: Callable[..., str] | None = None,
 ) -> list[dict[str, str]]:
     """Extract requested derived views from an ASG listing block node.
 
     [parameters]
     `node` (dict[str, Any]):: ASG listing node dictionary.
     `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
-    `renderer_func` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation. Defaults to `None`.
-    `renderer` (BodyRendererProtocol | Callable[..., str] | None, optional):: Body renderer callable or protocol implementation alias. Defaults to `None`.
+    `renderer_func` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
+    `renderer` (Callable[..., str] | None, optional):: Body renderer callable alias. Defaults to `None`.
 
     [returns]
     `list[dict[str, str]]`:: List of derived view representations, or an empty list if no views were requested.

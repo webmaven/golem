@@ -20,6 +20,7 @@ containing the matching ASG node types.
 from __future__ import annotations
 
 import logging
+import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -250,7 +251,7 @@ class StalenessTracker:
                     queue.append(parent)
         return ancestors
 
-    def _get_template_search_paths(self) -> list[Path]:
+    def _get_template_search_paths(self, include_plugins: bool = True, include_builtins: bool = True) -> list[Path]:
         """Collect filesystem search paths for custom, workspace theme, and built-in templates.
 
         The returned list is ordered for lookup: for a template with a given
@@ -261,7 +262,7 @@ class StalenessTracker:
         Precedence order (highest first):
         1. Custom template directory (`config.templates_dir`) if configured.
         2. Workspace theme directory (`themes/<theme>`) if configured.
-        3. Plugin-registered template directories (asciidoctype registrations).
+        3. Plugin-registered template directories (`golem_template_dirs` hook).
         4. Built-in package theme templates (`templates/<theme>`).
         5. Built-in package default templates (`templates/default`).
 
@@ -295,28 +296,25 @@ class StalenessTracker:
             if p_res not in paths:
                 paths.append(p_res)
 
-        try:
-            import asciidoctype
-
-            if hasattr(asciidoctype.AsciiDoctypeRenderer, "get_registered_template_directories"):
-                for reg_path in asciidoctype.AsciiDoctypeRenderer.get_registered_template_directories():
+        if include_plugins and self.pm and hasattr(self.pm, "hook"):
+            for dirs in self.pm.hook.golem_template_dirs(config=self.config) or []:
+                for reg_path in dirs or []:
                     p = Path(reg_path)
                     p_res = p.resolve() if p.exists() else p
                     if p_res not in paths:
                         paths.append(p_res)
-        except Exception:
-            pass
 
-        pkg_theme = Path(__file__).parent / "templates" / getattr(self.config, "theme", "default")
-        if pkg_theme.exists() and pkg_theme.is_dir():
-            p_res = pkg_theme.resolve()
-            if p_res not in paths:
-                paths.append(p_res)
-        pkg_default = Path(__file__).parent / "templates" / "default"
-        if pkg_default != pkg_theme and pkg_default.exists() and pkg_default.is_dir():
-            p_res = pkg_default.resolve()
-            if p_res not in paths:
-                paths.append(p_res)
+        if include_builtins:
+            pkg_theme = Path(__file__).parent / "templates" / getattr(self.config, "theme", "default")
+            if pkg_theme.exists() and pkg_theme.is_dir():
+                p_res = pkg_theme.resolve()
+                if p_res not in paths:
+                    paths.append(p_res)
+            pkg_default = Path(__file__).parent / "templates" / "default"
+            if pkg_default != pkg_theme and pkg_default.exists() and pkg_default.is_dir():
+                p_res = pkg_default.resolve()
+                if p_res not in paths:
+                    paths.append(p_res)
 
         return paths
 
@@ -436,7 +434,12 @@ class StalenessTracker:
                 deleted_files.add(f_abs_str)
         return deleted_files
 
-    def _detect_changed_files(self, all_files: list[Path], deleted_files: set[str]) -> tuple[set[Path], set[Path]]:
+    def _detect_changed_files(
+        self,
+        all_files: list[Path],
+        deleted_files: set[str],
+        commit: bool = True,
+    ) -> tuple[set[Path], set[Path]]:
         """Compare on-disk SHA-256 digests against cached hashes and collect change sets.
 
         [parameters]
@@ -457,6 +460,8 @@ class StalenessTracker:
         cached_files = set(self.cache.data.get("files", {}).keys())
 
         for i, f in enumerate(all_files):
+            if not f.exists():
+                continue
             f_abs = f.resolve()
             try:
                 h = self.cache.get_sha256(f)
@@ -490,6 +495,32 @@ class StalenessTracker:
                 self._report_progress(
                     "hash", i + 1, len(cached_non_adoc), f"Checking template hashes... {i + 1}/{len(cached_non_adoc)}"
                 )
+
+        # Check plugin external inputs and static dirs from the very first build
+        if self.pm and hasattr(self.pm, "hook"):
+            external_files: list[Path] = []
+            for entries in self.pm.hook.golem_external_inputs(config=self.config) or []:
+                for entry in entries or []:
+                    p = Path(entry)
+                    if p.is_file():
+                        external_files.append(p)
+            for dirs in self.pm.hook.golem_static_dirs(config=self.config) or []:
+                for d in dirs or []:
+                    d_path = Path(d)
+                    if d_path.is_dir():
+                        external_files.extend(p for p in sorted(d_path.rglob("*")) if p.is_file())
+
+            files_cache = self.cache.data.setdefault("files", {})
+            for ext_file in external_files:
+                ext_abs = ext_file.resolve()
+                try:
+                    h = self.cache.get_sha256(ext_abs)
+                    if files_cache.get(str(ext_abs)) != h:
+                        changed_directly.add(ext_abs)
+                        if commit:
+                            files_cache[str(ext_abs)] = h
+                except Exception:
+                    changed_directly.add(ext_abs)
 
         return changed_directly, changed_docs
 
@@ -573,7 +604,47 @@ class StalenessTracker:
         if commit:
             self.cache.data.setdefault("meta", {})["theme_templates"] = current_templates
 
+        current_engine_fp = self._get_engine_fingerprint()
+        cached_engine_fp = self.cache.data.get("meta", {}).get("engine_fingerprint")
+        if cached_engine_fp is not None and cached_engine_fp != current_engine_fp:
+            global_changed = True
+        if commit:
+            self.cache.data.setdefault("meta", {})["engine_fingerprint"] = current_engine_fp
+
         return global_changed, templates_changed, changed_granular_nodes
+
+    def _get_engine_fingerprint(self) -> str:
+        """Compute a lightweight fingerprint for the active `asciidoctrine` engine.
+
+        Hashes `asciidoctrine.__version__` together with sorted `(rel_posix, mtime_ns, size)`
+        tuples for `.py` and `.lark` files under `asciidoctrine`'s package directory so
+        upgrades or editable parser/grammar changes invalidate cached builds.
+
+        [returns]
+        `str`:: Hexadecimal SHA-256 digest representing the active engine state.
+        """
+        version = getattr(asciidoctrine, "__version__", "unknown")
+        parts: list[str] = [str(version)]
+
+        engine_file = getattr(asciidoctrine, "__file__", None)
+        if engine_file:
+            engine_root = Path(engine_file).resolve().parent
+            if engine_root.is_dir():
+                entries: list[str] = []
+                for path in engine_root.rglob("*"):
+                    if "__pycache__" in path.parts or path.suffix not in {".py", ".lark"}:
+                        continue
+                    try:
+                        st = path.stat()
+                    except OSError:
+                        continue
+                    rel = path.relative_to(engine_root).as_posix()
+                    entries.append(f"{rel}:{st.st_mtime_ns}:{st.st_size}")
+                entries.sort()
+                parts.extend(entries)
+
+        digest = zlib.crc32("\n".join(parts).encode("utf-8"))
+        return f"{version}:{len(parts) - 1}:{digest:08x}"
 
     def _purge_deleted_files(self, deleted_files: set[str]) -> None:
         """Remove deleted file entries from the DAG cache database.
@@ -585,10 +656,29 @@ class StalenessTracker:
         `None`:: Cache entries for deleted files are dropped and the cache is persisted.
 
         """
+        clean_html = self.output_dir.exists()
+        content_root = self.content_dir.resolve()
         for d in deleted_files:
             self.cache.data.get("files", {}).pop(d, None)
+            self.cache.data.get("file_stats", {}).pop(d, None)
             self.cache.data.get("dependencies", {}).pop(d, None)
             self.cache.data.get("metadata", {}).pop(d, None)
+            self.cache.data.get("diagnostics", {}).pop(d, None)
+            if hasattr(self.cache, "_sha_cache"):
+                self.cache._sha_cache.pop(d, None)
+            d_path = Path(d)
+            if not clean_html or d_path.suffix != ".adoc" or self.is_partial(d_path):
+                continue
+            try:
+                rel = d_path.resolve().relative_to(content_root)
+            except ValueError:
+                continue
+            out_html = self.output_dir / rel.with_suffix(".html")
+            if out_html.exists():
+                try:
+                    out_html.unlink()
+                except OSError:
+                    pass
         self.cache.save_cache()
 
     def get_outdated_files(
@@ -638,9 +728,9 @@ class StalenessTracker:
             return outdated
 
         if adoc_files is not None:
-            all_files = list(adoc_files)
+            all_files = [f for f in adoc_files if f.exists()]
         else:
-            all_files = list(self.content_dir.glob("**/*.adoc"))
+            all_files = [f for f in self.content_dir.glob("**/*.adoc") if f.exists()]
 
         # Progress: scanning source files
         self._report_progress("scan", 0, len(all_files), "Scanning source files...")
@@ -649,8 +739,28 @@ class StalenessTracker:
 
         # Progress: detecting changed files (hash comparison)
         self._report_progress("hash", 0, len(all_files), "Checking file hashes against cache...")
-        changed_directly, changed_docs = self._detect_changed_files(all_files, deleted_files)
+        changed_directly, changed_docs = self._detect_changed_files(all_files, deleted_files, commit=commit)
         outdated |= changed_docs
+
+        # If a published .adoc page was deleted or a section index's nav_title/nav_order
+        # changed, all pages embed nav/breadcrumbs and must be rebuilt. Pure read of
+        # metadata cache so commit=False never mutates state.
+        metadata_cache = self.cache.data.get("metadata", {})
+        nav_metadata_changed = any(Path(d).suffix == ".adoc" and not self.is_partial(Path(d)) for d in deleted_files)
+        if not nav_metadata_changed:
+            for f in changed_docs:
+                f_abs = f.resolve()
+                if f_abs.stem.lower() in ("index", "readme") and f_abs.parent != self.content_dir:
+                    cached_meta = metadata_cache.get(str(f_abs))
+                    if isinstance(cached_meta, dict) and ("nav_title" in cached_meta or "nav_order" in cached_meta):
+                        new_meta = extract_metadata_from_doc(f_abs)
+                        if cached_meta.get("nav_title") != new_meta.get("nav_title") or cached_meta.get(
+                            "nav_order"
+                        ) != new_meta.get("nav_order"):
+                            nav_metadata_changed = True
+                            break
+        if nav_metadata_changed:
+            outdated.update(f.resolve() for f in all_files if f.exists() and not self.is_partial(f))
 
         # Progress: checking for missing output files
         self._report_progress("output", 0, len(all_files), "Verifying output files...")
@@ -691,6 +801,22 @@ class StalenessTracker:
             if marked:
                 outdated |= marked
                 changed_directly |= marked
+                all_file_set = {f.resolve() for f in all_files}
+                if any(p.suffix == ".adoc" and not self.is_partial(p) and p not in all_file_set for p in marked):
+                    outdated.update(
+                        f.resolve()
+                        for f in all_files
+                        if str(f.resolve()) not in deleted_files and f.exists() and not self.is_partial(f)
+                    )
+            newly_deleted = self._find_deleted_files() - deleted_files
+            if newly_deleted:
+                deleted_files |= newly_deleted
+                if any(Path(d).suffix == ".adoc" and not self.is_partial(Path(d)) for d in newly_deleted):
+                    outdated.update(
+                        f.resolve()
+                        for f in all_files
+                        if str(f.resolve()) not in deleted_files and f.exists() and not self.is_partial(f)
+                    )
 
         # Progress: detecting global/template changes
         self._report_progress("templates", 0, 1, "Checking templates and configuration...")
@@ -710,11 +836,11 @@ class StalenessTracker:
         # If a global layout or config changed, we must mark all existing non-partial .adoc documents as outdated!
         if global_changed:
             logging.info("[StalenessTracker] Global configuration or template change detected. Invalidating all pages...")
-            outdated.update(f.resolve() for f in all_files if not self.is_partial(f))
+            outdated.update(f.resolve() for f in all_files if f.exists() and not self.is_partial(f))
             # Short-circuit and return full re-build
             if commit and (deleted_files or global_changed or templates_changed):
                 self._purge_deleted_files(deleted_files)
-            return outdated
+            return {p for p in outdated if p.exists()}
 
         # 4. Re-verify the DAG: resolve reverse dependencies (parent links)
         _, reverse_deps = self._build_dependency_graph(files=all_files)
@@ -736,7 +862,7 @@ class StalenessTracker:
         if commit and (deleted_files or global_changed or templates_changed):
             self._purge_deleted_files(deleted_files)
 
-        return outdated
+        return {p for p in outdated if p.exists()}
 
     def update_cache_for_file(
         self,

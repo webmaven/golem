@@ -14,6 +14,8 @@ from collections.abc import Iterator
 from typing import Any, Literal, cast
 from collections.abc import Sequence
 
+from asciidocstring import SECTION_ALIASES, classify_section_title
+from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import Node
 from asciidoctrine.serializer import serialize_to_asciidoc
 
@@ -59,36 +61,10 @@ _MAX_COLLAPSED_DOCSTRING_ROWS = 3
 # vs. expanded state, so no bespoke +/- toggle affordance is needed.
 _COLLAPSED_DOCSTRING_MARKER_TEMPLATE = "Docstring ({count} lines)"
 
-# The aliases golem accepts for each semantic docstring section. Mirrors the set
-# asciidocstring recognises, so golem can classify a block the same way it does.
-_SECTION_ALIASES: dict[str, str] = {
-    "parameters": "parameters",
-    "params": "parameters",
-    "args": "parameters",
-    "arguments": "parameters",
-    "parameter": "parameters",
-    "attributes": "attributes",
-    "attribute": "attributes",
-    "attrs": "attributes",
-    "returns": "returns",
-    "return": "returns",
-    "yields": "yields",
-    "yield": "yields",
-    "receives": "receives",
-    "receive": "receives",
-    "raises": "raises",
-    "raise": "raises",
-    "exceptions": "raises",
-    "exception": "raises",
-    "warns": "warns",
-    "warn": "warns",
-    "warnings": "warns",
-    "warning": "warns",
-    "examples": "examples",
-    "example": "examples",
-    "deprecated": "deprecated",
-    "deprecation": "deprecated",
-}
+
+def _slugify_name(text: str) -> str:
+    """Slugify *text* into an HTML anchor id (kept local so core has zero golem imports)."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower().strip()).strip("-")
 
 
 def _shift_headings(text: str, offset: int) -> str:
@@ -134,6 +110,9 @@ def _node_text(node: Any) -> str:
     """Return the plain text carried by any node, descending into children."""
     if isinstance(node, str):
         return node
+    res = extract_plain_text(node)
+    if res:
+        return res
     value = getattr(node, "value", None)
     if isinstance(value, str):
         return value
@@ -147,18 +126,6 @@ def _node_text(node: Any) -> str:
     if title is not None:
         return _node_text(title)
     return ""
-
-
-def _slugify_name(text: str) -> str:
-    """Slugify a symbol name for use as a fragment anchor.
-
-    Lowercases, collapses non-alphanumeric runs to a single hyphen, and strips
-    leading/trailing hyphens. Mirrors `golem.renderer._slugify` but lives here so
-    the apidoc plugin does not import the renderer (avoiding a circular import).
-    """
-    s = text.lower().strip()
-    s = re.sub(r"[^a-z0-9]+", "-", s)
-    return s.strip("-")
 
 
 def _iter_nodes(node: Any) -> Iterator[Any]:
@@ -196,24 +163,25 @@ def _nodes_to_adoc(nodes: Sequence[Any] | Any) -> str:
 
 
 def _semantic_role(node: Any) -> str:
-    """Return the semantic section a block represents, or an empty string.
+    """Return the semantic section a block represents using ``asciidocstring``."""
+    if hasattr(node, "markers"):
+        for m in node.markers:
+            if canonical := classify_section_title(str(m)):
+                return canonical
 
-    Mirrors asciidocstring's own resolution order: role, style, first positional
-    attribute, then the block title.
-    """
     attributes = _attributes(node)
-    candidates = [
+    for candidate in (
         attributes.get("role"),
         attributes.get("style"),
         attributes.get("1"),
-    ]
+    ):
+        if candidate and (canonical := classify_section_title(str(candidate))):
+            return canonical
+
     title = getattr(node, "title", None)
     if title is not None:
-        candidates.append(_node_text(title))
-    for candidate in candidates:
-        text = str(candidate or "").strip().lower()
-        if text in _SECTION_ALIASES:
-            return _SECTION_ALIASES[text]
+        return classify_section_title(_node_text(title)) or ""
+    _ = SECTION_ALIASES
     return ""
 
 

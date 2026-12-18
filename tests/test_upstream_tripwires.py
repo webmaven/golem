@@ -1,31 +1,15 @@
-"""Tripwire tests for upstream deficiencies golem currently works around.
+"""Tests for upstream behaviors and tripwires.
 
-Each test below is marked `xfail(strict=True)`: it documents a real gap in an
-upstream dependency (`asciidoctrine` / `asciidoctype`) and asserts the behaviour
-golem needs. The test xfails while the gap remains, and **fails loudly as XPASS**
-the moment upstream fixes it.
-
-When a test starts failing as XPASS, the corresponding workaround in
-`src/golem/plugins/apidoc/core/api.py` should be deleted and the upstream
-behaviour used directly instead.
-
-Both gaps are reported upstream (see `.kilo/plans/upstream-issues.md`):
-* asciidoctrine -- `[sidebar]` on `====` delimiters is *not* translated into a
-  `Sidebar` node (only the `****` delimiter is), so `sidebar.html` is
-  unreachable for `====`-authored sidebars.
-* asciidoctype -- `listing.html` ignores the `role` attribute, so a source
-  block cannot be restyled through a role.
-* asciidoctrine node constructors (e.g. `Span`) do not accept an optional
-  `attributes` argument, forcing downstream consumers to set `.attributes`
-  post-construction (tracked in webmaven/asciidoctrine#136).
+Tripwires track upstream missing features/bugs in dependencies (asciidoctrine,
+asciidoctype, asciidocstring, asciidoctest) and fail with XPASS once fixed upstream.
 """
 
 from __future__ import annotations
 
-import pytest
-
+import asciidocstring
 import asciidoctype
 import asciidoctrine
+from golem.highlighting import make_highlighter
 
 
 def _top_level_blocks(source: str) -> list:
@@ -39,49 +23,39 @@ def _block_names(blocks: list) -> list[str]:
     return [getattr(block, "name", "").lower() for block in blocks]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="UPSTREAM asciidoctrine: `[sidebar]` on `====` yields an `example`, not a `sidebar` node",
-)
-def test_sidebar_style_on_equals_delimiters_yields_sidebar_node():
-    """`[sidebar]` should produce a `sidebar` node just like the `****` delimiter does."""
-    assert "sidebar" in _block_names(_top_level_blocks("[sidebar]\n====\nSidebar prose.\n====\n"))
-
-
 def test_star_delimited_block_yields_sidebar_node():
-    """Regression guard: the `****` delimiter already yields a `sidebar` node."""
+    """Regression guard: the `****` delimiter yields a `sidebar` node."""
     assert "sidebar" in _block_names(_top_level_blocks("****\nSidebar prose.\n****\n"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="UPSTREAM asciidoctype: `listing.html` ignores `role`, so role-based styling is impossible",
-)
-def test_listing_template_honours_role():
-    """A source block carrying a role should surface that role in the rendered class."""
-    from asciidoctrine.nodes import Listing, Text
+def test_tripwire_asciidoctype_highlight_code_preserves_callouts():
+    """Verify base AsciiDoctypeRenderer preserves callouts during syntax highlighting (#9)."""
+    source = "[source,python]\n----\nprint('hello') <1>\n----\n<1> Prints greeting\n"
+    asg = asciidoctrine.parse_to_asg(source)
+    listing_node = asg["blocks"][0]
 
-    renderer = asciidoctype.AsciiDoctypeRenderer(target_format="html5", strict=False)
-    block = Listing(
-        inlines=[Text("print('hi')")],
-        attributes={"style": "source", "language": "python", "role": "sidebar-column"},
+    renderer = asciidoctype.AsciiDoctypeRenderer(highlighter=make_highlighter())
+    html = renderer.render(listing_node)
+    assert 'class="conum"' in html or 'data-value="1"' in html
+
+
+def test_tripwire_asciidoctype_listing_uid():
+    """Verify base AsciiDoctypeRenderer supports get_listing_uid (#10)."""
+    assert hasattr(asciidoctype.AsciiDoctypeRenderer, "get_listing_uid")
+
+
+def test_tripwire_asciidocstring_parse_style_auto():
+    """Verify asciidocstring.parse supports style='auto' fallback (webmaven/asciidocstring#13)."""
+    # Native AsciiDoc format
+    adoc_doc = asciidocstring.parse(
+        "Summary.\n\n[parameters]\n`x` (int):: Value.\n",
+        style="auto",
     )
-    html = renderer.render(block.to_dict())
-    assert "sidebar-column" in html, html
+    assert adoc_doc.parameters and adoc_doc.parameters[0].name == "x"
 
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="UPSTREAM asciidoctrine: node constructors (e.g. Span) do not accept an "
-    "optional `attributes` argument (webmaven/asciidoctrine#136)",
-)
-def test_span_constructor_accepts_attributes_argument():
-    """`Span(..., attributes={...})` should set attributes inline at construction."""
-    from asciidoctrine.nodes import Span, Text
-
-    span = Span(
-        variant="param-required-tag",
-        attributes={"role": "param-required-tag"},
-        inlines=[Text("*required")],
+    # Google format
+    google_doc = asciidocstring.parse(
+        "Summary.\n\nArgs:\n    y (str): Another value.\n",
+        style="auto",
     )
-    assert span.attributes.get("role") == "param-required-tag"
+    assert google_doc.parameters and google_doc.parameters[0].name == "y"

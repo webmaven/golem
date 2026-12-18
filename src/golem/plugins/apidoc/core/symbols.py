@@ -151,6 +151,31 @@ class SymbolsMixin(SourcesMixin):
             return "Type"
         return None
 
+    def _get_intersphinx_base_map(self) -> dict[str, dict[str, str]]:
+        """Build and cache the intersphinx portion of the symbol link map."""
+        inv = self.intersphinx_inventory
+        inv_key = (id(inv), len(inv))
+        cached = getattr(self, "_intersphinx_link_map_cache", None)
+        if cached is not None and cached[0] == inv_key:
+            result: dict[str, dict[str, str]] = cached[1]
+            return result
+
+        base: dict[str, dict[str, str]] = {}
+        for name, info in inv.items():
+            entry = {
+                "target": info["uri"],
+                "kind": info.get("type", "").capitalize(),
+                "description": info.get("display", name),
+            }
+            if name not in base:
+                base[name] = entry
+            short_name = name.split(".")[-1]
+            if short_name != name and short_name not in base:
+                base[short_name] = entry
+
+        self._intersphinx_link_map_cache = (inv_key, base)
+        return base
+
     def _build_link_map(self, obj: Any) -> dict[str, dict[str, str]]:
         """Build a short-name → symbol info map for symbols in scope.
 
@@ -171,8 +196,6 @@ class SymbolsMixin(SourcesMixin):
         merged in for any symbol name not already defined locally, with their
         external URL used directly as the link target.
         """
-        link_map: dict[str, dict[str, str]] = {}
-
         # Find the enclosing module (the page being rendered).
         module: Any = getattr(obj, "module", None)
         if module is None:
@@ -185,23 +208,34 @@ class SymbolsMixin(SourcesMixin):
 
         current_module_path = getattr(module, "path", None) if module is not None else None
 
-        if module is not None:
-            for collection in (
-                getattr(module, "classes", None),
-                getattr(module, "functions", None),
-                getattr(module, "attributes", None),
-            ):
-                if not isinstance(collection, dict):
-                    continue
-                for name, member in collection.items():
-                    link_map[str(name)] = {
-                        "target": SymbolsMixin._link_target(member, current_module_path),
-                        "kind": self._kind_label(member),
-                        "description": _short_description(member),
-                    }
+        # Start from cached (intersphinx + enclosing module) base map.
+        inv = self.intersphinx_inventory
+        mod_cache: dict[tuple[int, int, int], dict[str, dict[str, str]]] = getattr(self, "_module_link_map_cache", None) or {}
+        self._module_link_map_cache = mod_cache
+        cache_key = (id(module), id(inv), len(inv))
+        module_base = mod_cache.get(cache_key)
+        if module_base is None:
+            module_base = dict(self._get_intersphinx_base_map())
+            if module is not None:
+                for collection in (
+                    getattr(module, "classes", None),
+                    getattr(module, "functions", None),
+                    getattr(module, "attributes", None),
+                ):
+                    if not isinstance(collection, dict):
+                        continue
+                    for name, member in collection.items():
+                        module_base[str(name)] = {
+                            "target": SymbolsMixin._link_target(member, current_module_path),
+                            "kind": self._kind_label(member),
+                            "description": _short_description(member),
+                        }
+            mod_cache[cache_key] = module_base
+
+        link_map = dict(module_base)
 
         # Add the object's own direct members (classes and functions expose them).
-        # Skip when obj IS the enclosing module — the first loop already covered it.
+        # Skip when obj IS the enclosing module — the cached module_base already covered it.
         if obj is not module:
             for attr_name in ("classes", "functions", "attributes"):
                 collection = getattr(obj, attr_name, None)
@@ -212,25 +246,6 @@ class SymbolsMixin(SourcesMixin):
                             "kind": self._kind_label(member),
                             "description": _short_description(member),
                         }
-
-        # Merge intersphinx inventory entries for symbols not defined locally.
-        # External URLs are used directly as link targets (they are full http(s):// URLs).
-        # Also add short-name keys (last component after the dot) so that type
-        # tokens like "Path" resolve to intersphinx entries like "pathlib.Path".
-        for name, info in self.intersphinx_inventory.items():
-            if name not in link_map:
-                link_map[name] = {
-                    "target": info["uri"],
-                    "kind": info.get("type", "").capitalize(),
-                    "description": info.get("display", name),
-                }
-            short_name = name.split(".")[-1]
-            if short_name != name and short_name not in link_map:
-                link_map[short_name] = {
-                    "target": info["uri"],
-                    "kind": info.get("type", "").capitalize(),
-                    "description": info.get("display", name),
-                }
 
         return link_map
 

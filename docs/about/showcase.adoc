@@ -278,11 +278,12 @@ The Golem color system is organized into primitive palettes and semantic mapping
 Code listings support tabbed switching (e.g. Source, ASG, and Preview) through pure CSS `:has()` pseudo-class selectors:
 
 .Example Multi-View Component
-[source,python,render="source,preview"]
+[source,asciidoc,render="source,asg,preview"]
 ----
-def greet(name: str) -> str:
-    """Return a warm greeting."""
-    return f"Hello, {name}!"
+[TIP]
+====
+Golem renders live AsciiDoc *Source*, *ASG*, and *Preview* tabs at build time.
+====
 ----
 
 === Keyboard Shortcuts & UI Buttons

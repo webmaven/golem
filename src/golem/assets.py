@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import shutil
+from typing import Any
 from golem.config import GolemConfig
 
 __all__ = [
@@ -25,7 +26,12 @@ __all__ = [
 ]
 
 
-def sync_static_assets(config: GolemConfig, content_dir: Path, output_dir: Path) -> None:
+def sync_static_assets(
+    config: GolemConfig,
+    content_dir: Path,
+    output_dir: Path,
+    plugin_manager: Any = None,
+) -> None:
     """Synchronize static assets from package defaults, theme directories, and user static folders.
 
     Copies assets into `<output_dir>/static` in layered precedence order:
@@ -85,7 +91,16 @@ def sync_static_assets(config: GolemConfig, content_dir: Path, output_dir: Path)
         output_static_dir.mkdir(parents=True, exist_ok=True)
         shutil.copytree(pkg_theme_static, output_static_dir, dirs_exist_ok=True)
 
-    # 2. Configured theme directory static assets (themes/<theme>/static)
+    # 2. Plugin static directories (above default theme, below workspace/user themes)
+    if plugin_manager is not None and hasattr(plugin_manager, "hook"):
+        for dirs in plugin_manager.hook.golem_static_dirs(config=config) or []:
+            for d in dirs or []:
+                plugin_static = Path(d)
+                if plugin_static.exists() and plugin_static.is_dir():
+                    output_static_dir.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(plugin_static, output_static_dir, dirs_exist_ok=True)
+
+    # 3. Configured theme directory static assets (themes/<theme>/static)
     if theme_name:
         theme_static = Path("themes") / theme_name / "static"
         if theme_static.exists() and theme_static.is_dir():

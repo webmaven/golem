@@ -1,0 +1,66 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-14T22:56:58.704372+00:00",
+    "runs": 3,
+    "partial_targets": [],
+    "python_version": "3.13.7",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "asciidoctrine_version": "0.2.0a8",
+    "asciidoctrine_git_commit": "5b089fb",
+    "golem_git_commit": "e64db79",
+    "max_resolve_depth": 0,
+    "intersphinx_mapping": {}
+  },
+  "benchmarks": {
+    "cold_full_site": {
+      "samples_s": [
+        108.262883,
+        103.386944,
+        105.285022
+      ],
+      "median_s": 105.285022,
+      "min_s": 103.386944,
+      "max_s": 108.262883,
+      "iqr_s": 4.87594,
+      "pages": 69,
+      "peak_rss_mb": 611.76,
+      "tracemalloc_peak_mb": null
+    },
+    "warm_noop": {
+      "samples_s": [
+        0.882555,
+        0.844951,
+        0.976676
+      ],
+      "median_s": 0.882555,
+      "min_s": 0.844951,
+      "max_s": 0.976676,
+      "iqr_s": 0.131725,
+      "pages": 0
+    },
+    "warm_template_only": {
+      "samples_s": [
+        12.33097,
+        12.760217,
+        12.551074
+      ],
+      "median_s": 12.551074,
+      "min_s": 12.33097,
+      "max_s": 12.760217,
+      "iqr_s": 0.429247,
+      "pages": 69
+    },
+    "warm_single_doc_edit": {
+      "samples_s": [
+        1.144455,
+        1.303622,
+        1.614311
+      ],
+      "median_s": 1.303622,
+      "min_s": 1.144455,
+      "max_s": 1.614311,
+      "iqr_s": 0.469856,
+      "pages": 1
+    }
+  }
+}

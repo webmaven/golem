@@ -16,9 +16,7 @@ import sys
 print(sys.version)
 ----
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    resolver = ASGResolver(ast)
-    asg = resolver.resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert "This is a premier paragraph with <strong>bold</strong> text" in html
     assert '<pre class="highlight python"><code class="language-python">' in html
@@ -33,9 +31,7 @@ def test_html_listing_escaping():
 html = compiler.compile_page("Developer Guide", "<p>Content goes here</p>", "")
 ----
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    resolver = ASGResolver(ast)
-    asg = resolver.resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html_output = render_body(asg)
     # The literal '<p>' should be safely escaped in HTML rendering to '&lt;p&gt;'
     assert "&lt;p&gt;Content goes here&lt;/p&gt;" in html_output
@@ -46,9 +42,7 @@ def test_no_text_corruption():
     adoc_source = """
 This is a standard text with 2 * 3 = 6 and a variable_name inside.
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    resolver = ASGResolver(ast)
-    asg = resolver.resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert "2 * 3 = 6" in html
     assert "variable_name" in html
@@ -66,8 +60,7 @@ This is a paragraph with *bold*, _italic_, and normal text.
 
 Another paragraph in the subsection.
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert "<h2>First Heading</h2>" in html
     assert "<h3>Sub Heading</h3>" in html
@@ -75,21 +68,14 @@ Another paragraph in the subsection.
     assert "<p>Another paragraph in the subsection.</p>" in html
 
 
-def test_render_section_with_sidebar_track_uses_default_doc_grid(monkeypatch):
+def test_render_section_with_sidebar_track_uses_default_doc_grid():
     """Basic prose sidebars render into the split-screen doc-grid via the default theme.
 
     The split-screen layout (``doc-grid`` / ``prose-column`` / ``aside.sidebar-track`` /
     ``sidebar-content``) is default-theme behaviour and must not depend on the apidoc plugin
     being enabled or having registered its own section template.
     """
-    import asciidoctype
     from golem.renderer import DEFAULT_TEMPLATES_DIR
-
-    monkeypatch.setattr(
-        asciidoctype.AsciiDoctypeRenderer,
-        "get_registered_template_directories",
-        classmethod(lambda cls: []),
-    )
 
     adoc_source = """
 = Sidebar Test
@@ -106,8 +92,7 @@ x = 1
 ----
 ****
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     renderer = GolemRenderer(search_paths=[DEFAULT_TEMPLATES_DIR])
     html = renderer.render(asg)
 
@@ -130,8 +115,7 @@ This is a note admonition with *bold* emphasis.
 Danger ahead!
 ====
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert "admonitionblock note" in html
     assert "This is a note admonition with <strong>bold</strong> emphasis." in html
@@ -149,8 +133,7 @@ def greet(name): # <1>
 <1> Define function
 <2> Print formatted greeting
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<pre class="highlight python"><code class="language-python">' in html
     assert 'data-value="1"' in html
@@ -169,8 +152,7 @@ def test_render_lists_and_checkboxes():
 . First item
 . Second item
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<ul class="checklist">' in html or "<ul" in html
     assert "Task one" in html
@@ -185,8 +167,7 @@ Term 1:: Definition for term 1
 Term 2::
 Definition for term 2 with *bold*.
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<dl class="dlist">' in html
     assert "<dt>Term 1</dt>" in html
@@ -204,8 +185,7 @@ def test_render_tables():
 | Row 2 Col 1 | Row 2 Col 2
 |===
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<table class="tableblock"' in html
     assert "<td" in html
@@ -227,8 +207,7 @@ def test_render_tables_scroll_container():
 | Row 2 Col 1 | Row 2 Col 2
 |===
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<div class="table-scroll"><table class="tableblock"' in html, "table must be wrapped in .table-scroll (B5)"
     assert "</table></div>" in html, ".table-scroll must close after the table (B5)"
@@ -240,8 +219,7 @@ def test_render_stem_math():
     adoc_source = """
 This is an equation: stem:[E = mc^2]
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<span class="stem">' in html
     assert '<math xmlns="http://www.w3.org/1998/Math/MathML">' in html
@@ -252,8 +230,7 @@ def test_render_footnotes():
     adoc_source = """
 A statement with a footnote. footnote:[This is footnote content.]
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<sup class="footnote"' in html
     assert '<div id="footnotes">' in html
@@ -269,8 +246,7 @@ def test_render_body_search_paths_override(tmp_path):
     )
 
     adoc_source = "Custom template override test."
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg, search_paths=[tmp_path])
     assert '<p class="golem-custom">Custom template override test.</p>' in html
 
@@ -316,8 +292,7 @@ More content.
 == Second Section
 End content.
 """
-    ast = asciidoctrine.parse_to_ast(adoc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc)
     toc_asg_html = generate_toc_html(asg)
     assert '<nav class="toc">' in toc_asg_html
     assert '<a href="#first-section">First Section</a>' in toc_asg_html
@@ -382,8 +357,7 @@ title = "My Site"
 count = 42
 ----
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert '<pre class="highlight toml"><code class="language-toml">' in html
     assert (
@@ -398,8 +372,7 @@ def test_render_body_unknown_language_fallback():
 raw unhighlighted code
 ----
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
     html = render_body(asg)
     assert "raw unhighlighted code" in html
     assert '<pre class="highlight unknownlang">' in html
@@ -413,8 +386,7 @@ def test_render_body_custom_highlighter():
 x = 1
 ----
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(adoc_source)
 
     def custom_highlighter(code: str, lang: str):
         return f'<pre class="custom-{lang}">{code.strip()}</pre>'
@@ -424,7 +396,7 @@ x = 1
 
 
 def test_extract_plain_text_no_duplication():
-    from golem.views_protocol import extract_plain_text
+    from asciidoctrine import extract_plain_text
 
     adoc_source = """= Document Title
 
@@ -562,8 +534,7 @@ def test_render_dot_ordered_lists():
 . First item
 . Second item
 """
-    ast2 = asciidoctrine.parse_to_ast(doc2)
-    asg2 = ASGResolver(ast2).resolve(ast2)
+    asg2 = asciidoctrine.parse_to_asg(doc2)
     html2 = render_body(asg2)
     assert '<ol class="olist">' in html2
     assert "<li>First item</li>" in html2
@@ -575,8 +546,7 @@ def test_render_dot_ordered_lists():
 . Item 2
 . Item 3
 """
-    ast3 = asciidoctrine.parse_to_ast(doc3)
-    asg3 = ASGResolver(ast3).resolve(ast3)
+    asg3 = asciidoctrine.parse_to_asg(doc3)
     html3 = render_body(asg3)
     assert '<ol class="olist">' in html3
     assert "<li>Item 1</li>" in html3
@@ -590,8 +560,7 @@ def test_render_dot_ordered_lists():
 . Gamma
 . Delta
 """
-    ast4 = asciidoctrine.parse_to_ast(doc4)
-    asg4 = ASGResolver(ast4).resolve(ast4)
+    asg4 = asciidoctrine.parse_to_asg(doc4)
     html4 = render_body(asg4)
     assert '<ol class="olist">' in html4
     assert "<li>Alpha</li>" in html4
@@ -608,8 +577,7 @@ def test_render_dot_ordered_list_with_title():
 . Oranges
 . Bananas
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert '<ol class="olist">' in html
     # Shopping List title is lost at the parser level due to the grammar quirk
@@ -626,8 +594,7 @@ def test_render_dot_ordered_list_formatted_items():
 . _Italic_ item
 . `code` item
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert '<ol class="olist">' in html
     assert "<strong>Bold</strong> item" in html
@@ -640,8 +607,7 @@ def test_render_dot_ordered_list_single_item():
     doc = """
 . Only one item
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert '<ol class="olist">' in html
     assert "<li>Only one item</li>" in html
@@ -667,8 +633,7 @@ x = 1
 | 1 | 2
 |===
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert "Important Note" in html
     assert "Code Sample" in html
@@ -685,8 +650,7 @@ def test_render_table_column_widths():
 | A | B | C
 |===
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert "<colgroup>" in html
     assert '<col style="width: 25%;" />' in html
@@ -704,8 +668,7 @@ def test_render_table_horizontal_alignments():
 | Left Cell | Center Cell | Right Cell
 |===
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert '<th class="halign-left' in html
     assert '<th class="halign-center' in html
@@ -723,8 +686,7 @@ def test_render_table_vertical_alignments():
 | Bottom Cell | Middle Cell | Top Cell
 |===
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert "valign-bottom" in html
     assert "valign-middle" in html
@@ -733,34 +695,22 @@ def test_render_table_vertical_alignments():
 
 def test_render_table_cell_alignment_override():
     """Verify cell-level alignment overrides table column defaults."""
-    asg = {
-        "name": "table",
-        "type": "block",
-        "columns": [
-            {"index": 0, "width": "50%", "halign": "left", "valign": "top"},
-            {"index": 1, "width": "50%", "halign": "left", "valign": "top"},
-        ],
-        "rows": [
-            {
-                "name": "row",
-                "type": "block",
-                "cells": [
-                    {
-                        "name": "cell",
-                        "type": "block",
-                        "halign": "right",
-                        "valign": "bottom",
-                        "blocks": [{"name": "paragraph", "inlines": [{"name": "text", "value": "Overridden"}]}],
-                    },
-                    {
-                        "name": "cell",
-                        "type": "block",
-                        "blocks": [{"name": "paragraph", "inlines": [{"name": "text", "value": "Inherited"}]}],
-                    },
-                ],
-            }
-        ],
-    }
+    from asciidoctrine.nodes import Document, Paragraph, Table, TableCell, TableRow, Text
+
+    cell1 = TableCell(blocks=[Paragraph(inlines=[Text("Overridden")])])
+    cell1.halign = "right"
+    cell1.valign = "bottom"
+    cell2 = TableCell(blocks=[Paragraph(inlines=[Text("Inherited")])])
+
+    doc = Document(
+        blocks=[
+            Table(
+                attributes={"cols": "<.<,<.<"},
+                rows=[TableRow(cells=[cell1, cell2])],
+            )
+        ]
+    )
+    asg = ASGResolver().resolve(doc)
     html = render_body(asg)
     assert 'class="halign-right valign-bottom"' in html
     assert 'class="halign-left valign-top"' in html
@@ -776,8 +726,7 @@ def test_render_table_caption_title():
 | Alice | Admin
 |===
 """
-    ast = asciidoctrine.parse_to_ast(doc)
-    asg = ASGResolver(ast).resolve(ast)
+    asg = asciidoctrine.parse_to_asg(doc)
     html = render_body(asg)
     assert '<caption class="title">User Roster</caption>' in html
 
@@ -868,14 +817,12 @@ x = 1
 y = 2
 ----
 """
-    ast1 = asciidoctrine.parse_to_ast(doc)
-    asg1 = ASGResolver(ast1).resolve(ast1)
+    asg1 = asciidoctrine.parse_to_asg(doc)
     html1 = render_body(asg1)
     assert 'id="listing-1"' in html1
     assert 'id="listing-2"' in html1
 
-    ast2 = asciidoctrine.parse_to_ast(doc)
-    asg2 = ASGResolver(ast2).resolve(ast2)
+    asg2 = asciidoctrine.parse_to_asg(doc)
     html2 = render_body(asg2)
     assert 'id="listing-1"' in html2
     assert 'id="listing-2"' in html2

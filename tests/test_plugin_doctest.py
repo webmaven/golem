@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 import click
 from click.testing import CliRunner
-import pytest
 
 from golem.plugins import get_plugin_manager
 
@@ -1322,33 +1321,8 @@ def quadruple(x: int) -> int:
     assert failed_dir == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Upstream bug webmaven/asciidocstring#12: remove _patch_asciidocstring_callout_bug() when fixed",
-)
-def test_tripwire_asciidocstring_callout_bug(monkeypatch):
-    """Tripwire: fails with XPASS once asciidocstring handles Callout inline nodes in visit_listing."""
-    from asciidocstring.visitors import TestBlockExtractorVisitor
-    from asciidoctrine.lark_parser import parse_to_ast
-
-    orig_visit_listing = getattr(
-        TestBlockExtractorVisitor.visit_listing,
-        "_golem_orig_visit_listing",
-        TestBlockExtractorVisitor.visit_listing,
-    )
-    monkeypatch.setattr(TestBlockExtractorVisitor, "visit_listing", orig_visit_listing)
-
-    ast = parse_to_ast("[source,python]\n----\nimport click <1>\n----\n")
-    blocks = TestBlockExtractorVisitor(target_language="python", requires_test_marker=False).extract(ast)
-    assert len(blocks) == 1
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="Upstream bug webmaven/asciidoctest#22: remove _resolve_package_module() workaround when fixed",
-)
 def test_tripwire_asciidoctest_relative_import_bug(tmp_path: Path):
-    """Tripwire: fails with XPASS once asciidoctest handles relative imports for .py paths inside packages."""
+    """Verify asciidoctest handles relative imports for .py paths inside packages (#22)."""
     from asciidoctest import extract_and_run_docstring_tests
 
     pkg_dir = tmp_path / "tripwire_relpkg"
@@ -1379,12 +1353,8 @@ def get_value() -> int:
     assert stats["failed"] == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Upstream perf issue webmaven/asciidoctest#19: remove _patch_asciidoctest_docstring_fastpath() when fixed",
-)
 def test_tripwire_asciidoctest_docstring_fastpath(monkeypatch):
-    """Tripwire: fails with XPASS once asciidoctest skips Lark parsing for plain non-listing docstrings."""
+    """Verify asciidoctest skips Lark parsing for plain non-listing docstrings (#19)."""
     import asciidocstring
     import asciidoctest.parser as _parser
 

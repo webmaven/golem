@@ -172,7 +172,8 @@ def test_cli_new_plugin_scaffolding(tmp_path):
         content = plugin_file.read_text(encoding="utf-8")
         assert "@hookimpl" in content
         assert "on_build_start" in content
-        assert "on_template_context" in content
+        assert "on_asg_created" in content
+        assert "on_check_document" in content
 
         # Verify plugin can be loaded by PluginManager
         cfg = GolemConfig(plugins=["seo_enhancer"])

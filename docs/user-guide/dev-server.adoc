@@ -15,11 +15,22 @@ Run `golem serve` to start the live authoring environment:
 golem serve --host 127.0.0.1 --port 8000
 ----
 
+== Engine Fingerprinting & `--reload-engine`
+
+Golem's `StalenessTracker` automatically fingerprints the active `asciidoctrine` version and editable `.py`/`.lark` parser files in `.golem_cache.json`. When `asciidoctrine` is upgraded or edited, the next `golem build` or `golem serve` startup invalidates stale pages and triggers a clean rebuild.
+
+When developing `golem` or `asciidoctrine` itself, pass `--reload-engine` to run `golem serve` under a cross-platform supervisor that watches editable `golem` and `asciidoctrine` source directories and restarts the server whenever `.py` or `.lark` files change:
+
+[source,bash]
+----
+golem serve --reload-engine
+----
+
 == Server-Sent Events (SSE) Live Reload
 
 Golem's dev server is built on Python's native `http.server.ThreadingHTTPServer` with an integrated Server-Sent Events endpoint (`/golem-reload`). 
 
-When source files are modified:
+When source files are modified (across `content_dir`, `templates_dir`, `themes/`, `static_dir`, `plugins_dir`, and plugin-registered `golem_watch_dirs` such as `apidoc` package roots):
 1. Golem executes an incremental DAG rebuild.
 2. Golem dispatches an SSE reload event to all open browser tabs.
 3. Connected browser pages refresh instantly without manual reloading.

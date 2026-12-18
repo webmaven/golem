@@ -9,14 +9,15 @@ Golem themes provide complete control over the layout, typography, aesthetic sty
 
 == Theme Architecture & Layout Structure
 
-A Golem theme is a self-contained directory containing layout templates and static assets. Golem locates and resolves themes using the following hierarchy:
+A Golem theme is a self-contained directory containing layout templates and static assets. Golem resolves both layout templates (`.pt`) and body/node templates (`.html`) using the following precedence order (highest first):
 
-1. *Explicit Custom Template*: A template file designated in `templates_dir` (e.g. `templates/page.pt` or `templates/skeleton.pt`).
+1. *Explicit Custom Template*: A template file designated in `templates_dir` (e.g. `templates/page.pt`, `templates/skeleton.pt`, or `templates/section.html`).
 2. *Project-Local Theme Folder*: Located at `themes/<theme_name>/` (e.g. `themes/mytheme/skeleton.pt`).
-3. *Packaged Plugin Theme*: Discovered via Python package entry points in the `golem.themes` group.
-4. *Built-in Default Theme*: Shipped directly inside the `golem` package at `src/golem/templates/default/skeleton.pt`.
+3. *Plugin Template Directories*: Directories returned by the `golem_template_dirs` plugin hook (e.g. `golem.plugins.apidoc` supplying `section.html`, `apidoc-signature.html`, and `returns-card.html`).
+4. *Built-in Package Theme*: Shipped inside the `golem` package at `src/golem/templates/<theme>/` (or `golem.themes` entry points).
+5. *Built-in Default Theme & Core Fallback*: Shipped at `src/golem/templates/default/` followed by `asciidoctype` core templates.
 
-Template precedence is strict: an explicit custom template in `templates_dir` always wins over any theme or plugin-provided template of the same path. When two sources provide templates with identical names, the custom `templates_dir` copy is used during fingerprinting and rendering, so editing a custom template invalidates exactly the dependent documents.
+Template precedence is strict: an explicit custom template in `templates_dir` or workspace `themes/<theme>/` always wins over plugin-provided templates, and plugin-provided templates (`golem_template_dirs`) always win over built-in `templates/<theme>/` and `templates/default/` overrides. When two sources provide templates with identical names, the highest-precedence copy is used during fingerprinting and rendering, so editing a higher-precedence template invalidates exactly the dependent documents.
 
 === Standard Theme Directory Structure
 

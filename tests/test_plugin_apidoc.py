@@ -5,10 +5,26 @@ import re
 
 import click
 from click.testing import CliRunner
+import pytest
 
 from golem.config import GolemConfig
 from golem.engine import BuildEngine
 from golem.plugins import get_plugin_manager
+
+
+@pytest.fixture(autouse=True)
+def _include_apidoc_templates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from golem.plugins.apidoc import _TEMPLATES_DIR
+    import golem.renderer as _r
+
+    orig_render_body = _r.render_body
+
+    def _wrapped(asg_root: Any, search_paths: Any = None, highlighter: Any = None) -> str:
+        if search_paths is None:
+            search_paths = [_TEMPLATES_DIR, _r.DEFAULT_TEMPLATES_DIR]
+        return orig_render_body(asg_root, search_paths=search_paths, highlighter=highlighter)
+
+    monkeypatch.setattr(_r, "render_body", _wrapped)
 
 
 def test_apidoc_plugin_registration():
@@ -60,7 +76,7 @@ golem.apidoc::typed_test_pkg.Greeter[depth=all]
 Concluding text.
 """
         ast = parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         transformed = apidoc.on_asg_created(asg=asg)
         assert isinstance(transformed, Node)
 
@@ -335,7 +351,7 @@ def test_source_drawer_collapses_long_docstring_marker() -> None:
         "Source before the docstring must not carry a trailing whitespace line (#24 follow-up)"
     )
     docstring_fold = drawer.blocks[1]
-    assert docstring_fold.name == "docstring-fold", "Long docstrings must nest a docstring fold"
+    assert docstring_fold.kind == "docstring-fold", "Long docstrings must nest a docstring fold"
     assert docstring_fold.attributes.get("docstring-marker") == "Docstring (4 lines)", (
         "Long docstrings must carry the collapsed-state label"
     )
@@ -722,12 +738,11 @@ def test_signature_block_attribute_label(tmp_path):
 
 def test_apidoc_template_directory_registered():
     from pathlib import Path
-    import asciidoctype
     import golem.plugins.apidoc
 
-    registered = asciidoctype.AsciiDoctypeRenderer.get_registered_template_directories()
+    dirs = golem.plugins.apidoc.golem_template_dirs(GolemConfig())
     apidoc_tpl_dir = Path(golem.plugins.apidoc.__file__).parent / "templates" / "html5"
-    assert apidoc_tpl_dir.resolve() in [p.resolve() for p in registered]
+    assert apidoc_tpl_dir.resolve() in [p.resolve() for p in dirs]
 
 
 def test_apidoc_renders_member_card_and_class_multi_grid(tmp_path):
@@ -990,7 +1005,7 @@ golem.apidoc::calc_pkg.multiply[]
 And more content.
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver(ast)
+        resolver = ASGResolver()
         asg = resolver.resolve_to_ast(ast)
 
         # Apply on_asg_created hook
@@ -1037,7 +1052,7 @@ def test_fn() -> None:
         for v in variants:
             raw = f"= Page\n\n{v}\n"
             ast = asciidoctrine.parse_to_ast(raw)
-            resolver = ASGResolver(ast)
+            resolver = ASGResolver()
             asg = resolver.resolve_to_ast(ast)
 
             asg = apidoc.on_asg_created(asg=asg)
@@ -1056,7 +1071,7 @@ def test_on_asg_created_missing_symbol_graceful():
 
     raw = "= Missing Page\n\ngolem.apidoc::nonexistent_pkg_123.fake_func[]\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    resolver = ASGResolver(ast)
+    resolver = ASGResolver()
     asg = resolver.resolve_to_ast(ast)
 
     asg = apidoc.on_asg_created(asg=asg)
@@ -1106,7 +1121,7 @@ Section one outro.
 Section two text.
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver(ast)
+        resolver = ASGResolver()
         asg = resolver.resolve_to_ast(ast)
 
         # Apply on_asg_created
@@ -1158,7 +1173,7 @@ def helper() -> None:
 golem.apidoc::offset_pkg.helper[heading_level_offset=1]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver(ast)
+        resolver = ASGResolver()
         asg = resolver.resolve_to_ast(ast)
 
         asg = apidoc.on_asg_created(asg=asg)
@@ -1187,7 +1202,7 @@ def test_on_asg_created_splices_block_macro(monkeypatch):
 
     raw = "= Document\n\ngolem.apidoc::some.pkg[]\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     result = apidoc.on_asg_created(asg)
     assert result.blocks == fake_nodes
 
@@ -1206,7 +1221,7 @@ def test_on_asg_created_preserves_surrounding_blocks(monkeypatch):
 
     raw = "= Document\n\nBefore\n\ngolem.apidoc::some.pkg[]\n\nAfter\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     result = apidoc.on_asg_created(asg)
     assert len(result.blocks) == 3
     assert result.blocks[0].inlines[0].value == "Before"
@@ -1221,7 +1236,7 @@ def test_on_asg_created_noop_without_macros():
 
     raw = "= Document\n\nHello world\n\n== Section\n\nInner paragraph\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     orig_block_count = len(asg.blocks)
     result = apidoc.on_asg_created(asg)
     assert len(result.blocks) == orig_block_count
@@ -1242,7 +1257,7 @@ def test_on_asg_created_nested_section_splicing(monkeypatch):
 
     raw = "= Document\n\n== Section Header\n\ngolem.apidoc::nested.pkg[]\n"
     ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver(ast).resolve_to_ast(ast)
+    asg = ASGResolver().resolve_to_ast(ast)
     result = apidoc.on_asg_created(asg)
     section = result.blocks[0]
     assert section.name == "section"
@@ -1400,7 +1415,7 @@ golem.apidoc::literal_block[]
 And \\golem.apidoc::escaped[] is escaped.
 """
     ast = asciidoctrine.parse_to_ast(raw)
-    resolver = ASGResolver(ast)
+    resolver = ASGResolver()
     asg = resolver.resolve_to_ast(ast)
 
     asg = apidoc.on_asg_created(asg=asg)
@@ -1520,7 +1535,7 @@ def process_data(data: dict[str, int] | list[str], timeout: float | None = None)
 golem.apidoc::asg_typed_pkg.process_data[]
 """
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         spliced_asg = apidoc.on_asg_created(asg=asg)
         html = render_body(spliced_asg)
         assert "process_data" in html
@@ -1817,7 +1832,7 @@ def process_data(data: list[str]) -> dict:
 
         raw_doc = "= Sidebar Test\n\ngolem.apidoc::sidebar_pkg.process_data[depth=all]\n"
         ast = parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         html = render_body(apidoc.on_asg_created(asg=asg))
 
         assert 'class="sidebarblock sidebar-track"' in html, html
@@ -1916,7 +1931,7 @@ def compute(x: int, y: float = 1.0) -> float:
 
 def test_apidoc_docstring_returns_raises_render_card(tmp_path):
     """Verify that docstring Returns/Raises sections render as cards."""
-    from asciidoctrine.nodes import Open
+    from asciidoctrine.nodes import ExtensionBlock
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "admon_pkg"
@@ -1948,7 +1963,7 @@ def divide(a: float, b: float) -> float:
         assert nodes, "expected at least one node"
 
         # Raises and Returns now render as cards (returns-card)
-        cards = [n for root in nodes for n in _find_nodes(root, Open) if getattr(n, "name", "") == "returns-card"]
+        cards = [n for root in nodes for n in _find_nodes(root, ExtensionBlock) if getattr(n, "kind", "") == "returns-card"]
         assert len(cards) >= 1, f"expected at least one returns-card, got {cards}"
 
         # Verify exception name appears in the card
@@ -2024,7 +2039,7 @@ def test_apidoc_docstring_raises_type_renders_type_popover_link(tmp_path):
     """#18: raises exception names render as clickable type-popover Ref links."""
     import sys
 
-    from asciidoctrine.nodes import Open
+    from asciidoctrine.nodes import ExtensionBlock
     from golem.plugins.apidoc import AsciiDocApi
 
     pkg_dir = tmp_path / "raise_popover_pkg"
@@ -2062,7 +2077,7 @@ def divide(a: float, b: float) -> float:
         assert nodes, "expected at least one node"
 
         # Raises now render as cards (returns-card) like Returns
-        cards = [n for root in nodes for n in _find_nodes(root, Open) if getattr(n, "name", "") == "returns-card"]
+        cards = [n for root in nodes for n in _find_nodes(root, ExtensionBlock) if getattr(n, "kind", "") == "returns-card"]
         assert len(cards) >= 1, f"expected at least one returns-card, got {cards}"
 
         # Verify exception names appear in the card
@@ -2533,7 +2548,7 @@ def test_apidoc_macro_records_module_dependency_for_doc(tmp_path):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Dep Page\n\ngolem.apidoc::dep_macro_pkg[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2569,7 +2584,7 @@ def test_apidoc_macro_records_transitive_import_dependency(tmp_path):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Transitive Page\n\ngolem.apidoc::app_pkg.app_mod[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2610,7 +2625,7 @@ def test_apidoc_macro_records_module_dependency_for_module_with_collections_abc_
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Seq Page\n\ngolem.apidoc::seq_pkg.first[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2700,7 +2715,7 @@ def test_apidoc_macro_replaces_module_dependency_on_target_change(tmp_path):
             ("= Page Beta\n\ngolem.apidoc::pkg_beta[]\n", "pkg_beta"),
         ):
             ast = asciidoctrine.parse_to_ast(raw_doc)
-            asg = ASGResolver(ast).resolve_to_ast(ast)
+            asg = ASGResolver().resolve_to_ast(ast)
             result = transformer.transform(asg, doc_path=doc_path)
             assert result is not None
             deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2745,7 +2760,7 @@ def test_apidoc_module_walk_error_falls_back_gracefully(tmp_path, monkeypatch):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Walk Error Page\n\ngolem.apidoc::walk_err_pkg[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
 
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None, "Macro expansion must survive a module-walk failure without raising"
@@ -2782,7 +2797,7 @@ def test_apidoc_module_walk_error_strict_raises(tmp_path, monkeypatch):
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Strict Walk Error Page\n\ngolem.apidoc::walk_err_strict_pkg[]\n"
         ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver(ast).resolve_to_ast(ast)
+        asg = ASGResolver().resolve_to_ast(ast)
 
         import pytest
 
@@ -2904,3 +2919,200 @@ def test_apidoc_transformer_reuses_api_and_forwards_max_resolve_depth(tmp_path, 
     assert seen_depths == [0, 0]
     assert len(seen_apis) == 2
     assert seen_apis[0] is seen_apis[1]
+
+
+def test_apidoc_build_shares_griffe_loader_across_options_and_skips_redundant_loads(tmp_path, monkeypatch):
+    """Different macro options share one GriffeLoader and reuse modules_collection without re-loading."""
+    import asciidoctrine
+    import griffe
+    from golem.plugins.apidoc import ApidocMacroTransformer, clear_griffe_cache
+
+    clear_griffe_cache()
+    ApidocMacroTransformer._api_cache.clear()
+    ApidocMacroTransformer._module_file_cache.clear()
+
+    pkg_dir = tmp_path / "cached_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Cached package."""\n', encoding="utf-8")
+    (pkg_dir / "mod_a.py").write_text(
+        '"""Module A."""\n\nclass Alpha:\n    """Alpha class."""\n',
+        encoding="utf-8",
+    )
+    (pkg_dir / "mod_b.py").write_text(
+        '"""Module B."""\n\ndef beta() -> int:\n    """Return one."""\n    return 1\n',
+        encoding="utf-8",
+    )
+
+    load_calls: list[str] = []
+    orig_load = griffe.GriffeLoader.load
+
+    def counting_load(self, objspec, *args, **kwargs):
+        load_calls.append(str(objspec))
+        return orig_load(self, objspec, *args, **kwargs)
+
+    monkeypatch.setattr(griffe.GriffeLoader, "load", counting_load)
+
+    def _macro_node(target: str, depth: str) -> Any:
+        node = asciidoctrine.nodes.Node()
+        node.name = "golem.apidoc"
+        node.attributes = {"target": target, "depth": depth}
+        return node
+
+    t1 = ApidocMacroTransformer(search_paths=[tmp_path])
+    t2 = ApidocMacroTransformer(search_paths=[tmp_path])
+
+    res_a = t1._expand_macro_node(_macro_node("cached_pkg.mod_a", "all"))
+    res_b = t2._expand_macro_node(_macro_node("cached_pkg.mod_b", "classes"))
+    res_alpha = t2._expand_macro_node(_macro_node("cached_pkg.mod_a.Alpha", "summary"))
+    res_a_again = t2._expand_macro_node(_macro_node("cached_pkg.mod_a", "all"))
+
+    assert len(res_a) > 0
+    assert len(res_b) > 0
+    assert len(res_alpha) > 0
+    assert len(res_a_again) > 0
+    assert load_calls == ["cached_pkg.mod_a"]
+    assert len(ApidocMacroTransformer._api_cache) == 3
+    apis = list(ApidocMacroTransformer._api_cache.values())
+    assert apis[0]._loader is apis[1]._loader is apis[2]._loader
+
+    clear_griffe_cache()
+
+
+def test_apidoc_on_build_start_clears_griffe_cache_for_fresh_edits(tmp_path):
+    """on_build_start clears the Griffe cache so subsequent builds pick up .py edits."""
+    import sys
+    from asciidoctrine import parse_to_ast
+    from asciidoctrine.resolver import ASGResolver
+    from golem.plugins import apidoc
+    from golem.renderer import render_body
+
+    pkg_dir = tmp_path / "fresh_pkg"
+    pkg_dir.mkdir()
+    mod_file = pkg_dir / "mod.py"
+    (pkg_dir / "__init__.py").write_text('"""Fresh package."""\n', encoding="utf-8")
+    mod_file.write_text('"""First version docstring."""\n', encoding="utf-8")
+
+    raw_doc = "= Fresh Cache Test\n\ngolem.apidoc::fresh_pkg.mod[depth=all]\n"
+    cfg = GolemConfig(content_dir=str(tmp_path), output_dir=str(tmp_path / "dist"))
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        apidoc.on_build_start(cfg)
+        asg1 = ASGResolver().resolve_to_ast(parse_to_ast(raw_doc))
+        html1 = render_body(apidoc.on_asg_created(asg=asg1))
+        assert "First version docstring." in html1
+
+        mod_file.write_text('"""Second version docstring."""\n', encoding="utf-8")
+
+        apidoc.on_build_start(cfg)
+        asg2 = ASGResolver().resolve_to_ast(parse_to_ast(raw_doc))
+        html2 = render_body(apidoc.on_asg_created(asg=asg2))
+        assert "Second version docstring." in html2
+        assert "First version docstring." not in html2
+    finally:
+        sys.path.remove(str(tmp_path))
+        apidoc.clear_griffe_cache()
+
+
+def test_apidoc_unified_staleness_and_no_stubs_up_to_date(tmp_path, monkeypatch):
+    """_apidoc_stubs_up_to_date is removed; warm no-op skips stub regen and .py edits invalidate."""
+    import sys
+    from golem.plugins import apidoc
+    from golem.plugins.apidoc import AsciiDocApi
+
+    assert not hasattr(apidoc, "_apidoc_stubs_up_to_date")
+
+    pkg_dir = tmp_path / "unified_pkg"
+    pkg_dir.mkdir()
+    mod_file = pkg_dir / "__init__.py"
+    mod_file.write_text('"""Unified initial docstring."""\n', encoding="utf-8")
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Home\n\nWelcome.", encoding="utf-8")
+    output_dir = tmp_path / "dist"
+
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(output_dir),
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["unified_pkg"],
+        api_output_dir="api",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        ext_inputs = [p.resolve() for p in apidoc.golem_external_inputs(config)]
+        assert mod_file.resolve() in ext_inputs
+
+        # 1. Cold build generates stubs and HTML
+        compiled1 = BuildEngine(config).build_site()
+        out_html = output_dir / "api" / "unified_pkg.html"
+        assert out_html in compiled1
+        assert "Unified initial docstring." in out_html.read_text(encoding="utf-8")
+
+        # 2. Warm no-op build skips stub regeneration completely
+        def _fail_generate(self, package_name, format="macro"):
+            raise AssertionError("generate_package_docs must not run on warm no-op build")
+
+        with monkeypatch.context() as mp:
+            mp.setattr(AsciiDocApi, "generate_package_docs", _fail_generate)
+            compiled2 = BuildEngine(config).build_site()
+        assert compiled2 == []
+
+        # 3. Editing .py triggers unified staleness invalidation and rebuilds HTML
+        mod_file.write_text('"""Unified updated docstring with new content."""\n', encoding="utf-8")
+        compiled3 = BuildEngine(config).build_site()
+        assert out_html in compiled3
+        assert "Unified updated docstring with new content." in out_html.read_text(encoding="utf-8")
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+        apidoc.clear_griffe_cache()
+
+
+def test_apidoc_deleted_py_module_purges_stub_html_and_cache_on_same_build(tmp_path):
+    """Deleting a .py module prunes its stub, unlinks its .html, and purges cache in the same build."""
+    import sys
+    from golem.plugins import apidoc
+
+    pkg_dir = tmp_path / "del_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Del package."""\n', encoding="utf-8")
+    extra_mod = pkg_dir / "extra.py"
+    extra_mod.write_text('"""Extra module."""\n', encoding="utf-8")
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Home\n\nWelcome.", encoding="utf-8")
+    output_dir = tmp_path / "dist"
+
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(output_dir),
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["del_pkg"],
+        api_output_dir="api",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        BuildEngine(config).build_site()
+        extra_stub = content_dir / "api" / "del_pkg" / "extra.adoc"
+        extra_html = output_dir / "api" / "del_pkg" / "extra.html"
+        assert extra_stub.exists()
+        assert extra_html.exists()
+
+        # Delete the .py module and run an incremental build
+        extra_mod.unlink()
+        engine2 = BuildEngine(config)
+        engine2.build_site()
+
+        assert not extra_stub.exists()
+        assert not extra_html.exists()
+        assert str(extra_stub.resolve()) not in engine2.cache.data.get("files", {})
+        assert str(extra_mod.resolve()) not in engine2.cache.data.get("files", {})
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+        apidoc.clear_griffe_cache()

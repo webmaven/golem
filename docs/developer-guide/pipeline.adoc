@@ -14,19 +14,19 @@ Golem operates as a deterministic, compiler-grade document processing pipeline b
 ----
  Source .adoc File
        │
-       ▼ [on_pre_parse hook] ← Plugin text pre-processing (deprecated for macro use)
+       ▼ [0. Build Pre-flight] (on_build_start / on_check_document)
        │
-       ▼ [1. Parse] (asciidoctrine.parse_to_ast / Lark)
+       ▼ [1. Header & Parse] (asciidoctrine.parse_header / parse_to_ast)
  Concrete Syntax Tree (AST)
        │
        ▼ [on_ast_created hook] ← Plugin AST transforms
        │
-       ▼ [2. Resolve] (asciidoctrine.resolve_to_asg / Semantic Analysis)
- Abstract Semantic Graph (ASG Node Dictionary)
+       ▼ [2. Resolve] (ASGResolver.resolve_to_ast / Semantic Analysis)
+ Typed ASG Node Tree (Node)
        │
        ▼ [on_asg_created hook] ← Plugin ASG transforms & macro splicing ★
        │
-       ▼ [3. Render] (asciidoctype.AsciiDoctypeRenderer / Chameleon ZPT)
+       ▼ [3. Render] (asciidoctype.AsciiDoctypeRenderer / ViewProvider / Chameleon ZPT)
  HTML5 Fragment (body_html)
        │
        ▼ [on_post_render hook] ← Plugin HTML post-processing
@@ -39,15 +39,16 @@ Golem operates as a deterministic, compiler-grade document processing pipeline b
 
 == Pipeline Stages
 
-1. *`on_pre_parse`:* Plugins may mutate raw AsciiDoc text before parsing. _Deprecated for macro expansion — use `on_asg_created` instead._
+1. *`on_build_start` & Header Scan:* Runs pre-flight plugin checks (`on_build_start`) and fast header metadata extraction (`asciidoctrine.parse_header()`).
 2. *Lark AST Parsing:* `asciidoctrine` parses raw text into a lossless concrete syntax tree.
-3. *`on_ast_created`:* Plugins may inspect or transform the raw AST before semantic resolution.
+3. *`on_ast_created`:* Plugins may inspect or transform the raw AST (`on_ast_created(ast, doc_path, config, strict)`) before semantic resolution.
 4. *Semantic ASG Resolution:* Resolves document attributes, include directives, callout numbering, cross-references, and footnote indexing into a clean Abstract Semantic Graph (ASG).
-5. *`on_asg_created`:* Plugins may splice, reorder, or augment ASG block nodes — the primary macro expansion site.
-6. *Node Rendering:* `asciidoctype` renders each ASG block using dedicated Chameleon TAL templates.
-7. *`on_post_render`:* Plugins may post-process the final HTML fragment before layout injection.
+5. *`on_asg_created`:* Plugins may splice `ExtensionBlock(kind=...)` or augment ASG block nodes — the primary macro expansion site.
+6. *Node Rendering:* `asciidoctype` renders each ASG block using Chameleon TAL templates (supporting `ViewProvider` derived views and `@asciidoctype.trusted_markup` helpers).
+7. *`on_post_render`:* Plugins may post-process the final HTML (`on_post_render(html_content, doc_path, out_path, config)`) before writing to disk.
 8. *Layout Integration:* Golem injects `title`, `site_title`, `body_html`, `nav_tree`, `nav_html`, `toc_html`, `custom_css`, and `custom_js` into the theme's `skeleton.pt`.
-9. *Fine-Grained Cache Invalidation:* During build planning, Golem triggers the `golem_mark_stale` hook, allowing themes and plugins to selectively invalidate cache for specific templates or document nodes based on metadata.
+9. *Fine-Grained Cache Invalidation:* During build planning, Golem triggers `golem_mark_stale` and tracks `golem_external_inputs` / `golem_template_dirs` / `golem_static_dirs` for selective incremental rebuilds.
+10. *Doctest Execution:* `asciidoctest` executes inline Python doctests natively using `load_module_from_path()` and its built-in docstring fast-path.
 
 == Core Dependencies
 

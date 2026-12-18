@@ -945,13 +945,15 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from asciidoctrine.nodes import ExtensionBlock
 from golem.plugins import hookimpl
 
 if TYPE_CHECKING:
+    from asciidoctrine.nodes import Node
     from golem.config import GolemConfig
-    from golem.model import PageContext
+    from golem.diagnostics import Diagnostic
 
 logger = logging.getLogger("{mod_name}")
 
@@ -967,31 +969,43 @@ def on_build_start(config: GolemConfig) -> None:
 
 
 @hookimpl
-def on_template_context(context: PageContext, doc_path: Path) -> PageContext:
-    """Enrich the template context before Chameleon HTML rendering.
+def on_asg_created(
+    asg: Node,
+    doc_path: Path | None = None,
+    strict: bool = False,
+) -> Node:
+    """Inspect or transform the resolved ASG document before HTML rendering.
 
     [parameters]
-    `context` (PageContext):: Active template context dictionary.
-    `doc_path` (Path):: Path to the source document being compiled.
+    `asg` (Node):: Resolved document ASG node.
+    `doc_path` (Path | None):: Source document path.
+    `strict` (bool):: Whether strict mode is enabled.
 
     [returns]
-    `PageContext`:: Enriched template context.
+    `Node`:: Transformed ASG node.
     """
-    context["{mod_name}_active"] = True
-    return context
+    _ = (doc_path, strict, ExtensionBlock)
+    return asg
 
 
 @hookimpl
-def on_post_render(html_content: str) -> str:
-    """Transform compiled HTML content prior to writing to disk.
+def on_check_document(
+    asg: Node,
+    doc_path: Path,
+    config: GolemConfig,
+) -> list[Diagnostic]:
+    """Emit custom diagnostics during ``golem check``.
 
     [parameters]
-    `html_content` (str):: Rendered HTML document markup.
+    `asg` (Node):: Resolved document ASG node.
+    `doc_path` (Path):: Source document path.
+    `config` (GolemConfig):: Active site configuration.
 
     [returns]
-    `str`:: Transformed HTML markup.
+    `list[Diagnostic]`:: Custom diagnostics for this document.
     """
-    return html_content
+    _ = (asg, doc_path, config)
+    return []
 '''
         try:
             target_file.write_text(template, encoding="utf-8")
@@ -1011,8 +1025,8 @@ To enable this plugin:
 """)
 
 
-def report_engine_diagnostics(engine: BuildEngine, strict: bool = False) -> None:
-    """Print compiler diagnostics for the build engine and fail if strict mode is enabled.
+def report_engine_diagnostics(engine: BuildEngine, strict: bool = False, *, fail_on_error: bool = True) -> None:
+    """Print compiler diagnostics for the build engine and enforce severity policy.
 
     === Examples
 
@@ -1028,17 +1042,23 @@ def report_engine_diagnostics(engine: BuildEngine, strict: bool = False) -> None
 
     [parameters]
     `engine` (BuildEngine):: The build engine containing accumulated diagnostics.
-    `strict` (bool, optional):: Whether to raise an exception on error diagnostics. Defaults to `False`.
+    `strict` (bool, optional):: Whether to treat warning diagnostics as fatal. Defaults to `False`.
+    `fail_on_error` (bool, optional):: Whether to raise on error diagnostics. Defaults to `True`.
 
     [raises]
-    `click.ClickException`:: If `strict` is `True` and one or more diagnostics have error severity.
+    `click.ClickException`:: If `fail_on_error` is `True` and error diagnostics exist, or if `strict` is `True` and warning diagnostics exist.
     """
     if not hasattr(engine, "diagnostics") or not engine.diagnostics:
         return
+    content_dir = getattr(engine, "content_dir", None)
     for diag in engine.diagnostics:
-        click.echo(format_diagnostic(diag), err=True)
-    if strict and any(d.severity == "error" for d in engine.diagnostics):
-        raise click.ClickException("Compilation failed due to build diagnostics in strict mode.")
+        click.echo(format_diagnostic(diag, content_dir=content_dir), err=True)
+    has_errors = any(d.severity == "error" for d in engine.diagnostics)
+    has_warnings = any(d.severity == "warning" for d in engine.diagnostics)
+    if fail_on_error and has_errors:
+        raise click.ClickException("Compilation failed due to build errors.")
+    if strict and has_warnings:
+        raise click.ClickException("Compilation failed due to diagnostic warnings in strict mode.")
 
 
 class _ProgressReporter:
@@ -1100,7 +1120,7 @@ class _ProgressReporter:
     "--strict",
     is_flag=True,
     default=False,
-    help="Fail compilation on syntax errors or parse warnings",
+    help="Run plugin hooks in strict mode while displaying diagnostics in the live overlay",
 )
 @click.option(
     "-v",
@@ -1208,16 +1228,17 @@ def build(config, clean, partial_targets, strict, verbose, quiet, directory=None
             else:
                 click.echo(f"Cache has {len(cache_files)} entries – only rebuilding changed files.")
 
+        effective_strict = bool(strict or golem_config.strict)
         try:
-            compiled = engine.build_site(partial_targets=partial_targets)
+            compiled = engine.build_site(partial_targets=partial_targets, collect_all=True)
             progress_reporter.finish()
         except click.ClickException:
             raise
         except Exception as e:
-            report_engine_diagnostics(engine, strict=strict)
+            report_engine_diagnostics(engine, strict=False, fail_on_error=False)
             raise click.ClickException(f"Compilation Error: {e}")
 
-        report_engine_diagnostics(engine, strict=strict)
+        report_engine_diagnostics(engine, strict=effective_strict, fail_on_error=True)
 
         elapsed = time.perf_counter() - start_time
         if not quiet:
@@ -1276,18 +1297,11 @@ def check(strict: bool, directory: str | None = None, verbose: bool = False) -> 
         if not config_path.exists() and not Path(golem_config.content_dir).exists() and Path("docs").is_dir():
             golem_config.content_dir = "docs"
 
+        effective_strict = bool(strict or golem_config.strict)
         engine = BuildEngine(golem_config)
-        engine.check()
+        engine.check(collect_all=True)
 
-        report_engine_diagnostics(engine, strict=strict)
-
-        has_errors = any(d.severity == "error" for d in engine.diagnostics)
-        has_warnings = any(d.severity == "warning" for d in engine.diagnostics)
-
-        if has_errors:
-            raise click.ClickException("Syntax errors encountered during check.")
-        if strict and has_warnings:
-            raise click.ClickException("Diagnostic warnings encountered during check in strict mode.")
+        report_engine_diagnostics(engine, strict=effective_strict, fail_on_error=True)
 
 
 @main.command()
@@ -1297,7 +1311,7 @@ def check(strict: bool, directory: str | None = None, verbose: bool = False) -> 
     "--strict",
     is_flag=True,
     default=False,
-    help="Fail compilation on syntax errors or parse warnings",
+    help="Run plugin hooks in strict mode while displaying diagnostics in the live overlay",
 )
 @click.option(
     "-C",
@@ -1305,8 +1319,14 @@ def check(strict: bool, directory: str | None = None, verbose: bool = False) -> 
     type=click.Path(file_okay=False, dir_okay=True),
     help="Change working directory before executing",
 )
+@click.option(
+    "--reload-engine",
+    is_flag=True,
+    default=False,
+    help="Restart the dev server when editable golem or asciidoctrine engine files change",
+)
 @click.option("--test-only", is_flag=True, hidden=True, help="Exit immediately for testing")
-def serve(port, host, strict, directory=None, test_only=False):
+def serve(port, host, strict, directory=None, reload_engine=False, test_only=False):
     """
 
     Invoke build and launch a local web server with SSE live reloading.
@@ -1331,7 +1351,30 @@ def serve(port, host, strict, directory=None, test_only=False):
         if test_only:
             return
 
-        from golem.server import LiveReloadServer
+        from golem.server import (
+            ENGINE_RELOAD_ENV,
+            LiveReloadServer,
+            discover_engine_watch_dirs,
+            run_with_engine_reload,
+        )
+
+        if reload_engine and os.environ.get(ENGINE_RELOAD_ENV) != "1":
+            child_cmd = [
+                sys.executable,
+                "-m",
+                "golem.cli",
+                "serve",
+                "--port",
+                str(port),
+                "--host",
+                str(host),
+            ]
+            if strict:
+                child_cmd.append("--strict")
+            if directory is not None:
+                child_cmd.extend(["-C", str(directory)])
+            run_with_engine_reload(child_cmd, watch_dirs=discover_engine_watch_dirs())
+            return
 
         config_path = find_default_config_path()
         if not config_path.exists():
@@ -1353,12 +1396,12 @@ def serve(port, host, strict, directory=None, test_only=False):
         start_time = time.perf_counter()
         engine = BuildEngine(golem_config)
         try:
-            compiled = engine.build_site()
+            compiled = engine.build_site(collect_all=True)
         except Exception as e:
-            report_engine_diagnostics(engine, strict=strict)
+            report_engine_diagnostics(engine, strict=False, fail_on_error=False)
             raise click.ClickException(f"Compilation Error: {e}")
 
-        report_engine_diagnostics(engine, strict=strict)
+        report_engine_diagnostics(engine, strict=False, fail_on_error=False)
 
         elapsed = time.perf_counter() - start_time
         if compiled:
@@ -1372,16 +1415,28 @@ def serve(port, host, strict, directory=None, test_only=False):
             Path(golem_config.templates_dir),
             Path("themes"),
         ]
+        for extra_dir_attr in ("static_dir", "plugins_dir"):
+            extra_dir_val = getattr(golem_config, extra_dir_attr, None)
+            if extra_dir_val:
+                extra_path = Path(extra_dir_val)
+                if extra_path not in watch_directories:
+                    watch_directories.append(extra_path)
+        if hasattr(engine, "pm") and engine.pm and hasattr(engine.pm, "hook"):
+            for dirs in engine.pm.hook.golem_watch_dirs(config=golem_config) or []:
+                for d in dirs or []:
+                    p = Path(d)
+                    if p not in watch_directories:
+                        watch_directories.append(p)
 
         def on_rebuild():
             t0 = time.perf_counter()
             click.echo("Changes detected. Rebuilding static site...")
             try:
-                recompiled = engine.build_site()
+                recompiled = engine.build_site(collect_all=True)
             except Exception:
-                report_engine_diagnostics(engine, strict=strict)
+                report_engine_diagnostics(engine, strict=False, fail_on_error=False)
                 raise
-            report_engine_diagnostics(engine, strict=strict)
+            report_engine_diagnostics(engine, strict=False, fail_on_error=False)
             dt = time.perf_counter() - t0
             if recompiled:
                 p_word = "page" if len(recompiled) == 1 else "pages"

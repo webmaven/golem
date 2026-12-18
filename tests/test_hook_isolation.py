@@ -17,45 +17,12 @@ def _setup_test_engine(tmp_path: Path) -> tuple[BuildEngine, Path]:
     return engine, doc
 
 
-def test_on_pre_parse_exception_isolation_and_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    engine, _ = _setup_test_engine(tmp_path)
-
-    class FailingPlugin:
-        @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            raise ValueError("Pre-parse explosion!")
-
-    class SucceedingPlugin:
-        @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content.replace("Hello World", "Replaced Content")
-
-    engine.pm.register(FailingPlugin(), name="failing_plugin")
-    engine.pm.register(SucceedingPlugin(), name="succeeding_plugin")
-
-    with caplog.at_level(logging.WARNING):
-        compiled = engine.build_site()
-
-    assert len(compiled) == 1
-    out_html = compiled[0].read_text(encoding="utf-8")
-    assert "Replaced Content" in out_html
-
-    # Check warning log for exception
-    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert any(
-        "failing_plugin raised an exception in on_pre_parse for index.adoc: Pre-parse explosion!" in r.message
-        for r in warning_records
-    )
-    # Ensure no multiple-modifiers warning since only one plugin modified content
-    assert not any("Multiple plugins modified raw_content" in r.message for r in warning_records)
-
-
 def test_on_ast_created_exception_isolation(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     engine, _ = _setup_test_engine(tmp_path)
 
     class FailingASTPlugin:
         @hookimpl
-        def on_ast_created(self, ast):
+        def on_ast_created(self, ast, doc_path, config, strict=False):
             raise RuntimeError("AST failure")
 
     engine.pm.register(FailingASTPlugin(), name="failing_ast")
@@ -93,12 +60,12 @@ def test_on_post_render_exception_isolation(tmp_path: Path, caplog: pytest.LogCa
 
     class FailingPostRenderPlugin:
         @hookimpl
-        def on_post_render(self, html_content: str) -> str:
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
             raise RuntimeError("Post-render failure")
 
     class NormalPostRenderPlugin:
         @hookimpl
-        def on_post_render(self, html_content: str) -> str:
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
             return html_content + "<!-- footer -->"
 
     engine.pm.register(FailingPostRenderPlugin(), name="failing_render")
@@ -116,49 +83,18 @@ def test_on_post_render_exception_isolation(tmp_path: Path, caplog: pytest.LogCa
     )
 
 
-def test_multiple_modifiers_warning_on_pre_parse(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    engine, _ = _setup_test_engine(tmp_path)
-
-    class PluginOne:
-        @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content.replace("Hello", "Greetings")
-
-    class PluginTwo:
-        @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content.replace("World", "Universe")
-
-    engine.pm.register(PluginOne(), name="plugin_one")
-    engine.pm.register(PluginTwo(), name="plugin_two")
-
-    with caplog.at_level(logging.WARNING):
-        compiled = engine.build_site()
-
-    assert len(compiled) == 1
-    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
-    conflict_warnings = [
-        r.message
-        for r in warning_records
-        if "Multiple plugins modified raw_content in on_pre_parse for index.adoc" in r.message
-    ]
-    assert len(conflict_warnings) == 1
-    assert "plugin_one" in conflict_warnings[0]
-    assert "plugin_two" in conflict_warnings[0]
-
-
 def test_single_modifier_and_none_return_no_conflict_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     engine, _ = _setup_test_engine(tmp_path)
 
     class ModifyingPlugin:
         @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content.replace("Hello", "Hi")
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
+            return html_content.replace("Hello", "Hi")
 
     class NoOpPlugin:
         @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content  # Unchanged
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
+            return html_content  # Unchanged
 
     class NoneReturnPlugin:
         @hookimpl
@@ -182,12 +118,12 @@ def test_multiple_modifiers_warning_on_post_render(tmp_path: Path, caplog: pytes
 
     class RenderModOne:
         @hookimpl
-        def on_post_render(self, html_content: str) -> str:
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
             return html_content + "<!-- mod1 -->"
 
     class RenderModTwo:
         @hookimpl
-        def on_post_render(self, html_content: str) -> str:
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
             return html_content + "<!-- mod2 -->"
 
     engine.pm.register(RenderModOne(), name="render_one")
@@ -214,12 +150,12 @@ def test_multiple_modifiers_warning_on_ast_created(tmp_path: Path, caplog: pytes
 
     class ASTModOne:
         @hookimpl
-        def on_ast_created(self, ast):
+        def on_ast_created(self, ast, doc_path, config, strict=False):
             return copy.deepcopy(ast)
 
     class ASTModTwo:
         @hookimpl
-        def on_ast_created(self, ast):
+        def on_ast_created(self, ast, doc_path, config, strict=False):
             return copy.deepcopy(ast)
 
     engine.pm.register(ASTModOne(), name="ast_one")
@@ -334,13 +270,13 @@ def test_anonymous_plugin_modifier_labels(tmp_path: Path, caplog: pytest.LogCapt
 
     class AnonymousPluginA:
         @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content.replace("Hello", "Hey")
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
+            return html_content.replace("Hello", "Hey")
 
     class AnonymousPluginB:
         @hookimpl
-        def on_pre_parse(self, raw_content: str) -> str:
-            return raw_content.replace("World", "Earth")
+        def on_post_render(self, html_content: str, doc_path: Path, out_path: Path, config: GolemConfig) -> str:
+            return html_content.replace("World", "Earth")
 
     # Register without explicit name
     engine.pm.register(AnonymousPluginA())
@@ -353,7 +289,7 @@ def test_anonymous_plugin_modifier_labels(tmp_path: Path, caplog: pytest.LogCapt
     conflict_warnings = [
         r.message
         for r in caplog.records
-        if "Multiple plugins modified raw_content in on_pre_parse for index.adoc" in r.message
+        if "Multiple plugins modified html_content in on_post_render for index.adoc" in r.message
     ]
     assert len(conflict_warnings) == 1
 
