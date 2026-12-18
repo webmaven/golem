@@ -153,6 +153,7 @@ def render_body(
         raise TypeError(f"Expected Node or dict, got {type(asg_root).__name__}")
 
     _ensure_section_ids(node_dict)
+    _rewrite_adoc_xrefs(node_dict)
 
     is_default_search_paths = (
         search_paths is None or (len(search_paths) == 1 and Path(search_paths[0]).resolve() == DEFAULT_TEMPLATES_DIR.resolve())
@@ -207,6 +208,28 @@ def render_body(
             rendered_blocks.append("\n".join(fn_parts))
         return "\n".join(rendered_blocks)
     return renderer.render(node_dict)
+
+
+def _rewrite_adoc_xrefs(node: Any) -> None:
+    """Recursively rewrite interdocument ``.adoc`` xref targets to ``.html``.
+
+    Preserves URLs containing ``://`` and any trailing ``#anchor`` fragment.
+    """
+    if isinstance(node, dict):
+        if node.get("name") == "ref" and node.get("variant") == "xref":
+            target = node.get("target")
+            if isinstance(target, str) and "://" not in target:
+                path_part, sep, frag = target.partition("#")
+                if path_part.lower().endswith(".adoc"):
+                    new_path = path_part[:-5] + ".html"
+                    node["target"] = f"{new_path}{sep}{frag}" if sep else new_path
+        for val in node.values():
+            if isinstance(val, (dict, list)):
+                _rewrite_adoc_xrefs(val)
+    elif isinstance(node, list):
+        for item in node:
+            if isinstance(item, (dict, list)):
+                _rewrite_adoc_xrefs(item)
 
 
 def _ensure_section_ids(node: Any) -> None:

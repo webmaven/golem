@@ -826,3 +826,23 @@ y = 2
     html2 = render_body(asg2)
     assert 'id="listing-1"' in html2
     assert 'id="listing-2"' in html2
+
+
+def test_render_body_rewrites_interdocument_adoc_xrefs():
+    """Verify interdocument .adoc xref targets are rewritten to .html."""
+    doc = """
+* xref:tutorials/index.adoc[Tutorials]
+* xref:tutorials/index.adoc#quick-start[Quick Start]
+* xref:../explanation/architecture.adoc[Architecture]
+* xref:#local-id[Local]
+* link:https://example.com/guide.adoc[External]
+"""
+    asg = asciidoctrine.parse_to_asg(doc)
+    html = render_body(asg)
+
+    assert 'href="tutorials/index.html"' in html
+    assert 'href="tutorials/index.html#quick-start"' in html
+    assert 'href="../explanation/architecture.html"' in html
+    assert 'href="#local-id"' in html
+    assert 'href="https://example.com/guide.adoc"' in html
+    assert 'href="tutorials/index.adoc"' not in html
