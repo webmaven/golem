@@ -612,6 +612,80 @@ def on_build_start(config: GolemConfig) -> None:
                 raise
 
 
+def _collect_inventory_entries(config: GolemConfig) -> list[tuple[str, str, str, str]]:
+    """Collect Sphinx ``objects.inv`` entries for all configured ``api_packages``."""
+    from .core.intersphinx import KIND_TO_SPHINX_ROLE
+
+    api_out = getattr(config, "api_output_dir", "api").strip("/")
+    search_paths: list[Path] = []
+    project_root = Path(config.content_dir).parent
+    for candidate in (project_root / "src", project_root):
+        if candidate.is_dir():
+            search_paths.append(candidate)
+
+    entries: list[tuple[str, str, str, str]] = []
+    loader = get_shared_griffe_loader(search_paths=search_paths)
+
+    def _walk(obj: Any, page_uri: str) -> None:
+        if getattr(obj, "is_alias", False):
+            return
+        try:
+            kind_val = getattr(getattr(obj, "kind", None), "value", str(getattr(obj, "kind", "")))
+        except Exception:
+            return
+        role = KIND_TO_SPHINX_ROLE.get(kind_val, "py:obj")
+        fqn = getattr(obj, "path", None) or getattr(obj, "name", "")
+        if fqn:
+            uri = page_uri if kind_val == "module" else f"{page_uri}#{fqn}"
+            entries.append((fqn, role, uri, "-"))
+        for member in (getattr(obj, "members", None) or {}).values():
+            if getattr(member, "is_alias", False):
+                continue
+            name = getattr(member, "name", "")
+            if name.startswith("_") and not (name.startswith("__") and name.endswith("__")):
+                continue
+            try:
+                member_kind = getattr(getattr(member, "kind", None), "value", "")
+            except Exception:
+                continue
+            if member_kind == "module":
+                sub_uri = f"{api_out}/{member.path.replace('.', '/')}.html"
+                _walk(member, sub_uri)
+            else:
+                _walk(member, page_uri)
+
+    for pkg_name in getattr(config, "api_packages", None) or []:
+        try:
+            pkg = loader.load(pkg_name)
+        except Exception:
+            continue
+        pkg_uri = f"{api_out}/{pkg_name.replace('.', '/')}/index.html"
+        _walk(pkg, pkg_uri)
+
+    return entries
+
+
+@hookimpl
+def on_build_finish(config: GolemConfig, result: Any) -> None:
+    """Emit ``<output_dir>/objects.inv`` for downstream intersphinx consumers."""
+    api_packages = getattr(config, "api_packages", None)
+    if not api_packages:
+        return
+    from .core.intersphinx import write_objects_inv
+
+    entries = _collect_inventory_entries(config)
+    if not entries:
+        return
+    project = getattr(config, "site_title", "") or api_packages[0]
+    version = getattr(config, "version", "") or "0.0.0"
+    write_objects_inv(
+        entries,
+        project=project,
+        version=version,
+        output_path=Path(config.output_dir) / "objects.inv",
+    )
+
+
 @hookimpl
 def golem_add_subcommands(cli: click.Group) -> None:
     """Register the 'apidoc' subcommand with the Golem CLI."""

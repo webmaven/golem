@@ -852,3 +852,53 @@ def test_fetch_objects_inv_different_urls_independent_cache(tmp_path, monkeypatc
     assert "OtherClass" in inv2
     # Two cache files
     assert len(list(tmp_path.glob("*.json"))) == 2
+
+
+def test_write_objects_inv_round_trip(tmp_path):
+    """write_objects_inv writes a valid Sphinx v2 inventory readable by parse_objects_inv_file."""
+    from golem.plugins.apidoc.core.intersphinx import write_objects_inv
+
+    dest = tmp_path / "objects.inv"
+    write_objects_inv(
+        [
+            ("mypkg", "py:module", "api/mypkg/index.html", "-"),
+            ("mypkg.Widget", "py:class", "api/mypkg/index.html#mypkg.Widget", "-"),
+            ("mypkg.helper", "py:function", "api/mypkg/index.html#mypkg.helper", "-"),
+        ],
+        project="mypkg",
+        version="0.1.0",
+        output_path=dest,
+    )
+    assert dest.is_file()
+    parsed = parse_objects_inv_file(dest)
+    assert parsed["mypkg"]["type"] == "module"
+    assert parsed["mypkg"]["uri"] == "api/mypkg/index.html"
+    assert parsed["mypkg.Widget"]["type"] == "class"
+    assert parsed["mypkg.helper"]["type"] == "function"
+
+
+def test_on_build_finish_emits_objects_inv(tmp_path):
+    """on_build_finish emits <output_dir>/objects.inv when api_packages is configured."""
+    from golem.config import GolemConfig
+    from golem.plugins.apidoc import on_build_finish
+
+    src_dir = tmp_path / "src" / "samplepkg"
+    src_dir.mkdir(parents=True)
+    (src_dir / "__init__.py").write_text('"""Sample."""\n\nclass Demo:\n    pass\n', encoding="utf-8")
+
+    content_dir = tmp_path / "docs"
+    content_dir.mkdir()
+    out_dir = tmp_path / "dist"
+    out_dir.mkdir()
+
+    cfg_empty = GolemConfig(content_dir=content_dir, output_dir=out_dir, api_packages=[])
+    on_build_finish(cfg_empty, None)
+    assert not (out_dir / "objects.inv").exists()
+
+    cfg = GolemConfig(content_dir=content_dir, output_dir=out_dir, api_packages=["samplepkg"], site_title="Sample")
+    on_build_finish(cfg, None)
+    inv_path = out_dir / "objects.inv"
+    assert inv_path.is_file()
+    parsed = parse_objects_inv_file(inv_path)
+    assert "samplepkg" in parsed
+    assert "samplepkg.Demo" in parsed

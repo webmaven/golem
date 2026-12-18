@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import zlib
+from collections.abc import Iterable
 from pathlib import Path
 
 
@@ -247,3 +248,52 @@ def fetch_objects_inv(
             pass  # cache write failure is non‑fatal
 
     return inventory, None
+
+
+KIND_TO_SPHINX_ROLE: dict[str, str] = {
+    "module": "py:module",
+    "class": "py:class",
+    "exception": "py:exception",
+    "function": "py:function",
+    "method": "py:method",
+    "attribute": "py:attribute",
+    "property": "py:attribute",
+    "data": "py:data",
+}
+
+
+def write_objects_inv(
+    entries: Iterable[tuple[str, str, str, str]],
+    *,
+    project: str,
+    version: str,
+    output_path: str | Path,
+) -> Path:
+    """Write a Sphinx ``objects.inv`` (version 2) inventory file.
+
+    [parameters]
+    `entries` (Iterable[tuple[str, str, str, str]]):: Iterable of ``(name, role, uri, dispname)`` tuples.
+    `project` (str):: Project name for the inventory header.
+    `version` (str):: Project version for the inventory header.
+    `output_path` (str | Path):: Destination path for ``objects.inv``.
+
+    [returns]
+    `Path`:: Resolved path to the written ``objects.inv`` file.
+    """
+    header = (
+        "# Sphinx inventory version 2\n"
+        f"# Project: {project}\n"
+        f"# Version: {version}\n"
+        "# The remainder of this file is compressed using zlib.\n"
+    ).encode("utf-8")
+
+    lines: list[str] = []
+    for name, role, uri, dispname in sorted(set(entries), key=lambda e: (e[0], e[1])):
+        priority = "0" if role == "py:module" else "1"
+        lines.append(f"{name} {role} {priority} {uri} {dispname or '-'}\n")
+
+    compressed = zlib.compress("".join(lines).encode("utf-8"), level=9)
+    dest = Path(output_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(header + compressed)
+    return dest
