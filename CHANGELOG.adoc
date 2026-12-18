@@ -10,7 +10,7 @@ and this project adheres to https://semver.org/spec/v2.0.0.html[Semantic Version
 
 toc::[]
 
-== Unreleased
+== [0.2.0a1] - 2026-12-18
 
 === Added
 
@@ -19,6 +19,7 @@ toc::[]
 * **Unified Diagnostic Pipeline & Rule Codes:** Unified `build`, `check`, and `serve` around one severity contract (`error` always fails `build`/`check` after collecting all diagnostics; `--strict` promotes `warning` to fatal in both `build` and `check`; `serve` surfaces diagnostics in `#golem-error-overlay`), added `Diagnostic.code` rule slugs, captured upstream `asciidoctrine` warnings, replayed cached per-file warnings on incremental builds, and added `[build] ignore_warnings`.
 
 === Changed
+* **Dependencies:** Raised minimum required dependencies to `asciidoctrine>=0.3.0a1`, `asciidocstring>=0.2.0a1`, `asciidoctest>=0.3.0a1`, and `asciidoctype>=0.2.0a1`.
 * **Unified Single `(mtime_ns, size)` Scan for `StalenessTracker` & `apidoc` (Issue pass:[#48]):**
   ** Stored `(st_mtime_ns, st_size)` stat metadata under `file_stats` in `.golem/cache.json` (`BuildCache` / `StalenessTracker`) so unchanged files return their cached SHA-256 without opening or hashing.
   ** Removed `_apidoc_stubs_up_to_date()` and the duplicate pre-build `.py` directory walk from `golem.plugins.apidoc`; wired `api_packages` `.py` inputs through `golem_external_inputs()` and `golem_mark_stale()`.
