@@ -672,11 +672,10 @@ def on_build_finish(config: GolemConfig, result: Any) -> None:
     if not api_packages:
         return
     output_path = Path(config.output_dir) / "objects.inv"
-    compiled_files = getattr(result, "compiled_files", None)
-    if output_path.exists() and compiled_files is not None:
-        api_out = str(getattr(config, "api_output_dir", "api") or "api").strip("/")
-        api_segment = f"/{api_out}/"
-        if not any(api_segment in f"/{Path(p).as_posix().lstrip('/')}" for p in compiled_files):
+    if output_path.exists():
+        inv_mtime = output_path.stat().st_mtime_ns
+        py_files = golem_external_inputs(config)
+        if py_files and all(p.stat().st_mtime_ns <= inv_mtime for p in py_files if p.exists()):
             return
     from .core.intersphinx import write_objects_inv
 
