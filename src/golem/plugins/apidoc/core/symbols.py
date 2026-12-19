@@ -151,17 +151,22 @@ class SymbolsMixin(SourcesMixin):
             return "Type"
         return None
 
-    def _get_intersphinx_base_map(self) -> dict[str, dict[str, str]]:
-        """Build and cache the intersphinx portion of the symbol link map."""
+    def _get_intersphinx_maps(
+        self,
+    ) -> tuple[dict[str, dict[str, str]], dict[tuple[str, str], dict[str, str]]]:
+        """Build and cache intersphinx link maps: (fqn+short map, (top_pkg, short) map)."""
         inv = self.intersphinx_inventory
         inv_key = (id(inv), len(inv))
         cached = getattr(self, "_intersphinx_link_map_cache", None)
         if cached is not None and cached[0] == inv_key:
-            result: dict[str, dict[str, str]] = cached[1]
-            return result
+            return cached[1], cached[2]
 
         base: dict[str, dict[str, str]] = {}
+        pkg_short: dict[tuple[str, str], dict[str, str]] = {}
         for name, info in inv.items():
+            # Restrict Python signature linking to Python domain symbols (skip C-API params, std:doc, etc.).
+            if info.get("domain", "py") != "py":
+                continue
             entry = {
                 "target": info["uri"],
                 "kind": info.get("type", "").capitalize(),
@@ -169,11 +174,21 @@ class SymbolsMixin(SourcesMixin):
             }
             if name not in base:
                 base[name] = entry
-            short_name = name.split(".")[-1]
-            if short_name != name and short_name not in base:
-                base[short_name] = entry
+            parts = name.split(".")
+            short_name = parts[-1]
+            if short_name != name:
+                if short_name not in base:
+                    base[short_name] = entry
+                pkg_key = (parts[0], short_name)
+                if pkg_key not in pkg_short:
+                    pkg_short[pkg_key] = entry
 
-        self._intersphinx_link_map_cache = (inv_key, base)
+        self._intersphinx_link_map_cache = (inv_key, base, pkg_short)
+        return base, pkg_short
+
+    def _get_intersphinx_base_map(self) -> dict[str, dict[str, str]]:
+        """Build and cache the intersphinx portion of the symbol link map."""
+        base, _ = self._get_intersphinx_maps()
         return base
 
     def _build_link_map(self, obj: Any) -> dict[str, dict[str, str]]:
@@ -215,17 +230,43 @@ class SymbolsMixin(SourcesMixin):
         cache_key = (id(module), id(inv), len(inv))
         module_base = mod_cache.get(cache_key)
         if module_base is None:
-            module_base = dict(self._get_intersphinx_base_map())
+            intersphinx_base, pkg_short = self._get_intersphinx_maps()
+            module_base = dict(intersphinx_base)
+            current_top_pkg = current_module_path.split(".")[0] if current_module_path else ""
             if module is not None:
                 for collection in (
                     getattr(module, "classes", None),
                     getattr(module, "functions", None),
                     getattr(module, "attributes", None),
+                    getattr(module, "members", None),
                 ):
                     if not isinstance(collection, dict):
                         continue
                     for name, member in collection.items():
-                        module_base[str(name)] = {
+                        key = str(name)
+                        is_imported = bool(getattr(member, "is_imported", False) or getattr(member, "is_alias", False))
+                        if collection is getattr(module, "members", None) and not is_imported:
+                            continue
+                        if is_imported:
+                            target_path = getattr(member, "target_path", None)
+                            if not target_path:
+                                try:
+                                    target = getattr(member, "target", None)
+                                    target_path = getattr(target, "path", None) if target is not None else None
+                                except Exception:
+                                    target_path = None
+                            if target_path:
+                                target_parts = str(target_path).split(".")
+                                target_top_pkg = target_parts[0]
+                                # External package import: resolve via intersphinx rather than a broken relative HTML path.
+                                if current_top_pkg and target_top_pkg != current_top_pkg:
+                                    ext_entry = intersphinx_base.get(str(target_path)) or pkg_short.get(
+                                        (target_top_pkg, target_parts[-1])
+                                    )
+                                    if ext_entry is not None:
+                                        module_base[key] = ext_entry
+                                    continue
+                        module_base[key] = {
                             "target": SymbolsMixin._link_target(member, current_module_path),
                             "kind": self._kind_label(member),
                             "description": _short_description(member),

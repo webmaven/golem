@@ -930,3 +930,49 @@ def test_load_objects_inv_prefers_local_path_and_absolutizes_uris(tmp_path):
     assert inv["asciidoctrine.Document"]["uri"] == (
         "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#Document"
     )
+
+
+def test_intersphinx_prefers_imported_package_and_skips_non_py_domains():
+    """External imported aliases resolve to their owning package inventory and skip C-API params."""
+    from types import SimpleNamespace
+    from golem.plugins.apidoc.core.symbols import SymbolsMixin
+
+    class _Helper(SymbolsMixin):
+        def __init__(self, inv):
+            self.intersphinx_inventory = inv
+
+    inv = {
+        "PyConfig_SetBytesString.str": {
+            "domain": "c",
+            "type": "functionParam",
+            "uri": "https://docs.python.org/3/c-api/init_config.html#c.PyConfig_SetBytesString",
+            "display": "PyConfig_SetBytesString.str",
+        },
+        "xml.dom.Node": {
+            "domain": "py",
+            "type": "class",
+            "uri": "https://docs.python.org/3/library/xml.dom.html#xml.dom.Node",
+            "display": "xml.dom.Node",
+        },
+        "asciidoctrine.nodes.Node": {
+            "domain": "py",
+            "type": "class",
+            "uri": "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#asciidoctrine.nodes.Node",
+            "display": "asciidoctrine.nodes.Node",
+        },
+    }
+    alias = SimpleNamespace(name="Node", is_alias=True, is_imported=True, target_path="asciidoctrine.Node")
+    mod = SimpleNamespace(
+        path="golem.renderer",
+        classes={},
+        functions={},
+        attributes={},
+        members={"Node": alias},
+    )
+    fn = SimpleNamespace(module=mod, classes={}, functions={}, attributes={})
+
+    link_map = _Helper(inv)._build_link_map(fn)
+    assert "str" not in link_map
+    assert link_map["Node"]["target"] == (
+        "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#asciidoctrine.nodes.Node"
+    )
