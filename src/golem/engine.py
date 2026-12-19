@@ -672,7 +672,7 @@ class BuildEngine:
         2. Identifies stale or modified documents via `staleness_tracker.get_outdated_files()`,
            or resolves the forced compilation targets if `partial_targets` is provided.
         3. Synchronizes static assets into the output directory via `sync_static_assets()`.
-        4. Compiles each outdated document through sequential AST parsing (`asciidoctrine`), ASG semantic resolution (`ASGResolver`), body rendering (`render_body`), navigation and TOC generation, and Chameleon template layout compilation (`PageCompiler`).
+        4. Compiles each outdated document through sequential AST parsing (`asciidoctrine`), ASG semantic resolution (`SemanticResolver`), body rendering (`render_body`), navigation and TOC generation, and Chameleon template layout compilation (`PageCompiler`).
         5. Executes plugin hooks (`on_ast_created`, `on_asg_created`, `on_template_context`, `on_post_render`) across each lifecycle phase.
         6. Writes compiled HTML files to disk and updates the DAG cache via `staleness_tracker.update_cache_for_file()`.
         7. Executes `on_build_finish` after all documents have been compiled and written to disk.

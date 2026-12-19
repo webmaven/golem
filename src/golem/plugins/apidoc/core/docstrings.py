@@ -400,7 +400,7 @@ class DocstringsMixin:
         The block's description-list items already carry the parsed description, so
         they are reused verbatim; the semantic model only contributes the cleaned-up
         type name. This matters: re-parsing the model's flattened description text
-        would cost a full `asciidoctrine.parse_to_ast()` (Earley) pass per entry.
+        would cost a full `asciidoctrine.parse_ast()` (Earley) pass per entry.
 
         `link_map` maps short type/exception names to link targets so return/raise
         type tokens can be rendered as clickable popover triggers (#18).
