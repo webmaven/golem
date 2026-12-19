@@ -128,11 +128,15 @@ Golem enforces a single diagnostic severity contract across `golem build`, `gole
 Every diagnostic carries an optional rule slug (`code`) displayed in brackets (e.g. `Warning in docs/page.adoc:12 [invalid-listing-view]`):
 
 * `syntax-error` — AsciiDoc syntax error during AST parsing.
+* `confinement-error` — Filesystem path confinement violation (`AsciiDocConfinementError`) when an include or resource escapes `base_dir`.
+* `asciidoc-error` — General upstream `asciidoctrine` error (`AsciiDocError`).
 * `compile-error` — General compilation or rendering failure.
 * `unresolved-xref` — Unresolved cross-reference target (`<<target>>`).
 * `resolver-warning` — Semantic resolver warning without a specific target.
 * `invalid-listing-view` — Derived AsciiDoc view (`asg`, `html`, `preview`) requested on a non-AsciiDoc listing block.
 * `deprecated-syntax` — Upstream `asciidoctrine` deprecation or syntax warning.
+* `template-security` — Unsafe Chameleon `structure` expression flagged by `asciidoctype.audit_search_paths()`.
+* `template-syntax` — Chameleon template compilation or TAL syntax error flagged during template auditing.
 * `plugin-hook-error` — Exception raised by a plugin hook (`on_build_start`, `on_ast_created`, `on_asg_created`, `on_check_document`, `on_template_context`, `on_post_render`).
 
 To suppress specific warning codes or warning types in `golem.toml`:

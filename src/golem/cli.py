@@ -945,7 +945,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from asciidoctrine.nodes import ExtensionBlock
 from golem.plugins import hookimpl
@@ -973,6 +973,7 @@ def on_asg_created(
     asg: Node,
     doc_path: Path | None = None,
     strict: bool = False,
+    cache: Any = None,
 ) -> Node:
     """Inspect or transform the resolved ASG document before HTML rendering.
 
@@ -980,11 +981,12 @@ def on_asg_created(
     `asg` (Node):: Resolved document ASG node.
     `doc_path` (Path | None):: Source document path.
     `strict` (bool):: Whether strict mode is enabled.
+    `cache` (Any):: Optional build cache instance for indirect dependencies.
 
     [returns]
     `Node`:: Transformed ASG node.
     """
-    _ = (doc_path, strict, ExtensionBlock)
+    _ = (doc_path, strict, cache, ExtensionBlock)
     return asg
 
 

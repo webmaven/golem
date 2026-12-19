@@ -17,6 +17,7 @@ Plugins implement hooks using the `@hookimpl` decorator from `golem.plugins`:
 from pathlib import Path
 from typing import Any
 import click
+from golem.cache import BuildCache
 from golem.plugins import hookimpl
 
 class MyPlugin:
@@ -36,11 +37,18 @@ class MyPlugin:
         return ast
 
     @hookimpl
-    def on_asg_created(self, asg: Any, doc_path: Path | None = None, strict: bool = False) -> Any:
+    def on_asg_created(
+        self,
+        asg: Any,
+        doc_path: Path | None = None,
+        strict: bool = False,
+        cache: BuildCache | None = None,
+    ) -> Any:
         """Called after semantic ASG resolution on the typed `asciidoctrine.nodes.Node` tree.
 
         `doc_path` is the source file path of the document being compiled, or None
-        for in-memory snippets. This hook is the preferred site for block-level
+        for in-memory snippets. `cache` provides optional access to `BuildCache` for
+        recording indirect dependencies. This hook is the preferred site for block-level
         ASG transformations such as `ExtensionBlock(kind=...)` macro splicing.
         """
         return asg
@@ -146,6 +154,7 @@ You can register any plugin class against a fresh `PluginManager` returned by `g
 [source,python,role="test"]
 ----
 >>> from pathlib import Path
+>>> from asciidoctrine.nodes import Document
 >>> from golem.plugins import get_plugin_manager, hookimpl
 >>> class AstHookPlugin:
 ...     @hookimpl
@@ -153,8 +162,9 @@ You can register any plugin class against a fresh `PluginManager` returned by `g
 ...         return ast
 >>> pm = get_plugin_manager()
 >>> _ = pm.register(AstHookPlugin())
->>> pm.hook.on_ast_created(ast={"name": "document"}, doc_path=Path("doc.adoc"), config=None, strict=False)
-[{'name': 'document'}]
+>>> doc = Document()
+>>> pm.hook.on_ast_created(ast=doc, doc_path=Path("doc.adoc"), config=None, strict=False) == [doc]
+True
 ----
 
 Pre-flight checks implemented via `on_build_start` abort compilation by raising `GolemBuildAbortError`:

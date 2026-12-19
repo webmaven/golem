@@ -678,7 +678,11 @@ class BuildEngine:
         7. Executes `on_build_finish` after all documents have been compiled and written to disk.
 
         [parameters]
-        `partial_targets` (Sequence[Path | str] | None, optional):: Optional sequence of file or directory paths to rebuild without wiping or rebuilding unchanged documents. Defaults to `None`.
+        `partial_targets` (Sequence[Path | str] | None, optional):: Optional sequence of file or
+            directory paths to rebuild without wiping or rebuilding unchanged documents.
+            Defaults to `None`.
+        `collect_all` (bool, optional):: When `True`, continue compiling remaining documents after
+            per-document errors and aggregate all diagnostics. Defaults to `False`.
 
         [returns]
         `list[Path]`:: List of output `Path` objects for all compiled HTML documents.

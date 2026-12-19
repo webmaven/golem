@@ -124,7 +124,7 @@ Golem supports four canonical compilation view channels:
 
 | `asg`
 | `ast`, `json`
-| The parsed Abstract Semantic Graph (ASG) dictionary serialized as formatted, syntax-highlighted JSON (Tab label: *ASG*).
+| The resolved Abstract Semantic Graph (`Node` tree) serialized via `serialize_to_asg()` as formatted, syntax-highlighted JSON (Tab label: *ASG*).
 
 | `html`
 | `rendered-html`, `markup`

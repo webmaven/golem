@@ -159,7 +159,7 @@ flowchart TD
 ....
 
 === 4.1 Phase 1: Native Include Preprocessing & Lark Parsing
-*   **Action:** Executes `asciidoctrine.parse_to_ast(source, base_dir)`.
+*   **Action:** Executes `asciidoctrine.parse_ast(source, base_dir=..., loader=FsLoader(base_dir=..., confined=True))`.
 *   **Include-Tree Tracking:** Since `asciidoctrine` natively includes nested files, Golem bypasses manual file scanning. After Lark completes parsing, Golem extracts `ast.included_files` (pre-sorted absolute paths populated by the preprocessor) to establish inclusion edges in Golem's dependency DAG.
 *   **Plugin Hooks:** Pre-flight checks run via `on_build_start(config: GolemConfig) -> None` before parsing; document metadata headers are extracted cleanly via `asciidoctrine.parse_header()`.
 
@@ -177,8 +177,8 @@ flowchart TD
 
 === 4.4 Phase 4: Semantic Resolution (ASG Generation)
 *   **Action:** Resolves variables, attributes, conditionals, and outline structures.
-*   **Implementation:** Calls `asciidoctrine.resolver.ASGResolver().resolve_to_ast(ast)`. This filters out comment nodes and substitutes attribute variables (e.g. `{site-name}`) with their values while returning a typed `Node` tree.
-*   **Plugin Hooks:** Triggers `on_asg_created(asg: Node, doc_path: Path | None, strict: bool) -> Node` (operating on the resolved typed ASG `Node` tree, e.g. splicing `ExtensionBlock(kind=...)`).
+*   **Implementation:** Calls `asciidoctrine.SemanticResolver(..., loader=loader, base_dir=...).resolve(ast, in_place=True)`. This filters out comment nodes and substitutes attribute variables (e.g. `{site-name}`) with their values while returning a pure typed `Node` tree.
+*   **Plugin Hooks:** Triggers `on_asg_created(asg: Node, doc_path: Path | None, strict: bool, cache: BuildCache | None = None) -> Node` (operating on the resolved typed ASG `Node` tree, e.g. splicing `ExtensionBlock(kind=...)`).
 
 === 4.5 Phase 5: HTML Rendering & Template Layout Assembly
 *   **Action:** Combines fine-grained template rendering and layout framing:
@@ -245,7 +245,8 @@ import pluggy
 import click
 from pathlib import Path
 from typing import Any
-from asciidoctrine.nodes import Document
+from asciidoctrine.nodes import Document, Node
+from golem.cache import BuildCache
 
 hookspec = pluggy.HookspecMarker("golem")
 hookimpl = pluggy.HookimplMarker("golem")
@@ -275,12 +276,13 @@ class GolemSpecs:
     @hookspec
     def on_asg_created(
         self,
-        asg: Any,
+        asg: Node,
         doc_path: Path | None,
         strict: bool,
-    ) -> Any:
+        cache: BuildCache | None = None,
+    ) -> Node:
         """
-        Invoked after ASGResolver.resolve_to_ast() compiles the AST to a typed ASG Node tree.
+        Invoked after SemanticResolver.resolve(ast, in_place=True) compiles the AST to a typed ASG Node tree.
         Allows mutating variables, outlines, and structural layout parameters.
         """
 
@@ -423,31 +425,21 @@ Golem's `GolemRenderer` subclasses `asciidoctype.AsciiDoctypeRenderer`, register
 |===
 
 === 8.2 Footnote Rendering Protocol
-Golem's `HtmlRenderer` collects and resolves footnotes dynamically across each document during traversal:
+During ASG resolution, `SemanticResolver` collects and numbers footnotes onto `asg_root.footnotes: list[FootnoteEntry]`. During body translation, `GolemRenderer` renders inline callouts and `render_body()` emits the trailing bibliography:
 
-1. **Discovery:** When an inline node of type `footnote` containing content is first encountered, Golem assigns it a sequential 1-indexed number.
-2. **Buffering:** It registers the footnote definition (retaining its index, target ID, and inner content nodes) in a document-level `self.footnotes` accumulation buffer.
-3. **In-Text Callout:** It renders a linking superscript callout at the point of definition:
+1. **Resolution:** When an inline `footnote` or `footnoteref` node is resolved, `SemanticResolver` assigns a sequential 1-indexed `index` and registers a `FootnoteEntry(index, id, inlines)` on `asg_root.footnotes: list[FootnoteEntry]`.
+2. **In-Text Callout:** `GolemRenderer` renders each inline footnote/reference via its Chameleon template as a linking superscript callout (`<a id="_footnote_1" href="#_footnotedef_1">1</a>`).
+3. **Subsequent References:** Named references (`footnote:id[]` / `footnoteref:[id]`) resolve to the existing `FootnoteEntry` index and link to `#_footnotedef_{index}`.
+4. **Bibliography Generation:** At the conclusion of `Document` body translation in `render_body()`, Golem iterates `asg_root.footnotes`. If footnotes are present, each entry's `inlines` are rendered through `GolemRenderer` and appended inside `<div id="footnotes">`:
 +
 [source,html]
 ----
-<sup class="golem-footnote-ref" id="_footnote_ref_1"><a href="#_footnote_1">1</a></sup>
-----
-4. **Subsequent References:** When a named footnote reference (`footnoteref:[id]`) is encountered without content, Golem queries the buffer for the existing ID and renders a standard back-link superscript using that node's assigned index.
-5. **Bibliography Generation:** At the conclusion of document body translation, Golem evaluates `self.footnotes`. If footnotes are present, it renders a semantic container and appends it to the bottom of the body HTML:
-+
-[source,html]
-----
-<section class="golem-footnotes" role="doc-endnotes" aria-label="Footnotes">
-  <hr class="golem-footnote-divider" />
-  <ol>
-    <li id="_footnote_1" role="doc-endnote">
-      <span class="golem-footnote-num">1.</span>
-      <span class="golem-footnote-body">This is the footnote content.</span>
-      <a href="#_footnote_ref_1" role="doc-backlink" class="golem-footnote-backlink" title="Jump back to reference">&#x21A9;</a>
-    </li>
-  </ol>
-</section>
+<div id="footnotes">
+  <hr />
+  <div class="footnote" id="_footnotedef_1">
+    <a href="#_footnote_1">1</a>. This is the footnote content.
+  </div>
+</div>
 ----
 
 === 8.3 Slugification Protocol
@@ -641,8 +633,7 @@ The `golem` command-line utility routes user actions using a standard Click-base
 === 11.1 Core Commands
 *   `golem init [--profile=<type>] [--output-dir=<dir>] [-C <dir>]`
     *   Creates a standard directory structure and basic `golem.toml` (or `[tool.golem]` in `pyproject.toml`).
-    *   Profiles: `package` (default, standard library layout), `site` / `book` / `simple` (scaffolds `templates/` and `static/css/custom.css`).
-    *   NOTE: Named profiles `library`, `cli`, `paper`, and `blog` currently map to the generic package or site skeleton. Differentiated scaffolding is tracked in https://github.com/webmaven/golem/issues/9[GitHub issue #9].
+    *   Profiles: `library`, `cli`, `paper`, and `blog` (dedicated project profile templates), plus `package` (default, standard library layout) and `site` / `book` / `simple` (scaffolds `templates/` and `static/css/custom.css`).
 *   `golem new <type> <name> [-C <dir>]`
     *   Generates a structured `.adoc` file with pre-populated header attributes (`:golem-type:`, `:author:`, `:date:`), title, and introduction section.
     *   Example: `golem new post "Hello World"` creates `content/hello-world.adoc`.

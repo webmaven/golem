@@ -158,7 +158,7 @@ class PageCompiler:
 
         import golem
 
-        generator_version = getattr(golem, "__version__", "0.1.0a2")
+        generator_version = getattr(golem, "__version__", "0.2.0a1")
 
         if template_path is not None:
             template = self._get_disk_template(template_path)

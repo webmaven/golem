@@ -49,10 +49,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.14
+      - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
+          python-version: "3.11"
           cache: "pip"
 
       - name: Restore Golem build cache
@@ -133,7 +133,7 @@ Under **Settings > Environment variables**, specify the Python runtime version:
 .Cloudflare Environment Variables
 [source,text]
 ----
-PYTHON_VERSION = 3.14
+PYTHON_VERSION = 3.11
 ----
 
 == 4. GitLab CI/CD Deployment
@@ -145,7 +145,7 @@ For repositories hosted on GitLab, deploy to GitLab Pages using `.gitlab-ci.yml`
 ..gitlab-ci.yml
 [source,yaml]
 ----
-image: python:3.14-slim
+image: python:3.11-slim
 
 pages:
   stage: deploy

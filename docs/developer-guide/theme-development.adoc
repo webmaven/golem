@@ -49,7 +49,7 @@ When rendering `skeleton.pt`, Golem passes a comprehensive set of template varia
 | `title` | `str` | Title of the current document extracted from the top-level AsciiDoc header (`= Document Title`) or front-matter.
 | `site_author` | `str` | Configured site author name or organization (default: `"Anonymous"`).
 | `site_url` | `str \| None` | Base URL of the website if configured (useful for `<link rel="canonical">` tags).
-| `generator_version` | `str` | Active version string of the Golem engine (e.g. `0.1.0a3`).
+| `generator_version` | `str` | Active version string of the Golem engine (e.g. `0.2.0a1`).
 | `body_html` | `str` | Pre-rendered semantic HTML5 content generated from the AsciiDoc document body.
 | `nav_tree` | `list[dict]` | Hierarchical site map data structure containing `{title, url, path, children}` dictionary nodes.
 | `nav_html` | `str` | Pre-rendered semantic HTML5 navigation list (`<nav class="golem-nav">...`).
@@ -90,6 +90,13 @@ Chameleon templates use standard TAL (Template Attribute Language) and METAL (Ma
 * `metal:use-macro="expression"`: Replaces the element and its children with the body of the specified macro.
 * `metal:define-slot="slot_name"`: Designates an extension slot within a macro that child templates can override.
 * `metal:fill-slot="slot_name"`: Provides replacement markup for a designated macro slot when expanding a macro.
+
+=== Phase 8 Node Template Rules & Security Auditing
+
+Component templates (`.html`) rendered by `GolemRenderer` / `asciidoctype` receive a typed `asciidoctrine.nodes.Node` instance as `node` rather than a plain dictionary:
+
+* *Typed Node Access:* Read structural fields directly (`node.blocks`, `node.inlines`, `node.id`, `node.role`, `node.title`, and `node.partition_rows()` on `Table` nodes) and read block/inline metadata via `node.attributes.get(...)`. Do not call `.get()` or dictionary subscripting on `node` itself.
+* *Static Security Auditing:* Golem validates all user, theme, and plugin template search paths at build and renderer initialization time using `asciidoctype.audit_search_paths()`. ZPT syntax errors emit `template-syntax` diagnostics, and unguarded `tal:content="structure ..."` / `tal:replace="structure ..."` expressions emit `template-security` warnings (or errors in strict security mode) unless backed by safe renderer bindings or `@asciidoctype.trusted_markup` methods.
 
 == CSS Theme Custom Properties (`--golem-*`)
 

@@ -10,8 +10,8 @@ Security updates and patches are provided for the following versions of Golem:
 [cols="1,1",options="header"]
 |===
 | Version | Supported
-| `0.1.x` (Alpha) | Yes
-| `< 0.1.0` | No
+| `0.2.x` (Alpha) | Yes
+| `< 0.2.0a1` | No
 |===
 
 == Reporting a Vulnerability

@@ -55,7 +55,8 @@ class GolemConfig:
     `content_dir` (str):: Directory path containing source content files. Defaults to `"content"`.
     `output_dir` (str):: Directory path where compiled static output is generated. Defaults to `"dist"`.
     `theme` (str):: Name of the site theme to apply. Defaults to `"default"`.
-    `templates_dir` (str):: Directory path containing custom Jinja HTML templates. Defaults to `"templates"`.
+    `templates_dir` (str):: Directory path containing custom Chameleon HTML templates.
+        Defaults to `"templates"`.
     `static_dir` (str):: Directory path containing static asset files. Defaults to `"static"`.
     `plugins_dir` (str):: Directory path containing custom plugin definitions. Defaults to `"plugins"`.
     `plugins` (list[str]):: List of enabled plugin module names or paths. Defaults to `[]`.

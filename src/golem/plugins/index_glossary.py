@@ -35,7 +35,7 @@ def _extract_text(node: Any) -> str:
     """Extract and concatenate visible plain text from an AST node or subtree.
 
     [parameters]
-    `node` (Any):: AST/ASG node, string, dictionary, or sequence.
+    `node` (Any):: AST/ASG `Node`, string, or sequence.
 
     [returns]
     `str`:: Extracted plain text string, stripped of leading and trailing whitespace.
@@ -64,7 +64,7 @@ def _is_glossary_list(node: Any) -> bool:
     """Determine whether a description list node represents a glossary.
 
     [parameters]
-    `node` (Any):: DescriptionList AST node or dictionary to inspect.
+    `node` (Any):: `DescriptionList` AST/ASG `Node` to inspect.
 
     [returns]
     `bool`:: True if the node is a description list with a glossary style or role.
@@ -104,7 +104,7 @@ def _extract_definition_list_terms(item: Any) -> list[str]:
     """Extract term strings from a description list item.
 
     [parameters]
-    `item` (Any):: DescriptionListItem node or dictionary.
+    `item` (Any):: `DescriptionListItem` `Node`.
 
     [returns]
     `list[str]`:: List of cleaned term strings.
@@ -141,7 +141,7 @@ def _extract_definition_list_blocks(item: Any) -> str:
     """Extract and format definition text from a description list item.
 
     [parameters]
-    `item` (Any):: DescriptionListItem node or dictionary.
+    `item` (Any):: `DescriptionListItem` `Node`.
 
     [returns]
     `str`:: Combined definition text formatted across paragraphs.

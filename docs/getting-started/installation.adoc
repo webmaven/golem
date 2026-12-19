@@ -5,7 +5,7 @@
 :sectanchors:
 :source-highlighter: highlight.js
 
-Golem requires *Python >= 3.14* and operates with zero Node.js, npm, or external binary dependencies.
+Golem requires *Python >= 3.11* and operates with zero Node.js, npm, or external binary dependencies.
 
 == Standard Installation
 

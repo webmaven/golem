@@ -21,7 +21,8 @@ During site compilation and CLI initialization, hooks execute across discrete pi
 3. AST Transformation (`on_ast_created`)::
    Executed after Lark parses AsciiDoc source into an Abstract Syntax Tree (AST). Plugins mutate or wrap syntax nodes prior to semantic resolution.
 4. ASG Transformation (`on_asg_created`)::
-   Executed after the semantic resolver transforms the AST into an Abstract Semantic Graph (ASG) dictionary. Plugins mutate semantic nodes, table metadata, or document attributes.
+   Executed after the semantic resolver transforms the AST into a resolved Document (Node)
+   tree. Plugins mutate semantic nodes, table metadata, or document attributes.
 5. Template Context Enrichment (`on_template_context`)::
    Executed sequentially per document prior to Chameleon layout compilation. Plugins inject or mutate variables in the template context dictionary.
 6. Layout Compilation & Post-Render (`on_post_render`)::
@@ -164,11 +165,18 @@ class GolemSpecs:
     [source,python]
     ----
     from pathlib import Path
+    from golem.cache import BuildCache
     from golem.plugins import hookimpl
 
     class CustomPlugin:
         @hookimpl
-        def on_asg_created(self, asg, doc_path: Path, strict: bool = False):
+        def on_asg_created(
+            self,
+            asg,
+            doc_path: Path | None = None,
+            strict: bool = False,
+            cache: BuildCache | None = None,
+        ):
             return asg
     ----
 
@@ -236,10 +244,15 @@ class GolemSpecs:
         [source,python]
         ----
         from asciidoctrine.nodes import Document, Node
+        from golem.cache import BuildCache
         from golem.plugins import hookimpl
 
         @hookimpl
-        def on_asg_created(asg: Node, strict: bool = False) -> Node:
+        def on_asg_created(
+            asg: Node,
+            strict: bool = False,
+            cache: BuildCache | None = None,
+        ) -> Node:
             # Modify ASG node in-place or return transformed Node
             return asg
         ----

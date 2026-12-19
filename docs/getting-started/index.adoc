@@ -6,7 +6,7 @@
 
 Welcome to Golem. This section walks you through setting up your environment, installing the `golem-docs` package, and building your first documentation site from scratch.
 
-Golem requires *Python >= 3.14* and operates with zero Node.js, npm, or external binary dependencies. A standard `pip install` is all you need.
+Golem requires *Python >= 3.11* and operates with zero Node.js, npm, or external binary dependencies. A standard `pip install` is all you need.
 
 == Topics in this Section
 
