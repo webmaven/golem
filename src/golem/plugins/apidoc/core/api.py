@@ -222,13 +222,13 @@ class AsciiDocApi(MembersMixin):
         including an ``index.adoc`` entry.
         """
 
-        from .intersphinx import fetch_objects_inv
-
         # Load intersphinx inventories
         intersphinx_inventory: dict[str, dict[str, str]] = {}
         if intersphinx_mapping:
-            for name, (url, _local_path) in intersphinx_mapping.items():
-                inventory, error = fetch_objects_inv(url, cache_dir=Path.cwd() / ".golem" / "cache" / "intersphinx")
+            from .intersphinx import load_objects_inv
+
+            for name, (url, local_path) in intersphinx_mapping.items():
+                inventory, error = load_objects_inv(url, local_path, cache_dir=Path.cwd() / ".golem" / "cache" / "intersphinx")
                 if inventory:
                     intersphinx_inventory.update(inventory)
         self.intersphinx_inventory.update(intersphinx_inventory)

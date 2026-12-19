@@ -499,11 +499,12 @@ def _generate_apidoc_stubs(config: GolemConfig) -> list[Path]:
     intersphinx_inventory: dict[str, dict[str, str]] = {}
     intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
     if intersphinx_mapping:
-        intersphinx_cache_dir = Path(config.content_dir).parent / ".golem" / "cache" / "intersphinx"
-        from .core.intersphinx import fetch_objects_inv
+        project_root = Path(config.content_dir).parent
+        intersphinx_cache_dir = project_root / ".golem" / "cache" / "intersphinx"
+        from .core.intersphinx import load_objects_inv
 
-        for _name, (url, _local_path) in intersphinx_mapping.items():
-            inventory, _error = fetch_objects_inv(url, cache_dir=intersphinx_cache_dir)
+        for _name, (url, local_path) in intersphinx_mapping.items():
+            inventory, _error = load_objects_inv(url, local_path, cache_dir=intersphinx_cache_dir, base_dir=project_root)
             if inventory:
                 intersphinx_inventory.update(inventory)
     api.intersphinx_inventory.update(intersphinx_inventory)
@@ -734,11 +735,12 @@ def golem_add_subcommands(cli: click.Group) -> None:
         intersphinx_inventory: dict[str, dict[str, str]] = {}
         intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
         if intersphinx_mapping:
-            intersphinx_cache_dir = Path(config.content_dir).parent / ".golem" / "cache" / "intersphinx"
-            from .core.intersphinx import fetch_objects_inv
+            project_root = Path(config.content_dir).parent
+            intersphinx_cache_dir = project_root / ".golem" / "cache" / "intersphinx"
+            from .core.intersphinx import load_objects_inv
 
-            for _name, (url, _local_path) in intersphinx_mapping.items():
-                inventory, _error = fetch_objects_inv(url, cache_dir=intersphinx_cache_dir)
+            for _name, (url, local_path) in intersphinx_mapping.items():
+                inventory, _error = load_objects_inv(url, local_path, cache_dir=intersphinx_cache_dir, base_dir=project_root)
                 if inventory:
                     intersphinx_inventory.update(inventory)
         api.intersphinx_inventory.update(intersphinx_inventory)

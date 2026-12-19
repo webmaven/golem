@@ -902,3 +902,31 @@ def test_on_build_finish_emits_objects_inv(tmp_path):
     parsed = parse_objects_inv_file(inv_path)
     assert "samplepkg" in parsed
     assert "samplepkg.Demo" in parsed
+
+
+def test_load_objects_inv_prefers_local_path_and_absolutizes_uris(tmp_path):
+    """load_objects_inv reads local_path when present and prefixes relative URIs with url."""
+    from golem.plugins.apidoc.core.intersphinx import load_objects_inv, write_objects_inv
+
+    sibling_dist = tmp_path / "sibling" / "dist"
+    sibling_dist.mkdir(parents=True)
+    inv_file = sibling_dist / "objects.inv"
+    write_objects_inv(
+        [("asciidoctrine.Document", "py:class", "api/asciidoctrine/nodes.html#Document", "-")],
+        project="AsciiDoctrine",
+        version="0.3.0a1",
+        output_path=inv_file,
+    )
+
+    project_root = tmp_path / "consumer"
+    project_root.mkdir()
+    inv, err = load_objects_inv(
+        "https://webmaven.github.io/asciidoctrine/",
+        "../sibling/dist/objects.inv",
+        cache_dir=project_root / ".cache",
+        base_dir=project_root,
+    )
+    assert err is None
+    assert inv["asciidoctrine.Document"]["uri"] == (
+        "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#Document"
+    )

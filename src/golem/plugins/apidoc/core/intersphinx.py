@@ -101,6 +101,48 @@ def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
     return result_map
 
 
+def _absolutize_inventory_uris(inventory: dict[str, dict[str, str]], url: str) -> None:
+    """Resolve relative inventory URIs in *inventory* against *url* in-place."""
+    if not inventory:
+        return
+    base_url = url.rstrip("/")
+    if base_url.endswith("/objects.inv"):
+        base_url = base_url[: -len("/objects.inv")]
+    for info in inventory.values():
+        uri = info.get("uri", "")
+        if not uri or uri.startswith(("http://", "https://")):
+            continue
+        if uri.startswith("/"):
+            from urllib.parse import urlparse
+
+            parsed = urlparse(base_url)
+            info["uri"] = f"{parsed.scheme}://{parsed.netloc}{uri}"
+        else:
+            info["uri"] = base_url + "/" + uri
+
+
+def load_objects_inv(
+    url: str,
+    local_path: str | Path | None,
+    cache_dir: Path | str,
+    *,
+    base_dir: Path | None = None,
+    timeout: int = 30,
+    cache_ttl: int = 86400,
+) -> tuple[dict[str, dict[str, str]], str | None]:
+    """Load an ``objects.inv`` inventory from *local_path* if present, else fetch *url*."""
+    if local_path:
+        candidate = Path(local_path)
+        if not candidate.is_absolute() and base_dir is not None:
+            candidate = (base_dir / candidate).resolve()
+        if candidate.is_file():
+            inventory = parse_objects_inv_file(candidate)
+            if inventory:
+                _absolutize_inventory_uris(inventory, url)
+                return inventory, None
+    return fetch_objects_inv(url, cache_dir=cache_dir, timeout=timeout, cache_ttl=cache_ttl)
+
+
 def parse_objects_inv_file(path: str | Path) -> dict[str, dict[str, str]]:
     """Parse an ``objects.inv`` file from disk.
 
@@ -210,31 +252,7 @@ def fetch_objects_inv(
 
     # Prefix relative URIs with the base URL so they become absolute URLs
     # that can be used directly as link targets in generated HTML.
-    # Sphinx objects.inv URIs are typically relative paths like
-    # "library/pathlib.html#pathlib.Path" which would otherwise render
-    # as broken local links instead of external links.
-    if inventory:
-        base_url = url.rstrip("/")
-        # Strip a trailing "/objects.inv" if the configured base URL already
-        # includes it — we want the documentation site root, not the inventory file.
-        if base_url.endswith("/objects.inv"):
-            base_url = base_url[: -len("/objects.inv")]
-        for name, info in inventory.items():
-            uri = info.get("uri", "")
-            if not uri:
-                continue
-            if uri.startswith(("http://", "https://")):
-                # Already absolute — use as-is.
-                continue
-            if uri.startswith("/"):
-                # Absolute path — extract origin from base_url.
-                from urllib.parse import urlparse
-
-                parsed = urlparse(base_url)
-                info["uri"] = f"{parsed.scheme}://{parsed.netloc}{uri}"
-            else:
-                # Relative path — join with base URL.
-                info["uri"] = base_url + "/" + uri
+    _absolutize_inventory_uris(inventory, url)
 
     # ------------------------------------------------------------------
     # Persist to disk cache
