@@ -394,7 +394,12 @@ class BuildEngine:
     def _parse_ast_capturing_warnings(self, content: str, doc_path: Path) -> tuple[Document, list[Diagnostic]]:
         """Parse AsciiDoc content into an AST while capturing upstream parser warnings."""
         captured_diags: list[Diagnostic] = []
-        loader = FsLoader(base_dir=self.content_dir, confined=True)
+        confinement_root = (
+            self.config_path.parent.resolve()
+            if self.config_path.exists() and self.content_dir.is_relative_to(self.config_path.parent.resolve())
+            else self.content_dir
+        )
+        loader = FsLoader(base_dir=confinement_root, confined=True)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader)
@@ -517,7 +522,12 @@ class BuildEngine:
             current_file_id = doc_path.resolve().relative_to(self.content_dir).as_posix()
         except ValueError:
             current_file_id = doc_path.name
-        loader = FsLoader(base_dir=self.content_dir, confined=True)
+        confinement_root = (
+            self.config_path.parent.resolve()
+            if self.config_path.exists() and self.content_dir.is_relative_to(self.config_path.parent.resolve())
+            else self.content_dir
+        )
+        loader = FsLoader(base_dir=confinement_root, confined=True)
         resolver = SemanticResolver(
             catalog=self._workspace_catalog,
             current_file_id=current_file_id,
