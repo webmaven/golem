@@ -5,8 +5,8 @@ import re
 import sys
 
 import asciidoctrine
+from asciidoctrine import SemanticResolver
 from asciidoctrine.nodes import DiscreteHeading, Section
-from asciidoctrine.resolver import ASGResolver
 from golem.plugins import apidoc
 from golem.renderer import render_body
 
@@ -65,8 +65,8 @@ class Worker:
 
 golem.apidoc::sample_worker_pkg.Worker[]
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast, in_place=True)
         transformed = apidoc.on_asg_created(asg=asg)
 
         # 1. Assert ASG nodes have absolute-level set correctly
@@ -86,7 +86,7 @@ golem.apidoc::sample_worker_pkg.Worker[]
             None,
         )
         assert class_sec is not None, "Class section not found in ASG"
-        assert getattr(class_sec, "absolute_level", None) == 2 or class_sec.to_dict().get("absolute-level") == 2, (
+        assert getattr(class_sec, "absolute_level", None) == 2, (
             f"Expected class absolute-level=2, got {getattr(class_sec, 'absolute_level', None)}"
         )
 
@@ -104,7 +104,7 @@ golem.apidoc::sample_worker_pkg.Worker[]
             None,
         )
         assert method_sec is not None, "Method section not found in ASG"
-        assert getattr(method_sec, "absolute_level", None) == 3 or method_sec.to_dict().get("absolute-level") == 3, (
+        assert getattr(method_sec, "absolute_level", None) == 3, (
             f"Expected method absolute-level=3, got {getattr(method_sec, 'absolute_level', None)}"
         )
 
@@ -122,7 +122,7 @@ golem.apidoc::sample_worker_pkg.Worker[]
             None,
         )
         assert attr_sec is not None, "Attributes section not found in ASG"
-        assert getattr(attr_sec, "absolute_level", None) == 3 or attr_sec.to_dict().get("absolute-level") == 3, (
+        assert getattr(attr_sec, "absolute_level", None) == 3, (
             f"Expected attributes absolute-level=3, got {getattr(attr_sec, 'absolute_level', None)}"
         )
 
@@ -174,8 +174,8 @@ def compute_metrics(dataset: str) -> dict[str, int]:
 
 golem.apidoc::sample_fn_pkg.compute_metrics[]
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast, in_place=True)
         transformed = apidoc.on_asg_created(asg=asg)
 
         sections = _find_all_sections(transformed)
@@ -192,7 +192,7 @@ golem.apidoc::sample_fn_pkg.compute_metrics[]
             None,
         )
         assert func_sec is not None, "Function section not found in ASG"
-        assert getattr(func_sec, "absolute_level", None) == 2 or func_sec.to_dict().get("absolute-level") == 2, (
+        assert getattr(func_sec, "absolute_level", None) == 2, (
             f"Expected function absolute-level=2, got {getattr(func_sec, 'absolute_level', None)}"
         )
 
@@ -244,8 +244,8 @@ class Service:
 
 golem.apidoc::sample_offset_pkg.Service[heading_level_offset=1]
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast, in_place=True)
         transformed = apidoc.on_asg_created(asg=asg)
 
         sections = _find_all_sections(transformed)
@@ -263,7 +263,7 @@ golem.apidoc::sample_offset_pkg.Service[heading_level_offset=1]
         )
         assert class_sec is not None
         # With offset 1, class absolute_level is 2 + 1 = 3
-        assert getattr(class_sec, "absolute_level", None) == 3 or class_sec.to_dict().get("absolute-level") == 3
+        assert getattr(class_sec, "absolute_level", None) == 3
 
         method_sec = next(
             (
@@ -279,7 +279,7 @@ golem.apidoc::sample_offset_pkg.Service[heading_level_offset=1]
         )
         assert method_sec is not None
         # With offset 1, method absolute_level is 3 + 1 = 4
-        assert getattr(method_sec, "absolute_level", None) == 4 or method_sec.to_dict().get("absolute-level") == 4
+        assert getattr(method_sec, "absolute_level", None) == 4
 
         html = render_body(transformed)
         assert re.search(r"<h3[^>]*>.*Service.*</h3>", html)
@@ -315,8 +315,8 @@ class AppController:
 
 golem.apidoc::sample_wcag_pkg.AppController[]
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast, in_place=True)
         transformed = apidoc.on_asg_created(asg=asg)
         html = render_body(transformed)
 
@@ -344,8 +344,8 @@ def test_standard_sections_unaffected():
 
 ==== Level 3
 """
-    ast = asciidoctrine.parse_to_ast(raw_doc)
-    asg = ASGResolver().resolve_to_ast(ast)
+    ast = asciidoctrine.parse_ast(raw_doc)
+    asg = SemanticResolver().resolve(ast, in_place=True)
     html = render_body(asg)
 
     assert re.search(r"<h2[^>]*>Level 1</h2>", html)

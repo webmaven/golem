@@ -1,6 +1,7 @@
 from pathlib import Path
 import asciidoctrine
-from asciidoctrine.resolver import ASGResolver
+from asciidoctrine import SemanticResolver
+from asciidoctrine.nodes import Admonition, Document, Listing, Paragraph, Section, Text, Title
 from golem.renderer import GolemRenderer, render_body, generate_toc_html
 
 
@@ -16,7 +17,7 @@ import sys
 print(sys.version)
 ----
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert "This is a premier paragraph with <strong>bold</strong> text" in html
     assert '<pre class="highlight python"><code class="language-python">' in html
@@ -31,7 +32,7 @@ def test_html_listing_escaping():
 html = compiler.compile_page("Developer Guide", "<p>Content goes here</p>", "")
 ----
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html_output = render_body(asg)
     # The literal '<p>' should be safely escaped in HTML rendering to '&lt;p&gt;'
     assert "&lt;p&gt;Content goes here&lt;/p&gt;" in html_output
@@ -42,7 +43,7 @@ def test_no_text_corruption():
     adoc_source = """
 This is a standard text with 2 * 3 = 6 and a variable_name inside.
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert "2 * 3 = 6" in html
     assert "variable_name" in html
@@ -60,7 +61,7 @@ This is a paragraph with *bold*, _italic_, and normal text.
 
 Another paragraph in the subsection.
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert "<h2>First Heading</h2>" in html
     assert "<h3>Sub Heading</h3>" in html
@@ -92,7 +93,7 @@ x = 1
 ----
 ****
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     renderer = GolemRenderer(search_paths=[DEFAULT_TEMPLATES_DIR])
     html = renderer.render(asg)
 
@@ -115,7 +116,7 @@ This is a note admonition with *bold* emphasis.
 Danger ahead!
 ====
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert "admonitionblock note" in html
     assert "This is a note admonition with <strong>bold</strong> emphasis." in html
@@ -133,7 +134,7 @@ def greet(name): # <1>
 <1> Define function
 <2> Print formatted greeting
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<pre class="highlight python"><code class="language-python">' in html
     assert 'data-value="1"' in html
@@ -152,7 +153,7 @@ def test_render_lists_and_checkboxes():
 . First item
 . Second item
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<ul class="checklist">' in html or "<ul" in html
     assert "Task one" in html
@@ -167,7 +168,7 @@ Term 1:: Definition for term 1
 Term 2::
 Definition for term 2 with *bold*.
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<dl class="dlist">' in html
     assert "<dt>Term 1</dt>" in html
@@ -185,7 +186,7 @@ def test_render_tables():
 | Row 2 Col 1 | Row 2 Col 2
 |===
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<table class="tableblock"' in html
     assert "<td" in html
@@ -207,7 +208,7 @@ def test_render_tables_scroll_container():
 | Row 2 Col 1 | Row 2 Col 2
 |===
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<div class="table-scroll"><table class="tableblock"' in html, "table must be wrapped in .table-scroll (B5)"
     assert "</table></div>" in html, ".table-scroll must close after the table (B5)"
@@ -219,7 +220,7 @@ def test_render_stem_math():
     adoc_source = """
 This is an equation: stem:[E = mc^2]
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<span class="stem">' in html
     assert '<math xmlns="http://www.w3.org/1998/Math/MathML">' in html
@@ -230,7 +231,7 @@ def test_render_footnotes():
     adoc_source = """
 A statement with a footnote. footnote:[This is footnote content.]
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<sup class="footnote"' in html
     assert '<div id="footnotes">' in html
@@ -241,12 +242,12 @@ def test_render_body_search_paths_override(tmp_path):
     # Create custom paragraph.html template in search_paths
     custom_tpl = tmp_path / "paragraph.html"
     custom_tpl.write_text(
-        '<p class="golem-custom"><tal:block tal:repeat="inline node.get(\'inlines\', [])" tal:replace="structure renderer.render(inline, ctx)" /></p>',
+        '<p class="golem-custom"><tal:block tal:repeat="inline node.inlines" tal:replace="structure renderer.render(inline, ctx)" /></p>',
         encoding="utf-8",
     )
 
     adoc_source = "Custom template override test."
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg, search_paths=[tmp_path])
     assert '<p class="golem-custom">Custom template override test.</p>' in html
 
@@ -292,7 +293,7 @@ More content.
 == Second Section
 End content.
 """
-    asg = asciidoctrine.parse_to_asg(adoc)
+    asg = asciidoctrine.parse(adoc)
     toc_asg_html = generate_toc_html(asg)
     assert '<nav class="toc">' in toc_asg_html
     assert '<a href="#first-section">First Section</a>' in toc_asg_html
@@ -303,15 +304,14 @@ End content.
 def test_collect_node_types():
     from golem.renderer import collect_node_types
 
-    asg = {
-        "name": "document",
-        "blocks": [
-            {"name": "section", "title": [{"name": "text", "value": "Sec 1"}]},
-            {"name": "listing", "language": "python", "value": "print(1)"},
-            {"name": "admonition", "style": "NOTE", "blocks": [{"name": "paragraph", "value": "note text"}]},
-        ],
-    }
-    types = collect_node_types(asg)
+    doc = Document(
+        blocks=[
+            Section(level=1, title=Title(inlines=[Text("Sec 1")])),
+            Listing(inlines=[Text("print(1)")], attributes={"language": "python"}),
+            Admonition(variant="note", blocks=[Paragraph(inlines=[Text("note text")])]),
+        ]
+    )
+    types = collect_node_types(doc)
     assert "document" in types
     assert "section" in types
     assert "listing" in types
@@ -357,7 +357,7 @@ title = "My Site"
 count = 42
 ----
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert '<pre class="highlight toml"><code class="language-toml">' in html
     assert (
@@ -372,7 +372,7 @@ def test_render_body_unknown_language_fallback():
 raw unhighlighted code
 ----
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
     html = render_body(asg)
     assert "raw unhighlighted code" in html
     assert '<pre class="highlight unknownlang">' in html
@@ -386,7 +386,7 @@ def test_render_body_custom_highlighter():
 x = 1
 ----
 """
-    asg = asciidoctrine.parse_to_asg(adoc_source)
+    asg = asciidoctrine.parse(adoc_source)
 
     def custom_highlighter(code: str, lang: str):
         return f'<pre class="custom-{lang}">{code.strip()}</pre>'
@@ -396,17 +396,15 @@ x = 1
 
 
 def test_extract_plain_text_no_duplication():
-    from asciidoctrine import extract_plain_text
-
     adoc_source = """= Document Title
 
 == Section Heading
 
 === Sub Section
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
-    assert extract_plain_text(ast.blocks[0].title) == "Section Heading"
-    assert extract_plain_text(ast.blocks[0].blocks[0].title) == "Sub Section"
+    ast = asciidoctrine.parse_ast(adoc_source)
+    assert ast.blocks[0].title.plain_text == "Section Heading"
+    assert ast.blocks[0].blocks[0].title.plain_text == "Sub Section"
 
 
 def test_toc_html_no_duplicate_titles():
@@ -424,7 +422,7 @@ def test_toc_html_no_duplicate_titles():
 
 === Fixed
 """
-    ast = asciidoctrine.parse_to_ast(adoc_source)
+    ast = asciidoctrine.parse_ast(adoc_source)
     toc_html = generate_toc_html(ast)
     assert '<li class="toc-item level-1"><a href="#unreleased">Unreleased</a>' in toc_html
     assert '<li class="toc-item level-2"><a href="#added">Added</a></li>' in toc_html
@@ -435,16 +433,11 @@ def test_toc_html_no_duplicate_titles():
 
 def test_render_listing_header_structure():
     """Verify listing rendering generates semantic listing-header with title, badges, and copy button."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "title": "sample.py",
-        "value": "print('hello')",
-        "attributes": {
-            "language": "python",
-            "role": "test shared",
-        },
-    }
+    asg = Listing(
+        inlines=[Text("print('hello')")],
+        attributes={"language": "python", "role": "test shared"},
+    )
+    asg.title = "sample.py"
     html = render_body(asg)
     assert '<figure class="listingblock"' in html
     assert '<header class="listing-header">' in html
@@ -457,7 +450,7 @@ def test_render_listing_header_structure():
 
 def test_listing_copy_button_markup():
     """Verify listing copy button contains accessible aria-label and icon-copy class."""
-    asg = {"name": "listing", "type": "block", "value": "x = 1", "attributes": {"language": "python"}}
+    asg = Listing(inlines=[Text("x = 1")], attributes={"language": "python"})
     html = render_body(asg)
     assert 'aria-label="Copy code to clipboard"' in html
     assert 'class="icon-copy"' in html
@@ -465,16 +458,14 @@ def test_listing_copy_button_markup():
 
 def test_listing_role_attribute_sanitization():
     """Verify malformed and malicious role attributes are sanitized to safe CSS class tokens."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "title": "secure.py",
-        "value": "x = 1",
-        "attributes": {
+    asg = Listing(
+        inlines=[Text("x = 1")],
+        attributes={
             "language": "python",
             "role": 'valid-role safe_role_1 test" onclick="alert(1)" <script>bad</script>',
         },
-    }
+    )
+    asg.title = "secure.py"
     html = render_body(asg)
     assert 'class="badge badge-valid-role"' in html
     assert 'class="badge badge-safe_role_1"' in html
@@ -488,11 +479,10 @@ def test_golem_renderer_get_listing_roles():
     from golem.renderer import GolemRenderer
 
     renderer = GolemRenderer()
-    node = {
-        "attributes": {
-            "role": 'good-badge bad/badge! other$tag" test_1',
-        }
-    }
+    node = Listing(
+        inlines=[Text("x = 1")],
+        attributes={"role": 'good-badge bad/badge! other$tag" test_1'},
+    )
     roles = renderer.get_listing_roles(node)
     assert "good-badge" in roles
     assert "test_1" in roles
@@ -516,12 +506,10 @@ def test_copy_button_falls_back_to_source_pane():
 
 def test_role_badge_sanitizes_class_names():
     """Verify role names with special characters do not produce injected class attributes."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "value": "x",
-        "attributes": {"language": "python", "role": 'evil" class="injected'},
-    }
+    asg = Listing(
+        inlines=[Text("x")],
+        attributes={"language": "python", "role": 'evil" class="injected'},
+    )
     html = render_body(asg)
     assert 'class="injected"' not in html
     assert "badge-evil" not in html or 'badge-evil" class="injected"' not in html
@@ -534,7 +522,7 @@ def test_render_dot_ordered_lists():
 . First item
 . Second item
 """
-    asg2 = asciidoctrine.parse_to_asg(doc2)
+    asg2 = asciidoctrine.parse(doc2)
     html2 = render_body(asg2)
     assert '<ol class="olist">' in html2
     assert "<li>First item</li>" in html2
@@ -546,7 +534,7 @@ def test_render_dot_ordered_lists():
 . Item 2
 . Item 3
 """
-    asg3 = asciidoctrine.parse_to_asg(doc3)
+    asg3 = asciidoctrine.parse(doc3)
     html3 = render_body(asg3)
     assert '<ol class="olist">' in html3
     assert "<li>Item 1</li>" in html3
@@ -560,7 +548,7 @@ def test_render_dot_ordered_lists():
 . Gamma
 . Delta
 """
-    asg4 = asciidoctrine.parse_to_asg(doc4)
+    asg4 = asciidoctrine.parse(doc4)
     html4 = render_body(asg4)
     assert '<ol class="olist">' in html4
     assert "<li>Alpha</li>" in html4
@@ -577,7 +565,7 @@ def test_render_dot_ordered_list_with_title():
 . Oranges
 . Bananas
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert '<ol class="olist">' in html
     # Shopping List title is lost at the parser level due to the grammar quirk
@@ -594,7 +582,7 @@ def test_render_dot_ordered_list_formatted_items():
 . _Italic_ item
 . `code` item
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert '<ol class="olist">' in html
     assert "<strong>Bold</strong> item" in html
@@ -607,7 +595,7 @@ def test_render_dot_ordered_list_single_item():
     doc = """
 . Only one item
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert '<ol class="olist">' in html
     assert "<li>Only one item</li>" in html
@@ -633,7 +621,7 @@ x = 1
 | 1 | 2
 |===
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert "Important Note" in html
     assert "Code Sample" in html
@@ -650,7 +638,7 @@ def test_render_table_column_widths():
 | A | B | C
 |===
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert "<colgroup>" in html
     assert '<col style="width: 25%;" />' in html
@@ -668,7 +656,7 @@ def test_render_table_horizontal_alignments():
 | Left Cell | Center Cell | Right Cell
 |===
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert '<th class="halign-left' in html
     assert '<th class="halign-center' in html
@@ -686,7 +674,7 @@ def test_render_table_vertical_alignments():
 | Bottom Cell | Middle Cell | Top Cell
 |===
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert "valign-bottom" in html
     assert "valign-middle" in html
@@ -710,7 +698,7 @@ def test_render_table_cell_alignment_override():
             )
         ]
     )
-    asg = ASGResolver().resolve(doc)
+    asg = SemanticResolver().resolve(doc, in_place=True)
     html = render_body(asg)
     assert 'class="halign-right valign-bottom"' in html
     assert 'class="halign-left valign-top"' in html
@@ -726,7 +714,7 @@ def test_render_table_caption_title():
 | Alice | Admin
 |===
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
     assert '<caption class="title">User Roster</caption>' in html
 
@@ -766,7 +754,7 @@ def test_render_body_reuses_cached_renderer(monkeypatch):
 
     monkeypatch.setattr(renderer_mod.GolemRenderer, "__init__", spy_init)
 
-    asg = {"name": "paragraph", "type": "block", "inlines": [{"name": "text", "value": "test"}]}
+    asg = Paragraph(inlines=[Text("test")])
     renderer_mod.render_body(asg)
     renderer_mod.render_body(asg)
 
@@ -782,7 +770,7 @@ def test_render_body_with_path_search_paths(tmp_path: Path):
         encoding="utf-8",
     )
 
-    ast = asciidoctrine.parse_to_ast("Hello custom templates.")
+    ast = asciidoctrine.parse_ast("Hello custom templates.")
     html = render_body(ast, search_paths=[custom_tpl_dir])
     assert '<p class="custom-p">' in html
 
@@ -797,7 +785,7 @@ def test_render_body_with_path_search_paths(tmp_path: Path):
     tuple_html = render_body(ast, search_paths=(str(custom_tpl_dir),))
     assert '<p class="custom-p">' in tuple_html
 
-    dot_list_ast = asciidoctrine.parse_to_ast(". Item 1\n. Item 2")
+    dot_list_ast = asciidoctrine.parse_ast(". Item 1\n. Item 2")
     dot_html = render_body(dot_list_ast, search_paths=[custom_tpl_dir])
     assert '<ol class="olist">' in dot_html
     assert "<li>Item 1</li>" in dot_html
@@ -817,12 +805,12 @@ x = 1
 y = 2
 ----
 """
-    asg1 = asciidoctrine.parse_to_asg(doc)
+    asg1 = asciidoctrine.parse(doc)
     html1 = render_body(asg1)
     assert 'id="listing-1"' in html1
     assert 'id="listing-2"' in html1
 
-    asg2 = asciidoctrine.parse_to_asg(doc)
+    asg2 = asciidoctrine.parse(doc)
     html2 = render_body(asg2)
     assert 'id="listing-1"' in html2
     assert 'id="listing-2"' in html2
@@ -837,7 +825,7 @@ def test_render_body_rewrites_interdocument_adoc_xrefs():
 * xref:#local-id[Local]
 * link:https://example.com/guide.adoc[External]
 """
-    asg = asciidoctrine.parse_to_asg(doc)
+    asg = asciidoctrine.parse(doc)
     html = render_body(asg)
 
     assert 'href="tutorials/index.html"' in html
@@ -846,3 +834,31 @@ def test_render_body_rewrites_interdocument_adoc_xrefs():
     assert 'href="#local-id"' in html
     assert 'href="https://example.com/guide.adoc"' in html
     assert 'href="tutorials/index.adoc"' not in html
+
+
+def test_golem_renderer_strict_flags_and_context_static_url_prefix(tmp_path: Path):
+    """Verify GolemRenderer honors strict_security/strict_nodes and passes static_url_prefix via context."""
+    import pytest
+    import asciidoctype
+
+    tpl_dir = tmp_path / "tpls"
+    tpl_dir.mkdir()
+    (tpl_dir / "paragraph.html").write_text(
+        "<p data-prefix=\"${ctx.get('static_url_prefix')}\">${node.plain_text}</p>",
+        encoding="utf-8",
+    )
+
+    doc = asciidoctrine.parse("Hello.")
+    html = render_body(
+        doc,
+        search_paths=[tpl_dir],
+        strict_security=True,
+        strict_nodes=False,
+        context={"static_url_prefix": "/assets/"},
+    )
+    assert 'data-prefix="/assets/"' in html
+
+    unknown = Paragraph(inlines=[Text("x")])
+    unknown.name = "custom_unregistered_node"
+    with pytest.raises(asciidoctype.AsciiDoctypeRenderingError):
+        render_body(unknown, strict_nodes=True)

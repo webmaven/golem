@@ -169,31 +169,18 @@ def test_cli_serve_reload_engine_invokes_supervisor(tmp_path: Path, monkeypatch)
 
 
 def test_check_listing_views_warns_on_non_asciidoc_derived_views() -> None:
+    from asciidoctrine import SourceSpan
+    from asciidoctrine.nodes import Document, Listing, Text
     from golem.views import check_listing_views
 
-    asg = {
-        "name": "document",
-        "blocks": [
-            {
-                "name": "listing",
-                "language": "python",
-                "attributes": {"render": "source,preview"},
-                "location": [{"line": 12, "col": 1}],
-            },
-            {
-                "name": "listing",
-                "language": "asciidoc",
-                "attributes": {"render": "source,asg,html,preview"},
-                "location": [{"line": 20, "col": 1}],
-            },
-            {
-                "name": "listing",
-                "language": "python",
-                "attributes": {},
-                "location": [{"line": 30, "col": 1}],
-            },
-        ],
-    }
+    l1 = Listing(inlines=[Text("x = 1")], attributes={"language": "python", "render": "source,preview"})
+    l1.location = SourceSpan(start_line=12, start_col=1, end_line=14, end_col=4)
+    l2 = Listing(inlines=[Text("NOTE: ok")], attributes={"language": "asciidoc", "render": "source,asg,html,preview"})
+    l2.location = SourceSpan(start_line=20, start_col=1, end_line=22, end_col=4)
+    l3 = Listing(inlines=[Text("y = 2")], attributes={"language": "python"})
+    l3.location = SourceSpan(start_line=30, start_col=1, end_line=32, end_col=4)
+    asg = Document(blocks=[l1, l2, l3])
+
     diags = check_listing_views(asg, "docs/about/showcase.adoc")
     assert len(diags) == 1
     assert diags[0].severity == "warning"

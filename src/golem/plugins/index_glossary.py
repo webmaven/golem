@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 import asciidoctrine
-from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import DescriptionList, IndexTerm
 from golem.model import AsgVisitor, GlossaryEntry, Node, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
@@ -45,7 +44,20 @@ def _extract_text(node: Any) -> str:
         return ""
     if isinstance(node, str):
         return node.strip()
-    return extract_plain_text(node).strip()
+    if isinstance(node, Node):
+        return node.plain_text.strip()
+    if isinstance(node, dict):
+        if "value" in node and isinstance(node["value"], str):
+            return node["value"].strip()
+        parts: list[str] = []
+        for key in ("inlines", "terms", "blocks", "children"):
+            child = node.get(key)
+            if isinstance(child, list):
+                parts.append("".join(_extract_text(c) for c in child))
+        return "".join(parts).strip()
+    if isinstance(node, (list, tuple)):
+        return "".join(_extract_text(item) for item in node).strip()
+    return ""
 
 
 def _is_glossary_list(node: Any) -> bool:
@@ -501,7 +513,7 @@ def _file_has_index_terms(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "indexterm:" not in content and "((" not in content:
             return False
-        doc = asciidoctrine.parse_to_ast(content)
+        doc = asciidoctrine.parse_ast(content)
         visitor = AsgCollectorVisitor(index_entries={})
         visitor.visit(doc)
         return bool(visitor.index_entries)
@@ -524,7 +536,7 @@ def _file_has_glossary_definitions(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "[glossary]" not in content and "glossary" not in content.lower():
             return False
-        doc = asciidoctrine.parse_to_ast(content)
+        doc = asciidoctrine.parse_ast(content)
         visitor = AsgCollectorVisitor(glossary_entries={})
         visitor.visit(doc)
         return bool(visitor.glossary_entries)

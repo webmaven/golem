@@ -15,7 +15,6 @@ from typing import Any, Literal, cast
 from collections.abc import Sequence
 
 from asciidocstring import SECTION_ALIASES, classify_section_title
-from asciidoctrine import extract_plain_text
 from asciidoctrine.nodes import Node
 from asciidoctrine.serializer import serialize_to_asciidoc
 
@@ -110,9 +109,10 @@ def _node_text(node: Any) -> str:
     """Return the plain text carried by any node, descending into children."""
     if isinstance(node, str):
         return node
-    res = extract_plain_text(node)
-    if res:
-        return res
+    if isinstance(node, Node):
+        res = node.plain_text
+        if res:
+            return res
     value = getattr(node, "value", None)
     if isinstance(value, str):
         return value

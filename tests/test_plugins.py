@@ -558,7 +558,7 @@ def test_golem_specs_p1_contracts(tmp_path):
     plugin_tpls = tmp_path / "plugin_tpls"
     plugin_tpls.mkdir()
     (plugin_tpls / "paragraph.html").write_text(
-        "<p class=\"plugin-p\" tal:content=\"renderer.extract_plain_text(node) if hasattr(renderer, 'extract_plain_text') else ctx['extract_plain_text'](node)\" />",
+        '<p class="plugin-p" tal:content="node.plain_text" />',
         encoding="utf-8",
     )
 
@@ -653,3 +653,13 @@ def test_engine_check_invokes_on_check_document(tmp_path):
 
     diags = engine.check()
     assert any(d.message == "Custom check warning" and d.severity == "warning" for d in diags)
+
+
+def test_golem_specs_on_asg_created_declares_cache() -> None:
+    """Verify GolemSpecs.on_asg_created declares cache: BuildCache | None = None explicitly."""
+    import inspect
+    from golem.plugins import GolemSpecs
+
+    sig = inspect.signature(GolemSpecs.on_asg_created)
+    assert "cache" in sig.parameters
+    assert sig.parameters["cache"].default is None

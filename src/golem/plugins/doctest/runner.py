@@ -2,12 +2,23 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 import click
 
-from asciidoctest import AsciiDocTestFailure, extract_and_run_docstring_tests
-from asciidoctest.parser import parse_adoc_tests
-from asciidoctest.runner import run_test_blocks
+from asciidoctest import (
+    AsciiDocTestFailure,
+    ExecutionMode,
+    TestSuiteResult,
+    extract_blocks,
+    run_blocks,
+    run_docstrings,
+)
+
+
+def _normalize_mode(mode: str) -> ExecutionMode:
+    if mode == "eager":
+        return "eager"
+    return "explicit"
 
 
 def run_adoc_file(
@@ -35,8 +46,9 @@ def run_adoc_file(
     except Exception as e:
         return 0, 1, [f"Failed to read {file_path}: {e}"]
 
+    exec_mode = _normalize_mode(mode)
     try:
-        blocks = parse_adoc_tests(content, mode=mode)
+        blocks = extract_blocks(content, mode=exec_mode, base_dir=file_path.parent)
     except Exception as e:
         return 0, 1, [f"[{file_path}] AsciiDoc parse error: {e}"]
 
@@ -50,7 +62,9 @@ def run_adoc_file(
     if split_sections:
         sections_map: dict[Any, list[Any]] = {}
         for block in blocks:
-            sec_id = (getattr(block, "attributes", None) or {}).get("__section_id__")
+            sec_id = getattr(block, "section_id", None)
+            if sec_id is None:
+                sec_id = (getattr(block, "attributes", None) or {}).get("__section_id__")
             sections_map.setdefault(sec_id, []).append(block)
 
         total_passed = 0
@@ -63,8 +77,12 @@ def run_adoc_file(
                 "__name__": "__main__",
             }
             try:
-                run_test_blocks(sec_blocks, sec_globals)
-                total_passed += len(sec_blocks)
+                res: TestSuiteResult = run_blocks(sec_blocks, globs=sec_globals)
+                total_passed += res.passed
+                total_failed += res.failed
+                if not res.ok:
+                    for detail in res.failures:
+                        errors.append(f"[{file_path}] {detail.message}")
             except AsciiDocTestFailure as e:
                 total_failed += 1
                 errors.append(f"[{file_path}] {e}")
@@ -76,28 +94,40 @@ def run_adoc_file(
 
     shared_globals: dict[str, Any] = {"__file__": str(file_path.resolve()), "__name__": "__main__"}
     try:
-        run_test_blocks(blocks, shared_globals)
-        return len(blocks), 0, []
+        res = run_blocks(blocks, globs=shared_globals)
+        errors = [f"[{file_path}] {detail.message}" for detail in res.failures] if not res.ok else []
+        return res.passed, res.failed, errors
     except AsciiDocTestFailure as e:
         return 0, 1, [f"[{file_path}] {e}"]
     except Exception as e:
         return 0, 1, [f"[{file_path}] Unexpected error: {e}"]
 
 
-def run_docstring_tests(source_target: Path | str, mode: str = "explicit") -> tuple[int, int, list[str]]:
+def run_docstring_tests(
+    source_target: Path | str,
+    mode: str = "explicit",
+    fail_fast: bool = False,
+) -> tuple[int, int, list[str]]:
     """Extract and execute AsciiDoc docstring tests from a Python file, directory, or module.
 
     Parameters:
         source_target (Path | str): Python file, directory, or module to extract tests from.
         mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
+        fail_fast (bool): Whether to stop on the first failure.
     Returns:
         tuple[int, int, list[str]]: (passed_count, failed_count, error_messages)
     """
+    exec_mode = _normalize_mode(mode)
     try:
-        stats = extract_and_run_docstring_tests(source_target, mode=mode)
-        passed = stats.get("passed", 0)
-        failed = stats.get("failed", 0)
-        return passed, failed, []
+        res: TestSuiteResult = run_docstrings(cast(Path | str, source_target), mode=exec_mode, fail_fast=fail_fast)
+        errors: list[str] = []
+        if not res.ok:
+            for detail in res.failures:
+                if detail.name and detail.name not in detail.message:
+                    errors.append(f"{detail.name}: {detail.message}")
+                else:
+                    errors.append(detail.message)
+        return res.passed, res.failed, errors
     except AsciiDocTestFailure as e:
         return 0, 1, [str(e)]
     except Exception as e:
@@ -127,7 +157,7 @@ def run_path(
 
     if target.is_file():
         if target.suffix == ".py":
-            return run_docstring_tests(target, mode=mode)
+            return run_docstring_tests(target, mode=mode, fail_fast=fail_fast)
         return run_adoc_file(
             target,
             mode=mode,
@@ -156,7 +186,7 @@ def run_path(
                 break
 
         for py_file in py_files:
-            passed, failed, errors = run_docstring_tests(py_file, mode=mode)
+            passed, failed, errors = run_docstring_tests(py_file, mode=mode, fail_fast=fail_fast)
             total_passed += passed
             total_failed += failed
             all_errors.extend(errors)
@@ -195,7 +225,7 @@ def run_all(
     all_errors: list[str] = []
 
     if source:
-        passed, failed, errors = run_docstring_tests(source, mode=mode)
+        passed, failed, errors = run_docstring_tests(source, mode=mode, fail_fast=fail_fast)
         total_passed += passed
         total_failed += failed
         all_errors.extend(errors)
@@ -215,7 +245,7 @@ def run_all(
             p_path = Path(path)
             if p_path.is_file():
                 if p_path.suffix == ".py":
-                    passed, failed, errors = run_docstring_tests(p_path, mode=mode)
+                    passed, failed, errors = run_docstring_tests(p_path, mode=mode, fail_fast=fail_fast)
                 else:
                     passed, failed, errors = run_adoc_file(
                         p_path,

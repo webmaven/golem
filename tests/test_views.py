@@ -6,6 +6,7 @@ import subprocess
 import sys
 from typing import Any
 
+from asciidoctrine.nodes import Listing, Text
 from golem.renderer import render_body
 from golem.views import (
     extract_listing_views,
@@ -44,53 +45,41 @@ def test_views_module_has_no_import_of_renderer() -> None:
 
 def test_extract_listing_views_explicit_renderer() -> None:
     """Verify extract_listing_views works with explicit renderer parameter."""
-    node = {
-        "name": "listing",
-        "value": "WARNING: Caution advised.",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,preview",
-        },
-    }
+    node = Listing(
+        inlines=[Text("WARNING: Caution advised.")],
+        attributes={"language": "asciidoc", "render": "source,preview"},
+    )
     views = extract_listing_views(node, renderer=render_body)
     assert len(views) == 2
-    assert views[0]["id"] == "source"
-    assert views[1]["id"] == "preview"
-    assert "admonitionblock warning" in views[1]["content"]
+    assert views[0].id == "source"
+    assert views[1].id == "preview"
+    assert "admonitionblock warning" in views[1].content
 
 
 def test_extract_listing_views_explicit_renderer_func() -> None:
     """Verify extract_listing_views works with explicit renderer_func parameter."""
-    node = {
-        "name": "listing",
-        "value": "TIP: Pro tip here.",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,html",
-        },
-    }
+    node = Listing(
+        inlines=[Text("TIP: Pro tip here.")],
+        attributes={"language": "asciidoc", "render": "source,html"},
+    )
     views = extract_listing_views(node, renderer_func=render_body)
     assert len(views) == 2
-    assert views[0]["id"] == "source"
-    assert views[1]["id"] == "html"
-    assert "admonitionblock tip" in views[1]["content"]
+    assert views[0].id == "source"
+    assert views[1].id == "html"
+    assert "admonitionblock tip" in views[1].content
 
 
 def test_extract_listing_views_fallback_without_renderer() -> None:
     """Verify extract_listing_views falls back cleanly when no renderer is passed."""
-    node = {
-        "name": "listing",
-        "value": "NOTE: Fallback test.",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,preview",
-        },
-    }
+    node = Listing(
+        inlines=[Text("NOTE: Fallback test.")],
+        attributes={"language": "asciidoc", "render": "source,preview"},
+    )
     views = extract_listing_views(node, renderer=None, renderer_func=None)
     assert len(views) == 2
-    assert views[0]["id"] == "source"
-    assert views[1]["id"] == "preview"
-    assert '<div class="rendered-preview">' in views[1]["content"]
+    assert views[0].id == "source"
+    assert views[1].id == "preview"
+    assert '<div class="rendered-preview">' in views[1].content
 
 
 def test_custom_body_renderer_protocol_compliance() -> None:
@@ -99,32 +88,23 @@ def test_custom_body_renderer_protocol_compliance() -> None:
     def custom_renderer(asg_root: Any, search_paths: Any = None, highlighter: Any = None) -> str:
         return '<div class="custom-render">Custom Output</div>'
 
-    node = {
-        "name": "listing",
-        "value": "custom listing text",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "preview",
-        },
-    }
+    node = Listing(
+        inlines=[Text("custom listing text")],
+        attributes={"language": "asciidoc", "render": "preview"},
+    )
     views = extract_listing_views(node, renderer=custom_renderer)
     assert len(views) == 1
-    assert views[0]["id"] == "preview"
-    assert '<div class="custom-render">Custom Output</div>' in views[0]["content"]
+    assert views[0].id == "preview"
+    assert '<div class="custom-render">Custom Output</div>' in views[0].content
 
 
 def test_derived_view_tabs_compile_and_render_full_cycle() -> None:
     """Verify full compilation and rendering of derived view tabs without circular warnings."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "title": "Admonition Example",
-        "value": "NOTE: Testing full cycle tabs.",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,asg,html,preview",
-        },
-    }
+    asg = Listing(
+        inlines=[Text("NOTE: Testing full cycle tabs.")],
+        attributes={"language": "asciidoc", "render": "source,asg,html,preview"},
+    )
+    asg.title = "Admonition Example"
     html = render_body(asg)
     assert 'class="listingblock multi-view"' in html
     assert 'role="tablist"' in html
@@ -137,21 +117,14 @@ def test_derived_view_tabs_compile_and_render_full_cycle() -> None:
 
 
 def test_extract_listing_views_with_inlines_fallback() -> None:
-    """Verify extract_listing_views extracts code_text from inlines when value is None."""
-    node = {
-        "name": "listing",
-        "value": None,
-        "inlines": [
-            {"name": "text", "value": "NOTE: Extracted from inlines."},
-        ],
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,preview",
-        },
-    }
+    """Verify extract_listing_views extracts code_text from inlines."""
+    node = Listing(
+        inlines=[Text("NOTE: Extracted from inlines.")],
+        attributes={"language": "asciidoc", "render": "source,preview"},
+    )
     views = extract_listing_views(node, renderer=render_body)
     assert len(views) == 2
-    assert "Extracted from inlines" in views[0]["content"]
+    assert "Extracted from inlines" in views[0].content
 
 
 def test_parse_views_attribute() -> None:
@@ -165,9 +138,9 @@ def test_generate_asciidoc_views_with_explicit_renderer() -> None:
     """Verify generate_asciidoc_views accepts explicit renderer without circular imports."""
     views = generate_asciidoc_views("NOTE: Generated note.", ["source", "preview"], renderer=render_body)
     assert len(views) == 2
-    assert views[0]["id"] == "source"
-    assert views[1]["id"] == "preview"
-    assert "admonitionblock note" in views[1]["content"]
+    assert views[0].id == "source"
+    assert views[1].id == "preview"
+    assert "admonitionblock note" in views[1].content
 
 
 def test_extract_listing_views_preserves_indentation() -> None:
@@ -178,34 +151,32 @@ def test_extract_listing_views_preserves_indentation() -> None:
         "        stale = self.get_stale()\n"
         "        return [f for f in stale]\n"
     )
-    node = {
-        "name": "listing",
-        "value": code,
-        "attributes": {
-            "language": "python",
-            "render": "source",
-        },
-    }
+    node = Listing(
+        inlines=[Text(code)],
+        attributes={"language": "python", "render": "source"},
+    )
     views = extract_listing_views(node)
     assert len(views) == 1
-    content = views[0]["content"]
+    content = views[0].content
     assert "    def compile_all" in content or "    <span" in content or '<span class="w">    </span>' in content
     assert "        stale" in content or "        <span" in content or '<span class="w">        </span>' in content
 
 
 def test_views_uses_parse_to_asg_without_legacy_shims() -> None:
-    """Verify golem.views delegates directly to asciidoctrine.parse_to_asg without ASGResolver or to_dict shims."""
+    """Verify golem.views delegates directly to asciidoctrine.parse and serialize_to_asg without legacy shims."""
     import inspect
     import golem.views
 
     src = inspect.getsource(golem.views)
-    assert "parse_to_asg" in src
+    assert "parse(" in src
+    assert "serialize_to_asg" in src
     assert "ASGResolver" not in src
+    assert "safe_mode=" not in src
     assert 'hasattr(asg_obj, "to_dict")' not in src
     assert "type: ignore[import-untyped]" not in src
 
     snippet = ":pkg: golem\n\nWelcome to *{pkg}*.\n"
     views = generate_asciidoc_views(snippet, ["asg", "preview"], renderer=render_body)
     assert len(views) == 2
-    assert "Welcome to" in views[1]["content"]
-    assert "<strong>golem</strong>" in views[1]["content"]
+    assert "Welcome to" in views[1].content
+    assert "<strong>golem</strong>" in views[1].content

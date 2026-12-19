@@ -210,7 +210,13 @@ class GolemSpecs:
         return ast
 
     @hookspec
-    def on_asg_created(self, asg: Node, doc_path: Path | None, strict: bool) -> Node:
+    def on_asg_created(
+        self,
+        asg: Node,
+        doc_path: Path | None,
+        strict: bool,
+        cache: BuildCache | None = None,
+    ) -> Node:
         """Intercept and transform the Abstract Semantic Graph (ASG) Node after resolution.
 
         Executed after the semantic resolver converts the AST into a structured Document node.
@@ -220,6 +226,7 @@ class GolemSpecs:
         [parameters]
         `asg` (Node):: Semantic graph Node representing the document containing resolved blocks, metadata, and attributes.
         `doc_path` (Path | None, optional):: Optional Path to the document being compiled.
+        `cache` (BuildCache | None, optional):: Optional BuildCache instance for recording indirect dependencies.
         `strict` (bool, optional):: When True, raise on transformation failures instead of
             degrading with a warning. Defaults to False.
 

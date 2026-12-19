@@ -13,9 +13,14 @@ from pathlib import Path
 import re
 from typing import Any
 
-from asciidoctrine import AsciiDocSyntaxError
+from asciidoctrine import (
+    AsciiDocConfinementError,
+    AsciiDocDiagnostic,
+    AsciiDocError,
+    AsciiDocSyntaxError,
+)
 
-__all__ = ["AsciiDocSyntaxError", "Diagnostic", "format_diagnostic"]
+__all__ = ["AsciiDocConfinementError", "AsciiDocError", "AsciiDocSyntaxError", "Diagnostic", "format_diagnostic"]
 
 
 def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | None = None) -> str:
@@ -186,7 +191,15 @@ class Diagnostic:
             getattr(exc, "offset", getattr(exc, "col_offset", None)),
         )
         context = getattr(exc, "context", None)
-        resolved_code = code or ("syntax-error" if isinstance(exc, AsciiDocSyntaxError) else "compile-error")
+        if isinstance(exc, AsciiDocConfinementError):
+            default_code = "confinement-error"
+        elif isinstance(exc, AsciiDocSyntaxError):
+            default_code = "syntax-error"
+        elif isinstance(exc, AsciiDocError):
+            default_code = "asciidoc-error"
+        else:
+            default_code = "compile-error"
+        resolved_code = code or default_code
 
         if (line is None or column is None) and msg:
             m_coord = re.search(r"(?:line\s*|:)(\d+)(?:,\s*col(?:umn)?\s*|:)(\d+)", str(exc), re.IGNORECASE)
@@ -215,25 +228,14 @@ class Diagnostic:
     @classmethod
     def from_resolver_warning(
         cls,
-        warning: Any,
+        warning: AsciiDocDiagnostic,
         file: str | Path | None = None,
         content: str | None = None,
     ) -> Diagnostic:
-        """Construct a Diagnostic from an ASGResolver warning dictionary or object."""
-
-        def _get_val(obj: Any, key: str, default: Any = None) -> Any:
-            if hasattr(obj, "get") and callable(getattr(obj, "get", None)):
-                try:
-                    val = obj.get(key)
-                    if val is not None:
-                        return val
-                except Exception:
-                    pass
-            return getattr(obj, key, default)
-
-        line = _get_val(warning, "line")
-        column = _get_val(warning, "column")
-        target = _get_val(warning, "target")
+        """Construct a Diagnostic from a typed AsciiDocDiagnostic."""
+        line = warning.line
+        column = warning.column
+        target = warning.target
         if (line is None or column is None) and content and target:
             for idx, line_str in enumerate(content.splitlines(), start=1):
                 if target in line_str:
@@ -242,19 +244,17 @@ class Diagnostic:
                     column = col_idx + 1 if col_idx != -1 else 1
                     break
 
-        warn_file = _get_val(warning, "file", "")
-        target_file = str(file or warn_file or "")
-        target_val = _get_val(warning, "target")
-        resolved_code = str(_get_val(warning, "code") or ("unresolved-xref" if target_val else "resolver-warning"))
+        target_file = str(file or warning.file or "")
+        resolved_code = str(warning.code or ("unresolved-xref" if target else "resolver-warning"))
+        severity = str(warning.severity or "warning")
 
         return cls(
             file=target_file,
             line=line,
             column=column,
-            message=str(_get_val(warning, "message", "Resolver warning")),
-            severity="warning",
-            error_type=str(_get_val(warning, "type", "ResolverWarning")),
-            context=_get_val(warning, "context"),
+            message=str(warning.message or "Resolver warning"),
+            severity=severity,
+            error_type=type(warning).__name__,
             code=resolved_code,
         )
 

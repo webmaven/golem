@@ -529,14 +529,14 @@ def test_engine_error_interception_permissive_mode(tmp_path, monkeypatch):
 
     import asciidoctrine
 
-    orig_parse = asciidoctrine.parse_to_ast
+    orig_parse = asciidoctrine.parse_ast
 
-    def mock_parse(text, base_dir=None):
+    def mock_parse(text, base_dir=None, **kwargs):
         if "Broken text" in text:
             raise ValueError("AsciiDoc syntax parse error simulated")
-        return orig_parse(text, base_dir=base_dir)
+        return orig_parse(text, base_dir=base_dir, **kwargs)
 
-    monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
+    monkeypatch.setattr(asciidoctrine, "parse_ast", mock_parse)
 
     compiled = engine.build_site()
     # In permissive mode, valid page is built and broken page error is intercepted
@@ -564,10 +564,10 @@ def test_engine_error_interception_strict_mode(tmp_path, monkeypatch):
 
     import asciidoctrine
 
-    def mock_parse(text, base_dir=None):
+    def mock_parse(text, base_dir=None, **kwargs):
         raise ValueError("Fatal syntax error in strict mode")
 
-    monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
+    monkeypatch.setattr(asciidoctrine, "parse_ast", mock_parse)
 
     with pytest.raises(ValueError, match="Fatal syntax error in strict mode"):
         engine.build_site()
@@ -1049,7 +1049,7 @@ def test_theme_template_fine_grained_invalidation(tmp_path, monkeypatch):
     doc2.write_text("= Doc 2\n\nJust simple text paragraphs.\n", encoding="utf-8")
 
     listing_tpl = theme_dir / "listing.html"
-    listing_tpl.write_text("<pre tal:content=\"node.get('value', '')\"></pre>", encoding="utf-8")
+    listing_tpl.write_text('<pre tal:content="node.plain_text"></pre>', encoding="utf-8")
 
     config = GolemConfig(
         content_dir=str(content_dir),
@@ -1066,7 +1066,7 @@ def test_theme_template_fine_grained_invalidation(tmp_path, monkeypatch):
     assert len(engine.staleness_tracker.get_outdated_files(commit=False)) == 0
 
     # Modify listing.html
-    listing_tpl.write_text("<div class='code'><pre tal:content=\"node.get('value', '')\"></pre></div>", encoding="utf-8")
+    listing_tpl.write_text("<div class='code'><pre tal:content=\"node.plain_text\"></pre></div>", encoding="utf-8")
 
     # Recheck outdated files
     engine_recheck = BuildEngine(config, cache_file=tmp_path / "cache.json")
@@ -2032,16 +2032,16 @@ def test_asg_cache_miss_then_hit_reuses_resolved_asg(tmp_path, monkeypatch) -> N
     assert asg1 is not None
     assert isinstance(included1, list)
 
-    def _fail_parse(text, base_dir=None):
-        raise AssertionError("parse_to_ast must not run on an ASG cache hit")
+    def _fail_parse(text, base_dir=None, **kwargs):
+        raise AssertionError("parse_ast must not run on an ASG cache hit")
 
-    def _fail_resolve(ast):
-        raise AssertionError("ASGResolver must not run on an ASG cache hit")
+    def _fail_resolve(*args, **kwargs):
+        raise AssertionError("SemanticResolver must not run on an ASG cache hit")
 
     import asciidoctrine
 
-    monkeypatch.setattr(asciidoctrine, "parse_to_ast", _fail_parse)
-    monkeypatch.setattr("golem.engine.ASGResolver", _fail_resolve)
+    monkeypatch.setattr(asciidoctrine, "parse_ast", _fail_parse)
+    monkeypatch.setattr("golem.engine.SemanticResolver", _fail_resolve)
 
     asg2, included2 = engine._get_or_resolve_asg(doc, content)
 
@@ -2060,14 +2060,14 @@ def test_asg_cache_miss_on_changed_content_reparses(tmp_path, monkeypatch) -> No
 
     import asciidoctrine
 
-    orig_parse = asciidoctrine.parse_to_ast
+    orig_parse = asciidoctrine.parse_ast
     parse_calls: list[str] = []
 
-    def _counting_parse(text, base_dir=None):
+    def _counting_parse(text, base_dir=None, **kwargs):
         parse_calls.append(text)
-        return orig_parse(text, base_dir=base_dir)
+        return orig_parse(text, base_dir=base_dir, **kwargs)
 
-    monkeypatch.setattr(asciidoctrine, "parse_to_ast", _counting_parse)
+    monkeypatch.setattr(asciidoctrine, "parse_ast", _counting_parse)
 
     config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
     engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
@@ -2106,14 +2106,14 @@ def test_asg_cache_reused_for_template_only_rebuild(tmp_path, monkeypatch) -> No
 
     import asciidoctrine
 
-    orig_parse = asciidoctrine.parse_to_ast
+    orig_parse = asciidoctrine.parse_ast
     parse_calls: list[str] = []
 
-    def _counting_parse(text, base_dir=None):
+    def _counting_parse(text, base_dir=None, **kwargs):
         parse_calls.append(text)
-        return orig_parse(text, base_dir=base_dir)
+        return orig_parse(text, base_dir=base_dir, **kwargs)
 
-    monkeypatch.setattr(asciidoctrine, "parse_to_ast", _counting_parse)
+    monkeypatch.setattr(asciidoctrine, "parse_ast", _counting_parse)
 
     compiled = engine.build_site()
     assert len(compiled) == 1

@@ -15,13 +15,13 @@ def test_asg_visitor_import() -> None:
 
 def test_asg_transformer_on_parsed_doc(tmp_path: Path) -> None:
     """AsgTransformer can walk a real parsed document and collect node names."""
-    from asciidoctrine import ASGResolver, parse_to_ast
+    from asciidoctrine import SemanticResolver, parse_ast
     from golem.model import AsgTransformer, Node
 
     adoc = tmp_path / "doc.adoc"
     adoc.write_text("= Hello\n\nA paragraph.\n\n== Section\n\nContent.\n")
-    ast = parse_to_ast(adoc.read_text())
-    doc = ASGResolver().resolve_to_ast(ast)
+    ast = parse_ast(adoc.read_text())
+    doc = SemanticResolver().resolve(ast, in_place=True)
 
     class NameCollector(AsgTransformer):
         def __init__(self) -> None:

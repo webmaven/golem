@@ -36,8 +36,8 @@ def test_apidoc_plugin_registration():
 
 
 def test_ast_level_apidoc_splicing_with_typed_nodes(tmp_path):
-    from asciidoctrine import parse_to_ast
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import parse_ast
+    from asciidoctrine import SemanticResolver
     from golem.model import Node
     from golem.plugins import apidoc
     from golem.plugins.apidoc import AsciiDocApi
@@ -75,8 +75,8 @@ golem.apidoc::typed_test_pkg.Greeter[depth=all]
 
 Concluding text.
 """
-        ast = parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
         transformed = apidoc.on_asg_created(asg=asg)
         assert isinstance(transformed, Node)
 
@@ -125,7 +125,7 @@ def test_get_asg_nodes_does_not_parse_generated_symbol_markup(tmp_path, monkeypa
         def unexpected_parse(_source):
             raise AssertionError("generated symbol markup should not be parsed")
 
-        monkeypatch.setattr("asciidoctrine.parse_to_ast", unexpected_parse)
+        monkeypatch.setattr("asciidoctrine.parse_ast", unexpected_parse)
         nodes = AsciiDocApi(search_paths=[tmp_path]).get_asg_nodes("direct_asg_pkg.square")
 
         assert nodes
@@ -968,7 +968,7 @@ def test_tiered_parameter_disclosure_all_optional_no_split(tmp_path):
 
 def test_on_asg_created_macro_replacement(tmp_path):
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
 
@@ -1004,9 +1004,9 @@ golem.apidoc::calc_pkg.multiply[]
 
 And more content.
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver()
-        asg = resolver.resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        resolver = SemanticResolver()
+        asg = resolver.resolve(ast)
 
         # Apply on_asg_created hook
         asg = apidoc.on_asg_created(asg=asg)
@@ -1024,7 +1024,7 @@ And more content.
 
 def test_on_asg_created_syntax_variants(tmp_path):
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
 
@@ -1051,9 +1051,9 @@ def test_fn() -> None:
         ]
         for v in variants:
             raw = f"= Page\n\n{v}\n"
-            ast = asciidoctrine.parse_to_ast(raw)
-            resolver = ASGResolver()
-            asg = resolver.resolve_to_ast(ast)
+            ast = asciidoctrine.parse_ast(raw)
+            resolver = SemanticResolver()
+            asg = resolver.resolve(ast)
 
             asg = apidoc.on_asg_created(asg=asg)
             html = render_body(asg)
@@ -1065,14 +1065,14 @@ def test_fn() -> None:
 
 def test_on_asg_created_missing_symbol_graceful():
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
 
     raw = "= Missing Page\n\ngolem.apidoc::nonexistent_pkg_123.fake_func[]\n"
-    ast = asciidoctrine.parse_to_ast(raw)
-    resolver = ASGResolver()
-    asg = resolver.resolve_to_ast(ast)
+    ast = asciidoctrine.parse_ast(raw)
+    resolver = SemanticResolver()
+    asg = resolver.resolve(ast)
 
     asg = apidoc.on_asg_created(asg=asg)
     html = render_body(asg)
@@ -1083,7 +1083,7 @@ def test_on_asg_created_missing_symbol_graceful():
 
 def test_on_asg_created_preserves_sections_and_surrounding_blocks(tmp_path):
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
 
@@ -1120,9 +1120,9 @@ Section one outro.
 
 Section two text.
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver()
-        asg = resolver.resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        resolver = SemanticResolver()
+        asg = resolver.resolve(ast)
 
         # Apply on_asg_created
         asg = apidoc.on_asg_created(asg=asg)
@@ -1149,7 +1149,7 @@ Section two text.
 
 def test_on_asg_created_heading_offset(tmp_path):
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
 
@@ -1172,9 +1172,9 @@ def helper() -> None:
 
 golem.apidoc::offset_pkg.helper[heading_level_offset=1]
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        resolver = ASGResolver()
-        asg = resolver.resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        resolver = SemanticResolver()
+        asg = resolver.resolve(ast)
 
         asg = apidoc.on_asg_created(asg=asg)
         html = render_body(asg)
@@ -1188,7 +1188,7 @@ golem.apidoc::offset_pkg.helper[heading_level_offset=1]
 def test_on_asg_created_splices_block_macro(monkeypatch):
     import asciidoctrine
     from asciidoctrine.nodes import Paragraph, Section, Text
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
 
     fake_nodes = [
@@ -1201,8 +1201,8 @@ def test_on_asg_created_splices_block_macro(monkeypatch):
     )
 
     raw = "= Document\n\ngolem.apidoc::some.pkg[]\n"
-    ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver().resolve_to_ast(ast)
+    ast = asciidoctrine.parse_ast(raw)
+    asg = SemanticResolver().resolve(ast)
     result = apidoc.on_asg_created(asg)
     assert result.blocks == fake_nodes
 
@@ -1210,7 +1210,7 @@ def test_on_asg_created_splices_block_macro(monkeypatch):
 def test_on_asg_created_preserves_surrounding_blocks(monkeypatch):
     import asciidoctrine
     from asciidoctrine.nodes import Section, Text
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
 
     fake_nodes = [Section(level=2, title=[Text("Injected Section")])]
@@ -1220,8 +1220,8 @@ def test_on_asg_created_preserves_surrounding_blocks(monkeypatch):
     )
 
     raw = "= Document\n\nBefore\n\ngolem.apidoc::some.pkg[]\n\nAfter\n"
-    ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver().resolve_to_ast(ast)
+    ast = asciidoctrine.parse_ast(raw)
+    asg = SemanticResolver().resolve(ast)
     result = apidoc.on_asg_created(asg)
     assert len(result.blocks) == 3
     assert result.blocks[0].inlines[0].value == "Before"
@@ -1231,12 +1231,12 @@ def test_on_asg_created_preserves_surrounding_blocks(monkeypatch):
 
 def test_on_asg_created_noop_without_macros():
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
 
     raw = "= Document\n\nHello world\n\n== Section\n\nInner paragraph\n"
-    ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver().resolve_to_ast(ast)
+    ast = asciidoctrine.parse_ast(raw)
+    asg = SemanticResolver().resolve(ast)
     orig_block_count = len(asg.blocks)
     result = apidoc.on_asg_created(asg)
     assert len(result.blocks) == orig_block_count
@@ -1246,7 +1246,7 @@ def test_on_asg_created_noop_without_macros():
 def test_on_asg_created_nested_section_splicing(monkeypatch):
     import asciidoctrine
     from asciidoctrine.nodes import Paragraph, Text
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
 
     fake_nodes = [Paragraph(inlines=[Text("Spliced in section")])]
@@ -1256,8 +1256,8 @@ def test_on_asg_created_nested_section_splicing(monkeypatch):
     )
 
     raw = "= Document\n\n== Section Header\n\ngolem.apidoc::nested.pkg[]\n"
-    ast = asciidoctrine.parse_to_ast(raw)
-    asg = ASGResolver().resolve_to_ast(ast)
+    ast = asciidoctrine.parse_ast(raw)
+    asg = SemanticResolver().resolve(ast)
     result = apidoc.on_asg_created(asg)
     section = result.blocks[0]
     assert section.name == "section"
@@ -1394,7 +1394,7 @@ class ServiceConfig:
 def test_on_asg_created_verbatim_and_backtick_protection():
     """Verify on_asg_created does not expand macros in backticks or verbatim blocks."""
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
 
@@ -1414,9 +1414,9 @@ golem.apidoc::literal_block[]
 
 And \\golem.apidoc::escaped[] is escaped.
 """
-    ast = asciidoctrine.parse_to_ast(raw)
-    resolver = ASGResolver()
-    asg = resolver.resolve_to_ast(ast)
+    ast = asciidoctrine.parse_ast(raw)
+    resolver = SemanticResolver()
+    asg = resolver.resolve(ast)
 
     asg = apidoc.on_asg_created(asg=asg)
     html = render_body(asg)
@@ -1502,7 +1502,7 @@ Yields:
 
 def test_on_asg_created_composite_types(tmp_path):
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
     import sys
@@ -1534,8 +1534,8 @@ def process_data(data: dict[str, int] | list[str], timeout: float | None = None)
 
 golem.apidoc::asg_typed_pkg.process_data[]
 """
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
         spliced_asg = apidoc.on_asg_created(asg=asg)
         html = render_body(spliced_asg)
         assert "process_data" in html
@@ -1789,9 +1789,9 @@ def _find_nodes(root, node_type):
 
 def test_apidoc_docstring_examples_emit_sidebar(tmp_path):
     """Verify that docstring Examples sections render as sidebar-column."""
-    from asciidoctrine import parse_to_ast
+    from asciidoctrine import parse_ast
     from asciidoctrine.nodes import Sidebar
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.plugins.apidoc import AsciiDocApi
     from golem.renderer import render_body
@@ -1831,8 +1831,8 @@ def process_data(data: list[str]) -> dict:
             assert sidebar.blocks, "sidebar should carry content blocks"
 
         raw_doc = "= Sidebar Test\n\ngolem.apidoc::sidebar_pkg.process_data[depth=all]\n"
-        ast = parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
         html = render_body(apidoc.on_asg_created(asg=asg))
 
         assert 'class="sidebarblock sidebar-track"' in html, html
@@ -2531,7 +2531,7 @@ def test_apidoc_macro_records_module_dependency_for_doc(tmp_path):
     """Red phase (#36): `golem.apidoc::` expansion should record the backing module file as a doc dependency."""
 
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.cache import BuildCache
     from golem.plugins.apidoc import ApidocMacroTransformer
 
@@ -2547,8 +2547,8 @@ def test_apidoc_macro_records_module_dependency_for_doc(tmp_path):
         transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Dep Page\n\ngolem.apidoc::dep_macro_pkg[]\n"
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2561,7 +2561,7 @@ def test_apidoc_macro_records_transitive_import_dependency(tmp_path):
     """Red phase (#36): transitive Python import closure should be recorded as doc dependencies."""
 
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.cache import BuildCache
     from golem.plugins.apidoc import ApidocMacroTransformer
 
@@ -2583,8 +2583,8 @@ def test_apidoc_macro_records_transitive_import_dependency(tmp_path):
         transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Transitive Page\n\ngolem.apidoc::app_pkg.app_mod[]\n"
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2605,7 +2605,7 @@ def test_apidoc_macro_records_module_dependency_for_module_with_collections_abc_
     """
 
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.cache import BuildCache
     from golem.plugins.apidoc import ApidocMacroTransformer
 
@@ -2624,8 +2624,8 @@ def test_apidoc_macro_records_module_dependency_for_module_with_collections_abc_
         transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Seq Page\n\ngolem.apidoc::seq_pkg.first[]\n"
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None
         deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2691,7 +2691,7 @@ def test_apidoc_macro_replaces_module_dependency_on_target_change(tmp_path):
     """Regression (#36): re-expanding a macro for a different target must refresh module deps."""
 
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.cache import BuildCache
     from golem.plugins.apidoc import ApidocMacroTransformer
 
@@ -2714,8 +2714,8 @@ def test_apidoc_macro_replaces_module_dependency_on_target_change(tmp_path):
             ("= Page Alpha\n\ngolem.apidoc::pkg_alpha[]\n", "pkg_alpha"),
             ("= Page Beta\n\ngolem.apidoc::pkg_beta[]\n", "pkg_beta"),
         ):
-            ast = asciidoctrine.parse_to_ast(raw_doc)
-            asg = ASGResolver().resolve_to_ast(ast)
+            ast = asciidoctrine.parse_ast(raw_doc)
+            asg = SemanticResolver().resolve(ast)
             result = transformer.transform(asg, doc_path=doc_path)
             assert result is not None
             deps = cache.data.get("dependencies", {}).get(str(doc_path.resolve()), [])
@@ -2736,7 +2736,7 @@ def test_apidoc_module_walk_error_falls_back_gracefully(tmp_path, monkeypatch):
     """
 
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.cache import BuildCache
     from golem.plugins.apidoc import ApidocMacroTransformer
     from golem.renderer import render_body
@@ -2759,8 +2759,8 @@ def test_apidoc_module_walk_error_falls_back_gracefully(tmp_path, monkeypatch):
         transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache)
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Walk Error Page\n\ngolem.apidoc::walk_err_pkg[]\n"
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
 
         result = transformer.transform(asg, doc_path=doc_path)
         assert result is not None, "Macro expansion must survive a module-walk failure without raising"
@@ -2774,7 +2774,7 @@ def test_apidoc_module_walk_error_strict_raises(tmp_path, monkeypatch):
     """With strict=True, module dependency walk failures must propagate."""
 
     import asciidoctrine
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import SemanticResolver
     from golem.cache import BuildCache
     from golem.plugins.apidoc import ApidocMacroTransformer
 
@@ -2796,8 +2796,8 @@ def test_apidoc_module_walk_error_strict_raises(tmp_path, monkeypatch):
         transformer = ApidocMacroTransformer(search_paths=[str(tmp_path)], cache=cache, strict=True)
         doc_path = tmp_path / "page.adoc"
         raw_doc = "= Strict Walk Error Page\n\ngolem.apidoc::walk_err_strict_pkg[]\n"
-        ast = asciidoctrine.parse_to_ast(raw_doc)
-        asg = ASGResolver().resolve_to_ast(ast)
+        ast = asciidoctrine.parse_ast(raw_doc)
+        asg = SemanticResolver().resolve(ast)
 
         import pytest
 
@@ -2981,8 +2981,8 @@ def test_apidoc_build_shares_griffe_loader_across_options_and_skips_redundant_lo
 def test_apidoc_on_build_start_clears_griffe_cache_for_fresh_edits(tmp_path):
     """on_build_start clears the Griffe cache so subsequent builds pick up .py edits."""
     import sys
-    from asciidoctrine import parse_to_ast
-    from asciidoctrine.resolver import ASGResolver
+    from asciidoctrine import parse_ast
+    from asciidoctrine import SemanticResolver
     from golem.plugins import apidoc
     from golem.renderer import render_body
 
@@ -2998,14 +2998,14 @@ def test_apidoc_on_build_start_clears_griffe_cache_for_fresh_edits(tmp_path):
     sys.path.insert(0, str(tmp_path))
     try:
         apidoc.on_build_start(cfg)
-        asg1 = ASGResolver().resolve_to_ast(parse_to_ast(raw_doc))
+        asg1 = SemanticResolver().resolve(parse_ast(raw_doc))
         html1 = render_body(apidoc.on_asg_created(asg=asg1))
         assert "First version docstring." in html1
 
         mod_file.write_text('"""Second version docstring."""\n', encoding="utf-8")
 
         apidoc.on_build_start(cfg)
-        asg2 = ASGResolver().resolve_to_ast(parse_to_ast(raw_doc))
+        asg2 = SemanticResolver().resolve(parse_ast(raw_doc))
         html2 = render_body(apidoc.on_asg_created(asg=asg2))
         assert "Second version docstring." in html2
         assert "First version docstring." not in html2

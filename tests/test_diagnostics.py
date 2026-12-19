@@ -114,17 +114,17 @@ def test_cli_build_permissive_mode_emits_diagnostics_and_continues(tmp_path, mon
         # Broken page
         (content_dir / "broken.adoc").write_text("= Broken Page\n\n[broken_syntax", encoding="utf-8")
 
-        orig_parse = asciidoctrine.parse_to_ast
+        orig_parse = asciidoctrine.parse_ast
 
-        def mock_parse(text, base_dir=None):
+        def mock_parse(text, base_dir=None, **kwargs):
             if "[broken_syntax" in text:
                 err = ValueError("Unclosed block macro delimiter")
                 err.line = 3  # type: ignore[attr-defined]
                 err.column = 1  # type: ignore[attr-defined]
                 raise err
-            return orig_parse(text, base_dir=base_dir)
+            return orig_parse(text, base_dir=base_dir, **kwargs)
 
-        monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
+        monkeypatch.setattr(asciidoctrine, "parse_ast", mock_parse)
 
         res = runner.invoke(main, ["build"])
         assert res.exit_code != 0
@@ -146,17 +146,17 @@ def test_cli_build_strict_flag_fails_on_error(tmp_path, monkeypatch):
         content_dir = Path("content")
         (content_dir / "broken.adoc").write_text("= Broken Page\n\n[broken_syntax", encoding="utf-8")
 
-        orig_parse = asciidoctrine.parse_to_ast
+        orig_parse = asciidoctrine.parse_ast
 
-        def mock_parse(text, base_dir=None):
+        def mock_parse(text, base_dir=None, **kwargs):
             if "[broken_syntax" in text:
                 err = ValueError("Unclosed block macro delimiter")
                 err.line = 3  # type: ignore[attr-defined]
                 err.column = 1  # type: ignore[attr-defined]
                 raise err
-            return orig_parse(text, base_dir=base_dir)
+            return orig_parse(text, base_dir=base_dir, **kwargs)
 
-        monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
+        monkeypatch.setattr(asciidoctrine, "parse_ast", mock_parse)
 
         res = runner.invoke(main, ["build", "--strict"])
         assert res.exit_code != 0
@@ -187,12 +187,14 @@ strict = true
         content_dir = Path("content")
         (content_dir / "broken.adoc").write_text("= Broken Page\n\n[broken_syntax", encoding="utf-8")
 
-        def mock_parse(text, base_dir=None):
+        orig_parse = asciidoctrine.parse_ast
+
+        def mock_parse(text, base_dir=None, **kwargs):
             if "[broken_syntax" in text:
                 raise ValueError("Fatal syntax error")
-            return asciidoctrine.parse_to_ast(text, base_dir=base_dir)
+            return orig_parse(text, base_dir=base_dir, **kwargs)
 
-        monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
+        monkeypatch.setattr(asciidoctrine, "parse_ast", mock_parse)
 
         res = runner.invoke(main, ["build"])
         assert res.exit_code != 0
@@ -274,12 +276,14 @@ def test_cli_serve_strict_fails_on_compilation_error(tmp_path, monkeypatch):
         content_dir = Path("content")
         (content_dir / "broken.adoc").write_text("= Broken\n\n[broken", encoding="utf-8")
 
-        def mock_parse(text, base_dir=None):
+        orig_parse = asciidoctrine.parse_ast
+
+        def mock_parse(text, base_dir=None, **kwargs):
             if "[broken" in text:
                 raise ValueError("Fatal parse error")
-            return asciidoctrine.parse_to_ast(text, base_dir=base_dir)
+            return orig_parse(text, base_dir=base_dir, **kwargs)
 
-        monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
+        monkeypatch.setattr(asciidoctrine, "parse_ast", mock_parse)
 
         captured_kwargs: dict = {}
 
@@ -305,12 +309,14 @@ def test_cli_serve_permissive_emits_diagnostics_and_runs(tmp_path, monkeypatch):
         content_dir = Path("content")
         (content_dir / "broken.adoc").write_text("= Broken\n\n[broken", encoding="utf-8")
 
-        def mock_parse(text, base_dir=None):
+        orig_parse = asciidoctrine.parse_ast
+
+        def mock_parse(text, base_dir=None, **kwargs):
             if "[broken" in text:
                 raise ValueError("Syntax warning intercepted")
-            return asciidoctrine.parse_to_ast(text, base_dir=base_dir)
+            return orig_parse(text, base_dir=base_dir, **kwargs)
 
-        monkeypatch.setattr(asciidoctrine, "parse_to_ast", mock_parse)
+        monkeypatch.setattr(asciidoctrine, "parse_ast", mock_parse)
 
         class MockLiveReloadServer:
             def __init__(self, **kwargs):
@@ -534,8 +540,16 @@ def test_diagnostic_from_exception_coordinate_fallbacks() -> None:
 
 
 def test_diagnostic_from_resolver_warning_content_resolution() -> None:
-    """Verify resolver warnings resolve line and column from source content fallbacks."""
-    warning = {"target": "missing_ref", "message": "Unresolved reference"}
+    """Verify typed AsciiDocDiagnostic warnings resolve line and column from source content fallbacks."""
+    from asciidoctrine import AsciiDocDiagnostic
+
+    warning = AsciiDocDiagnostic(
+        severity="warning",
+        code="unresolved-xref",
+        message="Unresolved reference",
+        target="missing_ref",
+        span=None,
+    )
     content = "Intro\nSee <<missing_ref, here>> for details.\n"
 
     diag = Diagnostic.from_resolver_warning(warning, file="x.adoc", content=content)
@@ -543,22 +557,28 @@ def test_diagnostic_from_resolver_warning_content_resolution() -> None:
     assert diag.line == 2
     assert diag.column == 7
     assert diag.severity == "warning"
+    assert diag.code == "unresolved-xref"
     assert "Unresolved reference" in diag.message
 
 
-def test_diagnostic_from_resolver_warning_get_failure_falls_back() -> None:
-    """Verify resolver warning extraction degrades gracefully when attribute access fails."""
+def test_diagnostic_from_resolver_warning_uses_typed_span() -> None:
+    """Verify typed AsciiDocDiagnostic coordinates are read directly from SourceSpan."""
+    from asciidoctrine import AsciiDocDiagnostic, SourceSpan
 
-    class FailingGetWarning:
-        def get(self, key: str, default: object = None) -> object:
-            raise RuntimeError("get failed")
+    warning = AsciiDocDiagnostic(
+        severity="warning",
+        code="unresolved_xref",
+        message="Unresolved cross-reference",
+        target="missing",
+        span=SourceSpan(start_line=4, start_col=11, end_line=4, end_col=18, file="docs/a.adoc"),
+    )
+    diag = Diagnostic.from_resolver_warning(warning)
 
-    diag = Diagnostic.from_resolver_warning(FailingGetWarning(), file="x.adoc")
-
-    assert diag.file == "x.adoc"
-    assert diag.line is None
-    assert diag.column is None
+    assert diag.file == "docs/a.adoc"
+    assert diag.line == 4
+    assert diag.column == 11
     assert diag.severity == "warning"
+    assert diag.code == "unresolved_xref"
 
 
 def test_diagnostic_code_formatting_and_cache_roundtrip() -> None:
@@ -641,3 +661,43 @@ def test_engine_hook_exceptions_record_plugin_hook_error(tmp_path: Path) -> None
     engine.build_site(collect_all=True)
     codes = [d.code for d in engine.diagnostics]
     assert codes.count("plugin-hook-error") == 2
+
+
+def test_engine_build_and_check_audit_templates(tmp_path: Path) -> None:
+    """Verify BuildEngine.build_site() and check() emit template-security and template-syntax diagnostics."""
+    from golem.config import GolemConfig
+    from golem.engine import BuildEngine
+
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "index.adoc").write_text("= Home\n\nHello.\n", encoding="utf-8")
+
+    tpl_dir = tmp_path / "custom_tpls"
+    tpl_dir.mkdir()
+    # Unsafe structure directive
+    (tpl_dir / "paragraph.html").write_text(
+        '<p tal:content="structure node.plain_text"></p>',
+        encoding="utf-8",
+    )
+    # Chameleon syntax error
+    (tpl_dir / "admonition.html").write_text(
+        '<div tal:attributes="class python:">bad</div>',
+        encoding="utf-8",
+    )
+
+    cfg = GolemConfig(
+        content_dir=str(docs_dir),
+        output_dir=str(tmp_path / "dist"),
+        templates_dir=str(tpl_dir),
+    )
+    engine = BuildEngine(cfg, cache_file=tmp_path / "cache.json")
+
+    check_diags = engine.check()
+    check_codes = {d.code for d in check_diags}
+    assert "template-security" in check_codes
+    assert "template-syntax" in check_codes
+
+    engine.build_site(collect_all=True)
+    build_codes = {d.code for d in engine.diagnostics}
+    assert "template-security" in build_codes
+    assert "template-syntax" in build_codes

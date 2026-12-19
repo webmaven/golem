@@ -958,8 +958,8 @@ def test_build_example_sidebars_returns_sidebar_per_example():
     from golem.plugins.apidoc.core import AsciiDocApi
 
     examples = [
-        SimpleNamespace(content="print()", language="python", attributes={}, is_interactive=False),
-        SimpleNamespace(content="", language="python", attributes={}, is_interactive=False),
+        SimpleNamespace(code="print()", language="python", attributes={}, is_interactive=False),
+        SimpleNamespace(code="", language="python", attributes={}, is_interactive=False),
     ]
     sidebars = AsciiDocApi._build_example_sidebars(examples, 2)
     assert len(sidebars) == 1
@@ -1236,7 +1236,7 @@ def test_build_paragraph_nodes_parse_failure_falls_back_to_paragraph(monkeypatch
     def boom(text):
         raise RuntimeError("parse failed")
 
-    monkeypatch.setattr(asciidoctrine, "parse_to_ast", boom)
+    monkeypatch.setattr(asciidoctrine, "parse_ast", boom)
     nodes = AsciiDocApi._build_paragraph_nodes("some text", 2)
     assert len(nodes) == 1
     assert isinstance(nodes[0], Paragraph)
@@ -1248,7 +1248,7 @@ def test_build_deprecated_nodes_with_description_extends_blocks():
 
     from golem.plugins.apidoc.core import AsciiDocApi
 
-    deprecation = SimpleNamespace(version="1.0", description="Use something else.")
+    deprecation = SimpleNamespace(version="1.0", reason="Use something else.")
     nodes = AsciiDocApi._build_deprecated_nodes(deprecation, 2)
     assert len(nodes) == 1
     assert nodes[0].variant == "note"

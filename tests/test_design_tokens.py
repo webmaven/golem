@@ -1314,6 +1314,7 @@ def test_pygments_css_manual_dark_mode():
 
 def test_extract_listing_views_uses_declared_language():
     """Verify extract_listing_views highlights source using the block's declared language."""
+    from asciidoctrine.nodes import Listing, Text
     from golem.views import extract_listing_views
 
     called_languages: list[str] = []
@@ -1323,39 +1324,38 @@ def test_extract_listing_views_uses_declared_language():
         return f'<pre class="highlight {lang}"><code>{code}</code></pre>'
 
     # 1. Attribute dict 'language' key
-    node_attr = {
-        "attributes": {"views": "source", "language": "python"},
-        "value": "print('hello')",
-    }
+    node_attr = Listing(
+        inlines=[Text("print('hello')")],
+        attributes={"views": "source", "language": "python"},
+    )
     views = extract_listing_views(node_attr, highlighter=mock_highlighter)
     assert len(views) == 1
-    assert views[0]["id"] == "source"
-    assert views[0]["language"] == "python"
+    assert views[0].id == "source"
+    assert views[0].language == "python"
     assert "python" in called_languages
 
     # 2. Positional attribute 1 (AsciiDoc [source,python])
     called_languages.clear()
-    node_pos = {
-        "attributes": {"views": "source", 1: "rust"},
-        "value": "fn main() {}",
-    }
+    node_pos = Listing(
+        inlines=[Text("fn main() {}")],
+        attributes={"views": "source", 1: "rust"},
+    )
     views = extract_listing_views(node_pos, highlighter=mock_highlighter)
     assert len(views) == 1
-    assert views[0]["id"] == "source"
-    assert views[0]["language"] == "rust"
+    assert views[0].id == "source"
+    assert views[0].language == "rust"
     assert "rust" in called_languages
 
-    # 3. Node-level language key
+    # 3. Positional/string attribute '1' key
     called_languages.clear()
-    node_key = {
-        "attributes": {"views": "source"},
-        "language": "json",
-        "value": '{"key": "value"}',
-    }
+    node_key = Listing(
+        inlines=[Text('{"key": "value"}')],
+        attributes={"views": "source", "1": "json"},
+    )
     views = extract_listing_views(node_key, highlighter=mock_highlighter)
     assert len(views) == 1
-    assert views[0]["id"] == "source"
-    assert views[0]["language"] == "json"
+    assert views[0].id == "source"
+    assert views[0].language == "json"
     assert "json" in called_languages
 
 

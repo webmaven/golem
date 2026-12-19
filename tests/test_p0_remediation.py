@@ -12,12 +12,15 @@ from golem.renderer import GolemRenderer
 
 
 def test_get_listing_uid_does_not_mutate_input_node() -> None:
+    from asciidoctrine.nodes import Listing, Text
+
     renderer = GolemRenderer()
-    node: dict[str, Any] = {"name": "listing", "title": "My Snippet"}
+    node = Listing(inlines=[Text("x = 1")])
+    node.title = "My Snippet"
     uid1 = renderer.get_listing_uid(node)
     uid2 = renderer.get_listing_uid(node)
     assert uid1 == uid2
-    assert "_golem_uid" not in node
+    assert "_golem_uid" not in node.attributes
 
 
 def test_asg_cache_invalidates_when_included_partial_changes(tmp_path: Path) -> None:

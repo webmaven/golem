@@ -186,9 +186,9 @@ def test_run_adoc_file_split_sections_partial_failure(tmp_path: Path):
         encoding="utf-8",
     )
 
-    # Without split_sections: failure in section two aborts, passed=0, failed=1
+    # Without split_sections: run_blocks executes all blocks, passed=1, failed=1
     passed, failed, errors = run_adoc_file(doc, split_sections=False)
-    assert passed == 0
+    assert passed == 1
     assert failed == 1
     assert len(errors) == 1
 
@@ -268,13 +268,14 @@ NameError: name 'secret_x' is not defined
 
 
 def test_run_adoc_file_split_sections_none_attributes(tmp_path: Path, monkeypatch):
-    """Verify split_sections gracefully handles blocks where attributes is explicitly None."""
+    """Verify split_sections gracefully handles blocks without explicit section_id."""
     from types import SimpleNamespace
+    from asciidoctest import TestSuiteResult
     import golem.plugins.doctest.runner as runner_mod
 
     dummy_block = SimpleNamespace(attributes=None)
-    monkeypatch.setattr(runner_mod, "parse_adoc_tests", lambda content, mode="explicit": [dummy_block])
-    monkeypatch.setattr(runner_mod, "run_test_blocks", lambda blocks, globs: None)
+    monkeypatch.setattr(runner_mod, "extract_blocks", lambda content, mode="explicit", **kwargs: [dummy_block])
+    monkeypatch.setattr(runner_mod, "run_blocks", lambda blocks, globs=None: TestSuiteResult(total=1, passed=1, failed=0))
 
     doc = tmp_path / "none_attr.adoc"
     doc.write_text("= Test\n", encoding="utf-8")
@@ -785,7 +786,7 @@ def test_run_adoc_file_parse_error(tmp_path: Path, monkeypatch):
     def broken_parse(*args, **kwargs):
         raise ValueError("Simulated parse error")
 
-    monkeypatch.setattr(doctest_runner, "parse_adoc_tests", broken_parse)
+    monkeypatch.setattr(doctest_runner, "extract_blocks", broken_parse)
     passed, failed, errors = run_adoc_file(doc)
     assert passed == 0
     assert failed == 1
@@ -812,7 +813,7 @@ def test_run_adoc_file_unexpected_runtime_error(tmp_path: Path, monkeypatch):
     def broken_run_blocks(*args, **kwargs):
         raise TypeError("Simulated unexpected runner crash")
 
-    monkeypatch.setattr(doctest_runner, "run_test_blocks", broken_run_blocks)
+    monkeypatch.setattr(doctest_runner, "run_blocks", broken_run_blocks)
     passed, failed, errors = run_adoc_file(doc)
     assert passed == 0
     assert failed == 1
@@ -830,7 +831,7 @@ def test_run_docstring_tests_unexpected_error(tmp_path: Path, monkeypatch):
     def broken_extract(*args, **kwargs):
         raise RuntimeError("Extraction failed completely")
 
-    monkeypatch.setattr(doctest_runner, "extract_and_run_docstring_tests", broken_extract)
+    monkeypatch.setattr(doctest_runner, "run_docstrings", broken_extract)
     passed, failed, errors = run_docstring_tests(py_file)
     assert passed == 0
     assert failed == 1
@@ -1023,16 +1024,18 @@ def test_runner_uses_toplevel_asciidoctest_imports():
     ]
     imported_names = {alias.name for node in imports_from_asciidoctest for alias in node.names}
     assert "AsciiDocTestFailure" in imported_names
-    assert "extract_and_run_docstring_tests" in imported_names
+    assert "extract_blocks" in imported_names
+    assert "run_blocks" in imported_names
+    assert "run_docstrings" in imported_names
+    assert "TestSuiteResult" in imported_names
 
     submodule_imports = [
         node
         for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module in ("asciidoctest.docstring_extractor", "asciidoctest.runner")
+        if isinstance(node, ast.ImportFrom)
+        and node.module in ("asciidoctest.docstring_extractor", "asciidoctest.parser", "asciidoctest.runner")
     ]
-    submodule_names = {alias.name for node in submodule_imports for alias in node.names}
-    assert "extract_and_run_docstring_tests" not in submodule_names
-    assert "AsciiDocTestFailure" not in submodule_names
+    assert submodule_imports == []
 
 
 def test_run_docstring_tests_nested_classes_and_methods_passing(tmp_path: Path):
@@ -1323,7 +1326,7 @@ def quadruple(x: int) -> int:
 
 def test_tripwire_asciidoctest_relative_import_bug(tmp_path: Path):
     """Verify asciidoctest handles relative imports for .py paths inside packages (#22)."""
-    from asciidoctest import extract_and_run_docstring_tests
+    from asciidoctest import run_docstrings
 
     pkg_dir = tmp_path / "tripwire_relpkg"
     pkg_dir.mkdir()
@@ -1348,9 +1351,10 @@ def get_value() -> int:
         encoding="utf-8",
     )
 
-    stats = extract_and_run_docstring_tests(consumer, mode="explicit")
-    assert stats["passed"] == 1
-    assert stats["failed"] == 0
+    result = run_docstrings(consumer, mode="explicit")
+    assert result.ok
+    assert result.passed == 1
+    assert result.failed == 0
 
 
 def test_tripwire_asciidoctest_docstring_fastpath(monkeypatch):

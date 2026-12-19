@@ -155,7 +155,7 @@ class DocstringsMixin:
         if raw in cache:
             return cache[raw]
         try:
-            doc = asciidocstring.parse(raw, safe_mode=True, style=style)
+            doc = asciidocstring.parse(raw, strict=False, style=style)
             cache[raw] = doc
             return doc
         except Exception:
@@ -219,8 +219,9 @@ class DocstringsMixin:
             if not content:
                 content = str(getattr(listing, "value", "") or "")
             example = asciidocstring.DocstringExample(
-                content=content,
+                code=content,
                 language=language,
+                line=(listing.location.start_line if getattr(listing, "location", None) is not None else 1),
                 is_interactive=content.lstrip().startswith(">>> "),
                 attributes=dict(attributes or {}),
             )
@@ -576,7 +577,7 @@ class DocstringsMixin:
         """Build sidebar-track Sidebar nodes, one per parsed example."""
         sidebars: list[Node] = []
         for example in examples:
-            blocks = cls._build_source_nodes(getattr(example, "content", ""), example)
+            blocks = cls._build_source_nodes(getattr(example, "code", ""), example)
             if not blocks:
                 continue
             sidebar = Sidebar(blocks=blocks, attributes={"role": "sidebar-track"})
@@ -654,7 +655,7 @@ class DocstringsMixin:
         if heading_offset > 0 and "==" in text:
             text = _shift_headings(text, heading_offset)
         try:
-            ast = asciidoctrine.parse_to_ast(text)
+            ast = asciidoctrine.parse_ast(text)
             return list(ast.blocks)
         except Exception:
             return [Paragraph(inlines=[Text(text)])]
@@ -664,7 +665,7 @@ class DocstringsMixin:
         """Build a deprecated admonition with version and description."""
         blocks: list[Node] = []
         version = str(getattr(deprecation, "version", "") or "").strip()
-        description = str(getattr(deprecation, "description", "") or "").strip()
+        description = str(getattr(deprecation, "reason", None) or getattr(deprecation, "description", "") or "").strip()
         label = "Deprecated"
         if version:
             label += f" since {version}"
@@ -677,7 +678,7 @@ class DocstringsMixin:
     def _build_version_added_nodes(cls, version: Any, heading_offset: int) -> list[Node]:
         """Build an 'Added in version X' admonition."""
         number = str(getattr(version, "version", "") or "").strip()
-        description = str(getattr(version, "description", "") or "").strip()
+        description = str(getattr(version, "note", None) or getattr(version, "description", "") or "").strip()
         label = f"Added in version {number}" if number else "Added"
         blocks: list[Node] = [Paragraph(inlines=[Text(label)])]
         if description:

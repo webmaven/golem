@@ -1,5 +1,6 @@
 """Tests for AsciiDoc derived multi-view compilation engine."""
 
+from asciidoctrine.nodes import Listing, Text
 from golem.renderer import render_body
 from golem.views import (
     generate_asciidoc_views,
@@ -10,16 +11,11 @@ from golem.views import (
 
 def test_asciidoc_derived_views_rendering():
     """Verify render='source,asg,html,preview' produces multi-tab container with all four representations."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "title": "Admonition Example",
-        "value": "NOTE: This is a note.",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,asg,html,preview",
-        },
-    }
+    asg = Listing(
+        inlines=[Text("NOTE: This is a note.")],
+        attributes={"language": "asciidoc", "render": "source,asg,html,preview"},
+    )
+    asg.title = "Admonition Example"
     html = render_body(asg)
     assert 'class="listingblock multi-view"' in html
     assert 'role="tablist"' in html
@@ -39,15 +35,10 @@ def test_asciidoc_derived_views_rendering():
 
 def test_zero_js_baseline():
     """Verify zero-JS baseline: radio inputs control tab selection declaratively via CSS :has()."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "value": "NOTE: Test zero JS.",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,asg,html,preview",
-        },
-    }
+    asg = Listing(
+        inlines=[Text("NOTE: Test zero JS.")],
+        attributes={"language": "asciidoc", "render": "source,asg,html,preview"},
+    )
     html = render_body(asg)
     # First tab radio input is checked
     assert 'type="radio"' in html
@@ -72,30 +63,20 @@ def test_zero_js_baseline():
 def test_attribute_aliases():
     """Verify attribute aliases (views, display, formats) work identically to render."""
     # Test 'views' attribute
-    asg_views = {
-        "name": "listing",
-        "type": "block",
-        "value": "NOTE: Using views attr.",
-        "attributes": {
-            "language": "asciidoc",
-            "views": "source,asg,html,preview",
-        },
-    }
+    asg_views = Listing(
+        inlines=[Text("NOTE: Using views attr.")],
+        attributes={"language": "asciidoc", "views": "source,asg,html,preview"},
+    )
     html_views = render_body(asg_views)
     assert 'class="listingblock multi-view"' in html_views
     assert 'data-tab="source"' in html_views
     assert 'data-tab="asg"' in html_views
 
     # Test 'display' attribute
-    asg_display = {
-        "name": "listing",
-        "type": "block",
-        "value": "NOTE: Using display attr.",
-        "attributes": {
-            "language": "asciidoc",
-            "display": "source,preview",
-        },
-    }
+    asg_display = Listing(
+        inlines=[Text("NOTE: Using display attr.")],
+        attributes={"language": "asciidoc", "display": "source,preview"},
+    )
     html_display = render_body(asg_display)
     assert 'class="listingblock multi-view"' in html_display
     assert 'data-tab="source"' in html_display
@@ -104,15 +85,10 @@ def test_attribute_aliases():
     assert 'data-tab="html"' not in html_display
 
     # Test 'formats' attribute
-    asg_formats = {
-        "name": "listing",
-        "type": "block",
-        "value": "NOTE: Using formats attr.",
-        "attributes": {
-            "language": "asciidoc",
-            "formats": "html,preview",
-        },
-    }
+    asg_formats = Listing(
+        inlines=[Text("NOTE: Using formats attr.")],
+        attributes={"language": "asciidoc", "formats": "html,preview"},
+    )
     html_formats = render_body(asg_formats)
     assert 'class="listingblock multi-view"' in html_formats
     assert 'data-tab="html"' in html_formats
@@ -122,16 +98,11 @@ def test_attribute_aliases():
 
 def test_subset_views():
     """Verify subset views synthesis (e.g. render='source,preview')."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "title": "Preview Only Snippet",
-        "value": "IMPORTANT: Be careful!",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,preview",
-        },
-    }
+    asg = Listing(
+        inlines=[Text("IMPORTANT: Be careful!")],
+        attributes={"language": "asciidoc", "render": "source,preview"},
+    )
+    asg.title = "Preview Only Snippet"
     html = render_body(asg)
     assert 'class="listingblock multi-view"' in html
     assert 'data-tab="source"' in html
@@ -143,15 +114,11 @@ def test_subset_views():
 
 def test_standard_listing_unmodified():
     """Verify standard listing without render attribute renders normally without tabs."""
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "title": "Standard Listing",
-        "value": "print('hello')",
-        "attributes": {
-            "language": "python",
-        },
-    }
+    asg = Listing(
+        inlines=[Text("print('hello')")],
+        attributes={"language": "python"},
+    )
+    asg.title = "Standard Listing"
     html = render_body(asg)
     assert 'class="listingblock"' in html
     assert "multi-view" not in html
@@ -171,52 +138,45 @@ def test_parse_views_attribute():
 
 
 def test_generate_asciidoc_views_direct():
-    """Verify generate_asciidoc_views produces valid view dicts with expected keys."""
+    """Verify generate_asciidoc_views produces valid ViewSpec instances with expected fields."""
     views = generate_asciidoc_views("NOTE: Direct test.", ["source", "asg", "html", "preview"])
     assert len(views) == 4
 
     v_source = views[0]
-    assert v_source["id"] == "source"
-    assert v_source["label"] == "AsciiDoc"
-    assert "NOTE: Direct test." in v_source["content"]
+    assert v_source.id == "source"
+    assert v_source.label == "AsciiDoc"
+    assert "NOTE: Direct test." in v_source.content
 
     v_asg = views[1]
-    assert v_asg["id"] == "asg"
-    assert v_asg["label"] == "ASG"
-    assert '"name"' in v_asg["content"] or "&quot;name&quot;" in v_asg["content"]
+    assert v_asg.id == "asg"
+    assert v_asg.label == "ASG"
+    assert '"name"' in v_asg.content or "&quot;name&quot;" in v_asg.content
 
     v_html = views[2]
-    assert v_html["id"] == "html"
-    assert v_html["label"] == "HTML"
-    assert "admonitionblock note" in v_html["content"]
+    assert v_html.id == "html"
+    assert v_html.label == "HTML"
+    assert "admonitionblock note" in v_html.content
 
     v_preview = views[3]
-    assert v_preview["id"] == "preview"
-    assert v_preview["label"] == "Preview"
-    assert '<div class="rendered-preview">' in v_preview["content"]
-    assert "admonitionblock note" in v_preview["content"]
+    assert v_preview.id == "preview"
+    assert v_preview.label == "Preview"
+    assert '<div class="rendered-preview">' in v_preview.content
+    assert "admonitionblock note" in v_preview.content
 
 
 def test_extract_listing_views():
-    """Verify extract_listing_views extracts views from ASG listing node."""
-    node = {
-        "name": "listing",
-        "value": "WARNING: Danger zone!",
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,preview",
-        },
-    }
+    """Verify extract_listing_views extracts views from Listing node."""
+    node = Listing(
+        inlines=[Text("WARNING: Danger zone!")],
+        attributes={"language": "asciidoc", "render": "source,preview"},
+    )
     views = extract_listing_views(node)
     assert len(views) == 2
-    assert views[0]["id"] == "source"
-    assert views[1]["id"] == "preview"
+    assert views[0].id == "source"
+    assert views[1].id == "preview"
 
     # Node without render attribute returns empty list
-    plain_node = {
-        "name": "listing",
-        "value": "plain text",
-    }
+    plain_node = Listing(inlines=[Text("plain text")])
     assert extract_listing_views(plain_node) == []
 
 
@@ -225,35 +185,30 @@ def test_snippet_parsing_file_inclusion_safety():
     snippet_missing = "include::nonexistent_file_xyz_123.adoc[]\n\nNOTE: Safe text."
     views_missing = generate_asciidoc_views(snippet_missing, ["source", "asg", "html", "preview"])
     assert len(views_missing) == 4
-    # Ensure ASG dict does not contain an inclusion failure / crash error
-    asg_view = next(v for v in views_missing if v["id"] == "asg")
-    assert "error" not in asg_view["content"].lower() or "include" not in asg_view["content"].lower()
+    # Ensure ASG does not contain an inclusion failure / crash error
+    asg_view = next(v for v in views_missing if v.id == "asg")
+    assert "error" not in asg_view.content.lower() or "include" not in asg_view.content.lower()
     # Preview should render without crashing
-    preview_view = next(v for v in views_missing if v["id"] == "preview")
-    assert "Safe text." in preview_view["content"]
+    preview_view = next(v for v in views_missing if v.id == "preview")
+    assert "Safe text." in preview_view.content
 
     snippet_passwd = "include::/etc/passwd[]\n\nWARNING: Security check."
     views_passwd = generate_asciidoc_views(snippet_passwd, ["source", "asg", "html", "preview"])
     assert len(views_passwd) == 4
-    preview_passwd = next(v for v in views_passwd if v["id"] == "preview")
+    preview_passwd = next(v for v in views_passwd if v.id == "preview")
     # Must not contain contents of /etc/passwd (e.g. root:x:0:0)
-    assert "root:x:0:0" not in preview_passwd["content"]
-    assert "root:*:" not in preview_passwd["content"]
+    assert "root:x:0:0" not in preview_passwd.content
+    assert "root:*:" not in preview_passwd.content
 
 
 def test_nested_rendered_listings_recursion_guard():
     """Verify nested listings with render attributes do not trigger infinite recursion."""
     nested_adoc = '[source,asciidoc]\n[render="source,preview"]\n----\nNOTE: Inner note\n----\n'
-    asg = {
-        "name": "listing",
-        "type": "block",
-        "title": "Outer Listing",
-        "value": nested_adoc,
-        "attributes": {
-            "language": "asciidoc",
-            "render": "source,preview",
-        },
-    }
+    asg = Listing(
+        inlines=[Text(nested_adoc)],
+        attributes={"language": "asciidoc", "render": "source,preview"},
+    )
+    asg.title = "Outer Listing"
     # Should render cleanly without infinite recursion
     html = render_body(asg)
     assert 'class="listingblock multi-view"' in html
@@ -278,9 +233,9 @@ def test_include_directive_in_snippet_is_not_resolved():
     # Should produce views without raising PreprocessorError or reading local files
     assert len(views) == 3
     # The ASG view should not contain file system contents
-    asg_view = next((v for v in views if v["id"] == "asg"), None)
+    asg_view = next((v for v in views if v.id == "asg"), None)
     assert asg_view is not None
-    assert "/etc/passwd" not in asg_view["content"] or "include" in asg_view["content"]
+    assert "/etc/passwd" not in asg_view.content or "include" in asg_view.content
 
 
 def test_nested_render_attribute_does_not_recurse():

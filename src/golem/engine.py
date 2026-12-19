@@ -49,10 +49,9 @@ from typing import Any
 from collections.abc import Sequence
 
 import asciidoctrine
-from asciidoctrine import get_document_title
-from asciidoctrine import extract_plain_text
+import asciidoctype
+from asciidoctrine import FsLoader, SemanticResolver
 from asciidoctrine.nodes import Document, Node
-from asciidoctrine.resolver import ASGResolver
 from asciidoctrine.workspace import WorkspaceCatalog
 import click
 from golem.assets import sync_static_assets
@@ -70,6 +69,7 @@ from golem.plugins import (
     get_plugin_manager,
 )
 from golem.renderer import (
+    GolemRenderer,
     collect_node_types,
     generate_toc_html,
     render_body,
@@ -346,7 +346,7 @@ class BuildEngine:
         headings render as the page title's children (H2+), so falling back to the first
         section would duplicate or mis-frame the page.
         """
-        title_str = get_document_title(asg) or ""
+        title_str = (asg.document_title or "") if isinstance(asg, Document) else (getattr(asg, "title_text", None) or "")
         if not title_str:
             module_name = self._api_module_name_from_doc_path(doc_path)
             if module_name:
@@ -354,8 +354,8 @@ class BuildEngine:
         if not title_str and hasattr(asg, "blocks"):
             # Fall back to first section title
             for block in getattr(asg, "blocks", None) or []:
-                if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None):
-                    title_str = extract_plain_text(block.title)
+                if getattr(block, "name", None) in ("section", "title") and getattr(block, "title", None) is not None:
+                    title_str = block.title.plain_text
                     if title_str:
                         break
         if not title_str:
@@ -394,9 +394,10 @@ class BuildEngine:
     def _parse_ast_capturing_warnings(self, content: str, doc_path: Path) -> tuple[Document, list[Diagnostic]]:
         """Parse AsciiDoc content into an AST while capturing upstream parser warnings."""
         captured_diags: list[Diagnostic] = []
+        loader = FsLoader(base_dir=self.content_dir, confined=True)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            ast: Document = asciidoctrine.parse_to_ast(content, base_dir=str(doc_path.parent))
+            ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader)
         for w in caught:
             filename = (w.filename or "").lower()
             cat_name = w.category.__name__
@@ -509,21 +510,27 @@ class BuildEngine:
 
         if self._workspace_catalog is None:
             self._init_build_resolution_context()
+
+        search_paths, plugin_search_paths = self._collect_template_search_paths()
+        self._audit_template_paths([*search_paths, *plugin_search_paths])
         try:
             current_file_id = doc_path.resolve().relative_to(self.content_dir).as_posix()
         except ValueError:
             current_file_id = doc_path.name
-        resolver = ASGResolver(
+        loader = FsLoader(base_dir=self.content_dir, confined=True)
+        resolver = SemanticResolver(
             catalog=self._workspace_catalog,
             current_file_id=current_file_id,
             macro_handlers=self._macro_handlers or None,
+            loader=loader,
+            base_dir=doc_path.parent,
         )
-        asg: Node = resolver.resolve_to_ast(ast)
+        asg: Node = resolver.resolve(ast, in_place=True)
 
-        if hasattr(resolver, "warnings") and resolver.warnings:
-            for warn in resolver.warnings:
-                warn_diag = Diagnostic.from_resolver_warning(warn, file=str(doc_path), content=content)
-                doc_diags.append(warn_diag)
+        raw_diags = asg.diagnostics if isinstance(asg, Document) else resolver.diagnostics
+        for diag in raw_diags:
+            warn_diag = Diagnostic.from_resolver_warning(diag, file=str(doc_path), content=content)
+            doc_diags.append(warn_diag)
 
         _asg_modifiers = []
         for impl in self.pm.hook.on_asg_created.get_hookimpls():
@@ -591,6 +598,61 @@ class BuildEngine:
         self._asg_cache[cached_key] = (source_sha, asg, included_files, list(doc_diags))
         self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
         return asg, included_files
+
+    def _collect_template_search_paths(self) -> tuple[list[Path], list[Path]]:
+        """Collect user theme/template search paths and plugin/built-in template search paths."""
+        search_paths = self.staleness_tracker._get_template_search_paths(include_plugins=False, include_builtins=False)
+        plugin_search_paths: list[Path] = []
+        if self.pm and hasattr(self.pm, "hook"):
+            for dirs in self.pm.hook.golem_template_dirs(config=self.config) or []:
+                for d in dirs or []:
+                    p = Path(d)
+                    if p not in plugin_search_paths:
+                        plugin_search_paths.append(p)
+        pkg_templates_root = Path(__file__).parent / "templates"
+        pkg_theme = pkg_templates_root / getattr(self.config, "theme", "default")
+        for builtin_dir in (pkg_theme, pkg_templates_root / "default"):
+            if builtin_dir.exists() and builtin_dir.is_dir():
+                b_res = builtin_dir.resolve()
+                if b_res not in search_paths and b_res not in plugin_search_paths:
+                    plugin_search_paths.append(b_res)
+        return search_paths, plugin_search_paths
+
+    def _audit_template_paths(self, paths: Sequence[Path]) -> None:
+        """Audit Chameleon template search paths and record Diagnostic findings."""
+        existing_paths = [p for p in paths if p.exists() and p.is_dir()]
+        if not existing_paths:
+            return
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", asciidoctype.AsciiDoctypeSecurityWarning)
+            findings = asciidoctype.audit_search_paths(
+                existing_paths,
+                strict=False,
+                renderer_cls=GolemRenderer,
+            )
+        for finding in findings:
+            diag_code = "template-syntax" if finding.code == "syntax-error" else "template-security"
+            diag_file = finding.template_name
+            for base in existing_paths:
+                candidate = base / finding.template_name
+                if candidate.is_file():
+                    diag_file = str(candidate)
+                    break
+                matches = list(base.rglob(finding.template_name))
+                if matches:
+                    diag_file = str(matches[0])
+                    break
+            diag = Diagnostic(
+                file=diag_file,
+                line=finding.line_number,
+                message=finding.message,
+                severity=finding.severity,
+                error_type=type(finding).__name__,
+                context=finding.expression or None,
+                code=diag_code,
+            )
+            if self._should_emit_diagnostic(diag):
+                self.diagnostics.append(diag)
 
     def build_site(self, partial_targets: Sequence[Path | str] | None = None, *, collect_all: bool = False) -> list[Path]:
         """Orchestrate the incremental compilation pipeline for outdated AsciiDoc documents.
@@ -742,21 +804,8 @@ class BuildEngine:
             plugin_manager=self.pm,
         )
 
-        search_paths = self.staleness_tracker._get_template_search_paths(include_plugins=False, include_builtins=False)
-        plugin_search_paths: list[Path] = []
-        if self.pm and hasattr(self.pm, "hook"):
-            for dirs in self.pm.hook.golem_template_dirs(config=self.config) or []:
-                for d in dirs or []:
-                    p = Path(d)
-                    if p not in plugin_search_paths:
-                        plugin_search_paths.append(p)
-        pkg_templates_root = Path(__file__).parent / "templates"
-        pkg_theme = pkg_templates_root / getattr(self.config, "theme", "default")
-        for builtin_dir in (pkg_theme, pkg_templates_root / "default"):
-            if builtin_dir.exists() and builtin_dir.is_dir():
-                b_res = builtin_dir.resolve()
-                if b_res not in search_paths and b_res not in plugin_search_paths:
-                    plugin_search_paths.append(b_res)
+        search_paths, plugin_search_paths = self._collect_template_search_paths()
+        self._audit_template_paths([*search_paths, *plugin_search_paths])
 
         if not partial_targets:
             cached_diags_map = self.cache.data.get("diagnostics", {})
@@ -1000,6 +1049,9 @@ class BuildEngine:
 
         if self._workspace_catalog is None:
             self._init_build_resolution_context()
+
+        search_paths, plugin_search_paths = self._collect_template_search_paths()
+        self._audit_template_paths([*search_paths, *plugin_search_paths])
 
         for doc_path in all_docs:
             if not doc_path.exists():

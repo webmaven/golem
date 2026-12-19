@@ -14,7 +14,7 @@ from golem.highlighting import make_highlighter
 
 def _top_level_blocks(source: str) -> list:
     """Parse *source* and return its top-level ASG blocks."""
-    ast = asciidoctrine.parse_to_ast(source)
+    ast = asciidoctrine.parse_ast(source)
     return list(getattr(ast, "blocks", None) or [])
 
 
@@ -31,8 +31,8 @@ def test_star_delimited_block_yields_sidebar_node():
 def test_tripwire_asciidoctype_highlight_code_preserves_callouts():
     """Verify base AsciiDoctypeRenderer preserves callouts during syntax highlighting (#9)."""
     source = "[source,python]\n----\nprint('hello') <1>\n----\n<1> Prints greeting\n"
-    asg = asciidoctrine.parse_to_asg(source)
-    listing_node = asg["blocks"][0]
+    asg = asciidoctrine.parse(source)
+    listing_node = asg.blocks[0]
 
     renderer = asciidoctype.AsciiDoctypeRenderer(highlighter=make_highlighter())
     html = renderer.render(listing_node)

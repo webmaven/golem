@@ -70,7 +70,7 @@ class SymbolsMixin(SourcesMixin):
 
         deprecated = getattr(parsed, "deprecated", None)
         if deprecated:
-            reason = str(getattr(deprecated, "reason", "") or getattr(deprecated, "description", "") or "").strip()
+            reason = str(getattr(deprecated, "reason", "") or "").strip()
             pills.append({"text": "Deprecated", "css_class": "pill-deprecated", "title": reason or None})
 
         if getattr(parsed, "is_experimental", False):

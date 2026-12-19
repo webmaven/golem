@@ -10,6 +10,15 @@ and this project adheres to https://semver.org/spec/v2.0.0.html[Semantic Version
 
 toc::[]
 
+== Unreleased
+
+=== Changed
+
+* **Pure-`Node` `asciidoctrine` 1.0 Pipeline:** Adopted `parse_ast()`, `parse()`, `SemanticResolver(..., loader=..., base_dir=...).resolve(ast, in_place=True)`, `Node.find_all()`, `Document.diagnostics` / typed `AsciiDocDiagnostic`, `SourceSpan`, `FootnoteEntry`, `AsciiDocError` / `AsciiDocConfinementError`, `FsLoader(base_dir=content_dir, confined=True)` with `PathLike` `base_dir`, `Document.document_title`, `Node.plain_text`, and `serialize_to_asg()` (used solely for `views="asg"` JSON rendering).
+* **Eliminated Legacy `dict` Tree Shims & Migrated Templates:** Removed `.to_dict()`, `Node.children` fallbacks, and all `dict` tree branches from `golem.renderer` and `golem.views`; migrated all default theme and apidoc Chameleon templates from `node.get(...)` to typed `Node` attributes and properties (`node.attributes.get(...)`, `node.blocks`, `node.inlines`, `node.id`, `node.role`, `node.partition_rows()`).
+* **1.0 Sibling Contracts (`asciidoctype`, `asciidocstring`, `asciidoctest`):** Adopted `ViewSpec` for derived listing views, `AsciiDoctypeRenderer(..., strict_security=..., strict_nodes=...)` with `static_url_prefix` passed in `context`, `asciidocstring.parse(..., strict=False, style=style)` with `DocstringExample.code`/`.line` and `DocstringDeprecation`/`DocstringVersionChange` fields, and top-level `asciidoctest.extract_blocks()` / `run_blocks()` / `run_docstrings(..., fail_fast=...)` with `TestSuiteResult`.
+* **Hooks & Template Linting:** Declared `cache: BuildCache | None = None` explicitly on `GolemSpecs.on_asg_created` while preserving `_invoke_doc_hook`, and wired `asciidoctype.audit_search_paths()` into `BuildEngine.build_site()` and `BuildEngine.check()` emitting `Diagnostic(code="template-security" | "template-syntax")`.
+
 == [0.2.0a1] - 2026-12-18
 
 === Added
