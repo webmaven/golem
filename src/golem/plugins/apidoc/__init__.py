@@ -671,6 +671,13 @@ def on_build_finish(config: GolemConfig, result: Any) -> None:
     api_packages = getattr(config, "api_packages", None)
     if not api_packages:
         return
+    output_path = Path(config.output_dir) / "objects.inv"
+    compiled_files = getattr(result, "compiled_files", None)
+    if output_path.exists() and compiled_files is not None:
+        api_out = str(getattr(config, "api_output_dir", "api") or "api").strip("/")
+        api_segment = f"/{api_out}/"
+        if not any(api_segment in f"/{Path(p).as_posix().lstrip('/')}" for p in compiled_files):
+            return
     from .core.intersphinx import write_objects_inv
 
     entries = _collect_inventory_entries(config)
@@ -682,7 +689,7 @@ def on_build_finish(config: GolemConfig, result: Any) -> None:
         entries,
         project=project,
         version=version,
-        output_path=Path(config.output_dir) / "objects.inv",
+        output_path=output_path,
     )
 
 
