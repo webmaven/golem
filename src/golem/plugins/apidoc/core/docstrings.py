@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import textwrap
 from typing import Any, ClassVar, cast
 from collections.abc import Sequence
@@ -426,39 +427,66 @@ class DocstringsMixin:
         """Return every description list inside *block*, including *block* itself."""
         return [n for n in _iter_nodes(block) if getattr(n, "name", "").lower() == "descriptionlist"]
 
+    _TYPE_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
+
+    @staticmethod
+    def _make_type_ref(ident: str, info: dict[str, str]) -> Ref:
+        target = info["target"]
+        kind = info.get("kind", "")
+        desc = info.get("description", "")
+        title = f"{kind}: {ident}" if kind else target
+        if desc:
+            title = f"{title}\n{desc}"
+        is_external = target.startswith("http://") or target.startswith("https://")
+        if is_external:
+            title = f"{title}\nExternal link"
+        ref = Ref(variant="link", target=target, inlines=[Text(ident)])
+        ref.attributes = {
+            "role": "type-popover external" if is_external else "type-popover",
+            "popover_title": title,
+        }
+        return ref
+
+    @classmethod
+    def _split_type_inlines(cls, type_name: str, link_map: dict[str, dict[str, str]]) -> list[Node] | None:
+        """Split a compound type annotation into linked Ref and plain Text inline nodes.
+
+        Returns ``None`` if no identifier in *type_name* resolves in *link_map*.
+        """
+        inlines: list[Node] = []
+        pos = 0
+        linked = False
+        for match in cls._TYPE_IDENT_RE.finditer(type_name):
+            ident = match.group(0)
+            if ident in link_map:
+                if match.start() > pos:
+                    inlines.append(Text(type_name[pos : match.start()]))
+                inlines.append(cls._make_type_ref(ident, link_map[ident]))
+                pos = match.end()
+                linked = True
+        if not linked:
+            return None
+        if pos < len(type_name):
+            inlines.append(Text(type_name[pos:]))
+        return inlines
+
     @classmethod
     def _type_listings(cls, type_name: str, link_map: dict[str, dict[str, str]] | None = None) -> list[Node]:
-        """Return a source Listing for a type annotation, if there is one.
+        """Return a source Listing or linked Paragraph for a type annotation, if there is one.
 
-        When `link_map` is provided and the type name resolves in it, the type name
-        is wrapped in a ``Ref`` node (rendered as an ``<a>``) pointing to the type's
-        documentation page, carrying the ``type-popover`` role so the CSS tooltip
-        can show the type definition inline (#18). Otherwise a plain Listing is
-        returned, byte-identical to the previous behaviour.
+        When `link_map` is provided and the type name (or any identifier inside a
+        compound/generic annotation like ``list[Node]`` or ``Node | None``) resolves
+        in it, each resolved identifier is wrapped in a ``Ref`` node carrying the
+        ``type-popover`` role (#18, #52). Otherwise a plain Listing is returned.
         """
         if not type_name:
             return []
         if link_map and type_name in link_map:
-            info = link_map[type_name]
-            target = info["target"]
-            kind = info.get("kind", "")
-            desc = info.get("description", "")
-            title = f"{kind}: {type_name}" if kind else target
-            if desc:
-                title = f"{title}\n{desc}"
-            is_external = target.startswith("http://") or target.startswith("https://")
-            if is_external:
-                title = f"{title}\nExternal link"
-            ref = Ref(
-                variant="link",
-                target=target,
-                inlines=[Text(type_name)],
-            )
-            ref.attributes = {
-                "role": "type-popover external" if is_external else "type-popover",
-                "popover_title": title,
-            }
-            return [Paragraph(inlines=[ref])]
+            return [Paragraph(inlines=[cls._make_type_ref(type_name, link_map[type_name])])]
+        if link_map:
+            split_inlines = cls._split_type_inlines(type_name, link_map)
+            if split_inlines is not None:
+                return [Paragraph(inlines=split_inlines)]
         return [Listing(inlines=[Text(type_name)], attributes={"style": "source", "language": "python"})]
 
     @classmethod
@@ -466,31 +494,24 @@ class DocstringsMixin:
         """Return inline nodes for a return type name with kind label and popover.
 
         Returns a list of inline nodes: a ``Ref`` link to the type's page (with
-        ``type-popover`` role), optionally followed by an em-dash kind label.
-        When the type name doesn't resolve in *link_map*, returns plain text.
+        ``type-popover`` role), optionally followed by an em-dash kind label for
+        standalone types, or per-identifier ``Ref`` links for compound/generic
+        annotations (#52). When nothing resolves in *link_map*, returns plain text.
         """
         if not type_name:
             return [Text("")]
         if link_map and type_name in link_map:
             info = link_map[type_name]
-            target = info["target"]
-            kind = info.get("kind", "")
-            desc = info.get("description", "")
-            title = f"{kind}: {type_name}" if kind else target
-            if desc:
-                title = f"{title}\n{desc}"
-            is_external = target.startswith("http://") or target.startswith("https://")
-            if is_external:
-                title = f"{title}\nExternal link"
-            ref = Ref(variant="link", target=target, inlines=[Text(type_name)])
-            ref.attributes = {
-                "role": "type-popover external" if is_external else "type-popover",
-                "popover_title": title,
-            }
+            ref = cls._make_type_ref(type_name, info)
             inlines: list[Node] = [ref]
+            kind = info.get("kind", "")
             if kind:
                 inlines.append(Text(f" — {kind}"))
             return inlines
+        if link_map:
+            split_inlines = cls._split_type_inlines(type_name, link_map)
+            if split_inlines is not None:
+                return split_inlines
         return [Text(type_name)]
 
     @classmethod

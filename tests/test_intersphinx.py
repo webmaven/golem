@@ -976,3 +976,65 @@ def test_intersphinx_prefers_imported_package_and_skips_non_py_domains():
     assert link_map["Node"]["target"] == (
         "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#asciidoctrine.nodes.Node"
     )
+
+
+def test_compound_generic_type_tokens_split_into_per_identifier_links():
+    """Compound/generic annotations link each resolved identifier individually (#52)."""
+    from asciidoctrine.nodes import Listing, Paragraph, Ref, Text
+    from golem.plugins.apidoc.core.docstrings import DocstringsMixin
+    from golem.plugins.apidoc.core.sources import SourcesMixin
+
+    link_map = {
+        "Node": {
+            "target": "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#Node",
+            "kind": "Class",
+            "description": "Base AST node",
+        },
+        "Document": {
+            "target": "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#Document",
+            "kind": "Class",
+            "description": "Root document",
+        },
+        "ViewSpec": {
+            "target": "https://webmaven.github.io/asciidoctype/api/asciidoctype/renderer.html#ViewSpec",
+            "kind": "Class",
+            "description": "Derived view",
+        },
+        "pathlib.Path": {
+            "target": "https://docs.python.org/3/library/pathlib.html#pathlib.Path",
+            "kind": "Class",
+            "description": "Path",
+        },
+    }
+
+    # 1. Signatures: list[Node], Node | None, dict[str, Document], nested Callable, dotted pathlib.Path | None
+    sig = (
+        "def f(a: list[Node], b: Node | None, c: dict[str, Document], "
+        "d: Callable[[Node], Sequence[ViewSpec] | None], e: pathlib.Path | None, "
+        "u: dict[str, int]) -> list[ViewSpec] | None:"
+    )
+    html = SourcesMixin._tokenize_signature(sig, link_map=link_map)
+    assert "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#Node" in html
+    assert "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#Document" in html
+    assert "https://webmaven.github.io/asciidoctype/api/asciidoctype/renderer.html#ViewSpec" in html
+    assert "https://docs.python.org/3/library/pathlib.html#pathlib.Path" in html
+    # Unlinked compound annotation stays a single plain ast-token span
+    assert '<span class="ast-token">dict[str, int]</span>' in html
+    # Structural syntax preserved around linked identifiers
+    assert '<span class="ast-token">list[<a href="https://webmaven.github.io/asciidoctrine/' in html
+    assert "</span></a> | None</span>" in html
+
+    # 2. Docstring parameter/return type listings & inlines
+    blocks = DocstringsMixin._type_listings("list[Node] | None", link_map=link_map)
+    assert len(blocks) == 1 and isinstance(blocks[0], Paragraph)
+    refs = [n for n in blocks[0].inlines if isinstance(n, Ref)]
+    assert len(refs) == 1
+    assert refs[0].target == link_map["Node"]["target"]
+    assert "".join(n.plain_text if not isinstance(n, Text) else n.value for n in blocks[0].inlines) == "list[Node] | None"
+
+    plain_blocks = DocstringsMixin._type_listings("dict[str, int]", link_map=link_map)
+    assert len(plain_blocks) == 1 and isinstance(plain_blocks[0], Listing)
+
+    ret_inlines = DocstringsMixin._type_info_inlines("dict[str, Document]", link_map=link_map)
+    ret_refs = [n for n in ret_inlines if isinstance(n, Ref)]
+    assert len(ret_refs) == 1 and ret_refs[0].target == link_map["Document"]["target"]

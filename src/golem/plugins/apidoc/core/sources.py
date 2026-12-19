@@ -264,24 +264,45 @@ class SourcesMixin(DocstringsMixin):
         i = 0
         n = len(escaped)
 
+        def _build_link_html(ident: str, info: dict[str, str]) -> str:
+            target = info["target"]
+            kind = info.get("kind", "")
+            desc = info.get("description", "")
+            title = f"{kind}: {ident}" if kind else target
+            if desc:
+                title = f"{title}\n{desc}"
+            is_external = target.startswith("http://") or target.startswith("https://")
+            if is_external:
+                title = f"{title}\nExternal link"
+            css_class = "type-popover external" if is_external else "type-popover"
+            return (
+                '<a href="' + target + '" class="' + css_class + '" role="type-popover" '
+                'data-popover-title="' + _html.escape(title, quote=True) + '">'
+                '<span class="ast-token ast-token-link">' + ident + "</span></a>"
+            )
+
+        _ident_or_entity_re = re.compile(r"(&[A-Za-z0-9#]+;)|([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)")
+
         def _emit_token(type_name: str) -> str:
             if link_map and type_name in link_map:
-                info = link_map[type_name]
-                target = info["target"]
-                kind = info.get("kind", "")
-                desc = info.get("description", "")
-                title = f"{kind}: {type_name}" if kind else target
-                if desc:
-                    title = f"{title}\n{desc}"
-                is_external = target.startswith("http://") or target.startswith("https://")
-                if is_external:
-                    title = f"{title}\nExternal link"
-                css_class = "type-popover external" if is_external else "type-popover"
-                return (
-                    '<a href="' + target + '" class="' + css_class + '" role="type-popover" '
-                    'data-popover-title="' + _html.escape(title, quote=True) + '">'
-                    '<span class="ast-token ast-token-link">' + type_name + "</span></a>"
-                )
+                return _build_link_html(type_name, link_map[type_name])
+            if link_map:
+                linked = False
+
+                def _replace(match: re.Match[str]) -> str:
+                    nonlocal linked
+                    entity = match.group(1)
+                    if entity is not None:
+                        return entity
+                    ident = match.group(2)
+                    if ident in link_map:
+                        linked = True
+                        return _build_link_html(ident, link_map[ident])
+                    return ident
+
+                rendered = _ident_or_entity_re.sub(_replace, type_name)
+                if linked:
+                    return '<span class="ast-token">' + rendered + "</span>"
             return '<span class="ast-token">' + type_name + "</span>"
 
         while i < n:

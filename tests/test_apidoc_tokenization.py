@@ -70,16 +70,15 @@ def test_tokenize_signature_empty_bases():
 
 
 def test_tokenize_signature_nested_generics_in_base():
-    """#25: nested generics in a base name render as plain span (not resolvable in link_map)."""
+    """#25/#52: nested generics in a base name link resolved identifiers while preserving generic args."""
     api = AsciiDocApi.__new__(AsciiDocApi)
     link_map = _make_link_map(["Base"])
 
     signature = "class Child(Base[Callable[[int], str]]):"
     html = api._tokenize_signature(signature, link_map=link_map)
 
-    # Full generic name won't match simple "Base" key in link_map -> plain span
-    assert "<a " not in html, html
-    assert "Base[Callable[[int], str]]" in html, html
+    assert 'href="#base"' in html, html
+    assert '<span class="ast-token ast-token-link">Base</span></a>[Callable[[int], str]]</span>' in html, html
 
 
 def test_tokenize_signature_class_false_positive():
