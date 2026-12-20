@@ -1050,3 +1050,43 @@ def test_compound_generic_type_tokens_split_into_per_identifier_links():
     ret_inlines = DocstringsMixin._type_info_inlines("dict[str, Document]", link_map=link_map)
     ret_refs = [n for n in ret_inlines if isinstance(n, Ref)]
     assert len(ret_refs) == 1 and ret_refs[0].target == link_map["Document"]["target"]
+
+
+def test_ensure_intersphinx_loaded_populates_on_warm_rebuild(tmp_path):
+    """_ensure_intersphinx_loaded populates _intersphinx_inventory even when on_build_start skips stub gen."""
+    from golem.config import GolemConfig
+    from golem.plugins import apidoc as apidoc_mod
+    from golem.plugins.apidoc.core import api as api_mod
+    from golem.plugins.apidoc.core.intersphinx import write_objects_inv
+
+    inv_file = tmp_path / "external" / "objects.inv"
+    inv_file.parent.mkdir(parents=True)
+    write_objects_inv(
+        [("griffe.GriffeLoader", "py:class", "reference/api/loader/#griffe.GriffeLoader", "-")],
+        project="Griffe",
+        version="1.0",
+        output_path=inv_file,
+    )
+
+    content_dir = tmp_path / "docs"
+    content_dir.mkdir()
+    cfg = GolemConfig(
+        content_dir=content_dir,
+        output_dir=tmp_path / "dist",
+        intersphinx_mapping={"griffe": ("https://mkdocstrings.github.io/griffe/", str(inv_file))},
+    )
+
+    prev_inv = dict(api_mod._intersphinx_inventory)
+    prev_key = apidoc_mod._loaded_intersphinx_key
+    try:
+        api_mod._intersphinx_inventory.clear()
+        apidoc_mod._loaded_intersphinx_key = None
+        loaded = apidoc_mod._ensure_intersphinx_loaded(cfg)
+        assert "griffe.GriffeLoader" in loaded
+        assert loaded["griffe.GriffeLoader"]["uri"] == (
+            "https://mkdocstrings.github.io/griffe/reference/api/loader/#griffe.GriffeLoader"
+        )
+    finally:
+        api_mod._intersphinx_inventory.clear()
+        api_mod._intersphinx_inventory.update(prev_inv)
+        apidoc_mod._loaded_intersphinx_key = prev_key

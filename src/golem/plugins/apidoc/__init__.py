@@ -404,7 +404,9 @@ class ApidocMacroTransformer(AsgTransformer):
             max_resolve_depth=self.max_resolve_depth,
         )
         api = self._get_api(options)
-        # Load intersphinx inventory loaded by generate_all_docs
+        # Ensure intersphinx inventory is loaded lazily for the active config (handles warm/serve rebuilds).
+        if _active_config is not None:
+            _ensure_intersphinx_loaded(_active_config)
         from .core.api import _intersphinx_inventory
 
         if _intersphinx_inventory:
@@ -483,6 +485,41 @@ def _prune_stale_apidoc_stubs(dest_dir: Path, packages: list[str], generated: di
                 logger.warning("Failed to prune stale apidoc stub %s: %s", existing, e)
 
 
+_loaded_intersphinx_key: tuple[tuple[str, tuple[str, str]], ...] | None = None
+
+
+def _ensure_intersphinx_loaded(config: GolemConfig) -> dict[str, dict[str, str]]:
+    """Lazily load and cache configured intersphinx inventories for *config*."""
+    global _loaded_intersphinx_key
+    from .core.api import _intersphinx_inventory
+
+    intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
+    if not intersphinx_mapping:
+        if _loaded_intersphinx_key is not None:
+            _intersphinx_inventory.clear()
+            _loaded_intersphinx_key = None
+        return _intersphinx_inventory
+
+    key = tuple(sorted((str(name), (str(url), str(local_path))) for name, (url, local_path) in intersphinx_mapping.items()))
+    if _loaded_intersphinx_key == key and _intersphinx_inventory:
+        return _intersphinx_inventory
+
+    project_root = Path(config.content_dir).parent
+    intersphinx_cache_dir = project_root / ".golem" / "cache" / "intersphinx"
+    from .core.intersphinx import load_objects_inv
+
+    loaded: dict[str, dict[str, str]] = {}
+    for _name, (url, local_path) in intersphinx_mapping.items():
+        inventory, _error = load_objects_inv(url, local_path, cache_dir=intersphinx_cache_dir, base_dir=project_root)
+        if inventory:
+            loaded.update(inventory)
+
+    _intersphinx_inventory.clear()
+    _intersphinx_inventory.update(loaded)
+    _loaded_intersphinx_key = key
+    return _intersphinx_inventory
+
+
 def _generate_apidoc_stubs(config: GolemConfig) -> list[Path]:
     """Generate/update ``golem.apidoc::`` stub ``.adoc`` files and return created/modified paths."""
     dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
@@ -496,21 +533,7 @@ def _generate_apidoc_stubs(config: GolemConfig) -> list[Path]:
         ),
         loader=get_shared_griffe_loader(search_paths=build_search_paths),
     )
-    intersphinx_inventory: dict[str, dict[str, str]] = {}
-    intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
-    if intersphinx_mapping:
-        project_root = Path(config.content_dir).parent
-        intersphinx_cache_dir = project_root / ".golem" / "cache" / "intersphinx"
-        from .core.intersphinx import load_objects_inv
-
-        for _name, (url, local_path) in intersphinx_mapping.items():
-            inventory, _error = load_objects_inv(url, local_path, cache_dir=intersphinx_cache_dir, base_dir=project_root)
-            if inventory:
-                intersphinx_inventory.update(inventory)
-    api.intersphinx_inventory.update(intersphinx_inventory)
-    from .core.api import _intersphinx_inventory
-
-    _intersphinx_inventory.update(intersphinx_inventory)
+    api.intersphinx_inventory.update(_ensure_intersphinx_loaded(config))
 
     docs: dict[str, str] = {}
     for pkg in getattr(config, "api_packages", None) or []:

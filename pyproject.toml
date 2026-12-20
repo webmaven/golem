@@ -97,6 +97,7 @@ max_resolve_depth = 0
 [tool.golem.api.intersphinx]
 python = ["https://docs.python.org/3/objects.inv", ""]
 click = ["https://click.palletsprojects.com/en/latest/objects.inv", ""]
+griffe = ["https://mkdocstrings.github.io/griffe/objects.inv", ""]
 pluggy = ["https://pluggy.readthedocs.io/en/latest/objects.inv", ""]
 pygments = ["https://pygments.org/objects.inv", ""]
 asciidoctrine = ["https://webmaven.github.io/asciidoctrine/", "../asciidoctrine/dist/objects.inv"]
