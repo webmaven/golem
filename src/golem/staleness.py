@@ -953,12 +953,12 @@ class StalenessTracker:
                     content = f.read()
                 if content and not content.endswith("\n"):
                     content += "\n"
-                ast = asciidoctrine.parse_ast(
+                scan = asciidoctrine.scan_includes(
                     content,
                     base_dir=path.parent,
                     loader=build_project_loader(self.config_path, self.content_dir),
                 )
-                deps = getattr(ast, "included_files", []) or []
+                deps = list(scan.included_files)
             except Exception as e:
                 logging.warning("Failed to parse %s for dependencies: %s", path, e)
 

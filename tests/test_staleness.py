@@ -960,3 +960,29 @@ def test_build_project_loader_blocks_escape_above_project_root(tmp_path: Path) -
     with pytest.raises(PreprocessorError) as exc_info:
         asciidoctrine.parse_ast("include::../../secret.adoc[]\n", base_dir=docs_dir, loader=loader)
     assert isinstance(exc_info.value.__cause__, AsciiDocConfinementError)
+
+
+def test_staleness_tracker_uses_scan_includes_without_parse_ast(tmp_path: Path, monkeypatch: Any) -> None:
+    """StalenessTracker discovers nested conditional includes via scan_includes without invoking parse_ast."""
+    import asciidoctrine
+
+    content = tmp_path / "docs"
+    content.mkdir()
+    nested = content / "_nested.adoc"
+    nested.write_text("Nested.\n", encoding="utf-8")
+    part = content / "_part.adoc"
+    part.write_text("include::_nested.adoc[]\n", encoding="utf-8")
+    doc = content / "index.adoc"
+    doc.write_text("= Home\n:flag:\n\nifdef::flag[]\ninclude::_part.adoc[]\nendif::[]\n", encoding="utf-8")
+
+    def _fail_parse_ast(*args: object, **kwargs: object) -> object:
+        raise AssertionError("StalenessTracker must use scan_includes(), not parse_ast()")
+
+    monkeypatch.setattr(asciidoctrine, "parse_ast", _fail_parse_ast)
+    config = GolemConfig(content_dir=str(content), output_dir=str(tmp_path / "dist"))
+    tracker = StalenessTracker(config, BuildCache(tmp_path / "cache.json"), content)
+    tracker.update_cache_for_file(doc)
+
+    deps = tracker.cache.data.get("dependencies", {}).get(str(doc.resolve()), [])
+    assert str(part.resolve()) in deps
+    assert str(nested.resolve()) in deps
