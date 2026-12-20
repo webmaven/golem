@@ -948,6 +948,18 @@ def test_intersphinx_prefers_imported_package_and_skips_non_py_domains():
             "uri": "https://docs.python.org/3/c-api/init_config.html#c.PyConfig_SetBytesString",
             "display": "PyConfig_SetBytesString.str",
         },
+        "locale.str": {
+            "domain": "py",
+            "type": "function",
+            "uri": "https://docs.python.org/3/library/locale.html#locale.str",
+            "display": "locale.str",
+        },
+        "str": {
+            "domain": "py",
+            "type": "class",
+            "uri": "https://docs.python.org/3/library/stdtypes.html#str",
+            "display": "str",
+        },
         "xml.dom.Node": {
             "domain": "py",
             "type": "class",
@@ -972,7 +984,7 @@ def test_intersphinx_prefers_imported_package_and_skips_non_py_domains():
     fn = SimpleNamespace(module=mod, classes={}, functions={}, attributes={})
 
     link_map = _Helper(inv)._build_link_map(fn)
-    assert "str" not in link_map
+    assert link_map["str"]["target"] == "https://docs.python.org/3/library/stdtypes.html#str"
     assert link_map["Node"]["target"] == (
         "https://webmaven.github.io/asciidoctrine/api/asciidoctrine/nodes.html#asciidoctrine.nodes.Node"
     )

@@ -163,6 +163,7 @@ class SymbolsMixin(SourcesMixin):
 
         base: dict[str, dict[str, str]] = {}
         pkg_short: dict[tuple[str, str], dict[str, str]] = {}
+        py_entries: list[tuple[str, dict[str, str]]] = []
         for name, info in inv.items():
             # Restrict Python signature linking to Python domain symbols (skip C-API params, std:doc, etc.).
             if info.get("domain", "py") != "py":
@@ -172,8 +173,12 @@ class SymbolsMixin(SourcesMixin):
                 "kind": info.get("type", "").capitalize(),
                 "description": info.get("display", name),
             }
+            py_entries.append((name, entry))
             if name not in base:
                 base[name] = entry
+
+        # Pass 2: populate short-name fallbacks only when no exact top-level symbol (e.g. `str`, `dict`) exists.
+        for name, entry in py_entries:
             parts = name.split(".")
             short_name = parts[-1]
             if short_name != name:
