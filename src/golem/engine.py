@@ -40,7 +40,6 @@ The compilation pipeline proceeds through sequential phases:
 from __future__ import annotations
 
 import hashlib
-import inspect
 import logging
 import time
 from pathlib import Path
@@ -79,58 +78,12 @@ from golem.templates import PageCompiler
 __all__ = ["BuildEngine"]
 
 
-def _invoke_build_start_hook(impl: Any, config: GolemConfig) -> None:
-    """Invoke an on_build_start hook implementation with argument filtering."""
-    fn = getattr(impl, "function", None)
-    accepts_config = True
-    if fn is not None:
-        try:
-            sig = inspect.signature(fn)
-            params = sig.parameters
-            accepts_config = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()) or "config" in params
-        except (ValueError, TypeError):
-            pass
-    if accepts_config:
-        impl.function(config=config)
-    else:
-        impl.function()
-
-
-def _invoke_doc_hook(
-    impl: Any,
-    arg_name: str,
-    arg_val: Any,
-    doc_path: Path,
-    cache: BuildCache | None = None,
-    strict: bool = False,
-) -> Any:
-    """Invoke document hook implementation with Pluggy argument filtering."""
-
-    def _accepts(name: str) -> bool:
-        if name in (getattr(impl, "argnames", None) or ()) or name in (getattr(impl, "kwargnames", None) or ()):
-            return True
-        fn: Any = getattr(impl, "function", None)
-        code = getattr(fn, "__code__", None)
-        if code is not None and (code.co_flags & inspect.CO_VARKEYWORDS):
-            return True
-        if fn is None or code is None:
-            try:
-                sig = inspect.signature(fn)
-                if name in sig.parameters:
-                    return True
-                return any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-            except (ValueError, TypeError):
-                return False
-        return False
-
-    hook_kwargs: dict[str, Any] = {arg_name: arg_val}
-    if _accepts("doc_path"):
-        hook_kwargs["doc_path"] = doc_path
-    if _accepts("cache"):
-        hook_kwargs["cache"] = cache
-    if _accepts("strict"):
-        hook_kwargs["strict"] = strict
-    return impl.function(**hook_kwargs)
+def _invoke_pluggy_impl(impl: Any, **kwargs: Any) -> Any:
+    """Invoke a Pluggy HookImpl using Pluggy's precomputed argnames/kwargnames."""
+    if not hasattr(impl, "argnames") and not hasattr(impl, "kwargnames"):
+        return impl.function(**kwargs)
+    accepted = set(getattr(impl, "argnames", None) or ()) | set(getattr(impl, "kwargnames", None) or ())
+    return impl.function(**{k: v for k, v in kwargs.items() if k in accepted})
 
 
 class BuildEngine:
@@ -346,10 +299,6 @@ class BuildEngine:
         section would duplicate or mis-frame the page.
         """
         title_str = (asg.document_title or "") if isinstance(asg, Document) else (getattr(asg, "title_text", None) or "")
-        if not title_str:
-            module_name = self._api_module_name_from_doc_path(doc_path)
-            if module_name:
-                title_str = module_name
         if not title_str and hasattr(asg, "blocks"):
             # Fall back to first section title
             for block in getattr(asg, "blocks", None) or []:
@@ -360,26 +309,6 @@ class BuildEngine:
         if not title_str:
             title_str = "Golem Doc"
         return title_str
-
-    def _api_module_name_from_doc_path(self, doc_path: Path) -> str:
-        """Return the Python module name for API-generated pages, else an empty string.
-
-        API reference pages are emitted by the ``apidoc`` plugin under the configured API
-        output directory (``<content_dir>/<api_output_dir>/<module path>.adoc``). The final
-        path component is the module name (e.g. ``engine`` for ``golem/engine.adoc``).
-        """
-        api_output_dir = Path(str(getattr(self.config, "api_output_dir", None) or "api"))
-        api_root = (self.content_dir / api_output_dir).resolve()
-        try:
-            rel = doc_path.resolve().relative_to(api_root)
-        except (ValueError, OSError):
-            return ""
-        parts = rel.parts
-        if not parts:
-            return ""
-        if parts[-1].lower() == "index.adoc":
-            return parts[-2] if len(parts) >= 2 else ""
-        return Path(*parts).stem
 
     def _should_emit_diagnostic(self, diag: Diagnostic) -> bool:
         """Return False when a warning diagnostic is suppressed by `config.ignore_warnings`."""
@@ -525,7 +454,7 @@ class BuildEngine:
         _asg_modifiers = []
         for impl in self.pm.hook.on_asg_created.get_hookimpls():
             try:
-                result = _invoke_doc_hook(impl, "asg", asg, doc_path, cache=self.cache, strict=strict_mode)
+                result = _invoke_pluggy_impl(impl, asg=asg, doc_path=doc_path, cache=self.cache, strict=strict_mode)
             except Exception as e:
                 logging.warning(
                     "[Plugin] %s raised an exception in on_asg_created for %s: %s",
@@ -695,7 +624,7 @@ class BuildEngine:
         if hasattr(self, "pm") and self.pm:
             for impl in self.pm.hook.on_build_start.get_hookimpls():
                 try:
-                    _invoke_build_start_hook(impl, self.config)
+                    _invoke_pluggy_impl(impl, config=self.config)
                 except GolemBuildAbortError as exc:
                     abort_errors.append(exc)
                 except Exception as exc:
@@ -780,8 +709,8 @@ class BuildEngine:
         def _get_build_priority(doc_p: Path) -> tuple[int, str]:
             meta = self.get_file_metadata(doc_p)
             role = (meta.get("page_role") or "").strip().lower()
-            # Compile aggregator pages (index, glossary) after content pages
-            is_aggregator = 1 if role in ("index", "glossary") else 0
+            # Compile role-based aggregator pages after standard content pages
+            is_aggregator = 1 if role else 0
             return (is_aggregator, str(doc_p))
 
         sorted_to_build = sorted(to_build, key=_get_build_priority)
@@ -894,7 +823,7 @@ class BuildEngine:
                 # Trigger on_template_context hooks sequentially (chain modifications)
                 for impl in self.pm.hook.on_template_context.get_hookimpls():
                     try:
-                        result = _invoke_doc_hook(impl, "context", context_dict, doc_path)
+                        result = _invoke_pluggy_impl(impl, context=context_dict, doc_path=doc_path)
                     except Exception as e:
                         logging.warning(
                             "[Plugin] %s raised an exception in on_template_context for %s: %s",

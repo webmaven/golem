@@ -1503,94 +1503,9 @@ def plugins(json_format: bool = False, directory: str | None = None) -> None:
         except Exception:
             config = GolemConfig()
 
-        configured_plugins = list(config.plugins) if config.plugins else []
+        from golem.plugins import list_plugins_status
 
-        plugins_list: list[dict[str, Any]] = []
-        seen_names: set[str] = set()
-
-        # 1. Entry points for golem.plugins (both built-in and third-party)
-        eps: tuple[Any, ...] | list[Any]
-        try:
-            eps = list(importlib.metadata.entry_points(group="golem.plugins"))
-        except Exception:
-            eps = []
-
-        for ep in eps:
-            ep_name = getattr(ep, "name", str(ep))
-            if ep_name in seen_names:
-                continue
-
-            dist = getattr(ep, "dist", None)
-            dist_name = getattr(dist, "name", "") if dist else ""
-            if dist_name in ("golem", "golem-docs"):
-                source = "built-in"
-                description = "(built-in)"
-            else:
-                dist_version = getattr(dist, "version", "") if dist else ""
-                dist_desc = f"{dist_name} {dist_version}".strip() if dist_version else f"{dist_name or ep_name}"
-                source = "entry_point"
-                description = f"(entry_point: {dist_desc})"
-
-            ep_value = getattr(ep, "value", "")
-            ep_module = ep_value.split(":")[0] if ep_value else ""
-            is_enabled = (
-                ep_name in configured_plugins
-                or (bool(ep_value) and ep_value in configured_plugins)
-                or (bool(ep_module) and ep_module in configured_plugins)
-            )
-
-            plugins_list.append(
-                {
-                    "name": ep_name,
-                    "enabled": is_enabled,
-                    "source": source,
-                    "description": description,
-                }
-            )
-            seen_names.add(ep_name)
-            if ep_value:
-                seen_names.add(ep_value)
-            if ep_module:
-                seen_names.add(ep_module)
-
-        # 2. Local plugins in plugins_dir
-        plugins_dir_path = Path(config.plugins_dir) if getattr(config, "plugins_dir", None) else Path("plugins")
-        if plugins_dir_path.exists() and plugins_dir_path.is_dir():
-            for py_file in sorted(plugins_dir_path.glob("*.py")):
-                if py_file.name == "__init__.py":
-                    continue
-                stem = py_file.stem
-                rel_path = f"{plugins_dir_path.as_posix()}/{py_file.name}"
-                if stem in seen_names:
-                    continue
-                is_enabled = (
-                    stem in configured_plugins
-                    or py_file.name in configured_plugins
-                    or f"{plugins_dir_path.name}.{stem}" in configured_plugins
-                    or rel_path in configured_plugins
-                )
-                plugins_list.append(
-                    {
-                        "name": stem,
-                        "enabled": is_enabled,
-                        "source": "local",
-                        "description": f"(local: {rel_path})",
-                    }
-                )
-                seen_names.add(stem)
-
-        # 3. Any other custom configured plugins
-        for cfg_plugin in configured_plugins:
-            if cfg_plugin not in seen_names:
-                plugins_list.append(
-                    {
-                        "name": cfg_plugin,
-                        "enabled": True,
-                        "source": "custom",
-                        "description": f"(custom: {cfg_plugin})",
-                    }
-                )
-                seen_names.add(cfg_plugin)
+        plugins_list = list_plugins_status(config)
 
         if json_format:
             click.echo(json.dumps(plugins_list, indent=2))
@@ -1635,91 +1550,16 @@ def themes(json_format: bool = False, directory: str | None = None) -> None:
         except Exception:
             config = GolemConfig()
 
-        active_theme = getattr(config, "theme", "default") or "default"
-        themes_list: list[dict[str, Any]] = []
-        seen_names: set[str] = set()
+        from golem.themes import list_themes_status
 
-        # 1. Built-in default theme
-        themes_list.append(
-            {
-                "name": "default",
-                "source": "built-in",
-                "description": "(built-in)",
-                "active": active_theme == "default",
-            }
-        )
-        seen_names.add("default")
-
-        # 2. Local themes directory
-        themes_dir = Path("themes")
-        if themes_dir.exists() and themes_dir.is_dir():
-            for sub_dir in sorted(themes_dir.iterdir()):
-                if sub_dir.is_dir() and not sub_dir.name.startswith("."):
-                    name = sub_dir.name
-                    if name not in seen_names:
-                        themes_list.append(
-                            {
-                                "name": name,
-                                "source": "local",
-                                "description": f"(local: themes/{name})",
-                                "active": active_theme == name,
-                            }
-                        )
-                        seen_names.add(name)
-
-        # 3. Entry points for golem.themes
-        eps: tuple[Any, ...] | list[Any]
-        try:
-            eps = list(importlib.metadata.entry_points(group="golem.themes"))
-        except Exception:
-            eps = []
-
-        for ep in eps:
-            ep_name = getattr(ep, "name", str(ep))
-            if ep_name not in seen_names:
-                dist = getattr(ep, "dist", None)
-                if dist:
-                    dist_name = getattr(dist, "name", ep_name)
-                    dist_version = getattr(dist, "version", "")
-                    dist_desc = f"{dist_name} {dist_version}".strip() if dist_version else f"{dist_name}"
-                else:
-                    dist_desc = ep_name
-                themes_list.append(
-                    {
-                        "name": ep_name,
-                        "source": "entry_point",
-                        "description": f"(entry_point: {dist_desc})",
-                        "active": active_theme == ep_name,
-                    }
-                )
-                seen_names.add(ep_name)
-
-        # Determine active theme description
-        active_entry = next((t for t in themes_list if t["name"] == active_theme), None)
-        if active_entry:
-            active_source = active_entry["description"]
-        else:
-            active_source = f"(custom: {active_theme})"
-            themes_list.append(
-                {
-                    "name": active_theme,
-                    "source": "custom",
-                    "description": active_source,
-                    "active": True,
-                }
-            )
+        theme_data = list_themes_status(config)
 
         if json_format:
-            theme_data = {
-                "active": active_theme,
-                "active_source": active_source,
-                "themes": themes_list,
-            }
             click.echo(json.dumps(theme_data, indent=2))
         else:
-            click.echo(f"Active Theme: '{active_theme}' {active_source}\n")
+            click.echo(f"Active Theme: '{theme_data['active']}' {theme_data['active_source']}\n")
             click.echo("Available Themes:")
-            for t in themes_list:
+            for t in theme_data["themes"]:
                 click.echo(f"  * {t['name']} {t['description']}")
 
 

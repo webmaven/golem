@@ -1886,13 +1886,16 @@ def test_on_build_start_unexpected_exception_lenient_mode(tmp_path: Path, caplog
 
 
 def test_invoke_build_start_hook_no_duplicate_execution_on_error() -> None:
-    """Verify _invoke_build_start_hook executes hook exactly once even if hook raises ValueError or TypeError."""
+    """Verify _invoke_pluggy_impl executes hook exactly once even if hook raises ValueError or TypeError."""
     import pytest
-    from golem.engine import _invoke_build_start_hook
+    from golem.engine import _invoke_pluggy_impl
 
     call_count = 0
 
     class MockImpl:
+        argnames = ("config",)
+        kwargnames = ()
+
         def function(self, config=None):
             nonlocal call_count
             call_count += 1
@@ -1902,7 +1905,7 @@ def test_invoke_build_start_hook_no_duplicate_execution_on_error() -> None:
     impl = MockImpl()
 
     with pytest.raises(ValueError, match="Invalid argument value within hook"):
-        _invoke_build_start_hook(impl, config)
+        _invoke_pluggy_impl(impl, config=config)
 
     assert call_count == 1
 
@@ -1962,34 +1965,66 @@ def test_engine_does_not_import_apidoc():
 
 
 def test_api_module_name_from_doc_path_uses_module_name(tmp_path: Path) -> None:
-    """Regression: API-generated pages derive their page title from the module name."""
+    """Regression: API-generated pages derive their page title from the module name in apidoc."""
+    from golem.plugins.apidoc import _api_module_name_from_doc_path
+
     content_dir = tmp_path / "content"
     content_dir.mkdir()
     config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
-    engine = BuildEngine(config)
 
-    assert engine._api_module_name_from_doc_path(content_dir / "api" / "golem" / "engine.adoc") == "engine"
+    assert _api_module_name_from_doc_path(content_dir / "api" / "golem" / "engine.adoc", config) == "engine"
     nested = content_dir / "api" / "golem" / "plugins" / "apidoc" / "core" / "api.adoc"
-    assert engine._api_module_name_from_doc_path(nested) == "api"
-    assert engine._api_module_name_from_doc_path(content_dir / "guides" / "custom-page.adoc") == ""
+    assert _api_module_name_from_doc_path(nested, config) == "api"
+    assert _api_module_name_from_doc_path(content_dir / "guides" / "custom-page.adoc", config) == ""
 
 
-def test_extract_page_title_prefers_module_name_for_api_pages(tmp_path: Path) -> None:
-    """Regression: API module pages use the module name (not the first heading) as the page title."""
-
-    class _EmptyHeader:
-        title = None
-
-    class _HeaderlessAsg:
-        header = _EmptyHeader()
+def test_extract_page_title_prefers_module_name_for_api_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: apidoc on_asg_created assigns module name title before BuildEngine extracts it."""
+    from asciidoctrine.nodes import Document
+    from golem.plugins import apidoc as apidoc_mod
 
     content_dir = tmp_path / "content"
     content_dir.mkdir()
     config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
     engine = BuildEngine(config)
+    monkeypatch.setattr(apidoc_mod, "_active_config", config)
 
-    title = engine._extract_page_title(cast(Node, _HeaderlessAsg()), content_dir / "api" / "golem" / "engine.adoc")
+    doc_path = content_dir / "api" / "golem" / "engine.adoc"
+    asg = apidoc_mod.on_asg_created(Document(blocks=[]), doc_path=doc_path)
+    title = engine._extract_page_title(asg, doc_path)
     assert title == "engine"
+
+
+def test_list_plugins_and_themes_status_without_cli_runner(tmp_path: Path) -> None:
+    """Plugin and theme discovery helpers are unit-testable without CliRunner."""
+    from golem.plugins import list_plugins_status
+    from golem.themes import list_themes_status
+
+    plugins_dir = tmp_path / "plugins"
+    plugins_dir.mkdir()
+    (plugins_dir / "my_local.py").write_text("# local plugin\n", encoding="utf-8")
+
+    themes_dir = tmp_path / "themes"
+    (themes_dir / "midnight").mkdir(parents=True)
+
+    cfg = GolemConfig(
+        content_dir=str(tmp_path / "docs"),
+        output_dir=str(tmp_path / "dist"),
+        plugins=["my_local", "custom.mod"],
+        plugins_dir=str(plugins_dir),
+        theme="midnight",
+    )
+
+    plugin_records = list_plugins_status(cfg)
+    by_name = {p["name"]: p for p in plugin_records}
+    assert by_name["my_local"]["enabled"] is True
+    assert by_name["my_local"]["source"] == "local"
+    assert by_name["custom.mod"]["enabled"] is True
+    assert by_name["custom.mod"]["source"] == "custom"
+
+    theme_info = list_themes_status(cfg, themes_dir=themes_dir)
+    assert theme_info["active"] == "midnight"
+    assert any(t["name"] == "midnight" and t["active"] for t in theme_info["themes"])
 
 
 def test_extract_page_title_falls_back_to_first_heading_for_handauthored_docs(tmp_path: Path) -> None:

@@ -7,7 +7,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 from collections.abc import Sequence
 
-from asciidoctrine.nodes import Admonition, Paragraph, Text
+from asciidoctrine.nodes import Admonition, Document, Header, Paragraph, Text, Title
 import click
 
 from golem.model import AsgTransformer, Node
@@ -398,19 +398,16 @@ class ApidocMacroTransformer(AsgTransformer):
         except (ValueError, TypeError):
             heading_offset = 0
 
+        inventory = _ensure_intersphinx_loaded(_active_config) if _active_config is not None else {}
         options = ApiGenOptions(
             docstring_style=style,
             depth=depth,
             max_resolve_depth=self.max_resolve_depth,
+            intersphinx_inventory=inventory,
         )
         api = self._get_api(options)
-        # Ensure intersphinx inventory is loaded lazily for the active config (handles warm/serve rebuilds).
-        if _active_config is not None:
-            _ensure_intersphinx_loaded(_active_config)
-        from .core.api import _intersphinx_inventory
-
-        if _intersphinx_inventory:
-            api.intersphinx_inventory.update(_intersphinx_inventory)
+        if inventory:
+            api.intersphinx_inventory.update(inventory)
         try:
             nodes = api.get_asg_nodes(target, depth=depth, heading_level_offset=heading_offset)
             AsciiDocApi.ensure_absolute_levels(nodes, base_level=2 + heading_offset)
@@ -449,6 +446,25 @@ class ApidocMacroTransformer(AsgTransformer):
             ]
 
 
+def _api_module_name_from_doc_path(doc_path: Path, config: GolemConfig | None) -> str:
+    """Return the Python module name for API-generated pages, else an empty string."""
+    if config is None:
+        return ""
+    content_dir = Path(config.content_dir).resolve()
+    api_output_dir = Path(str(getattr(config, "api_output_dir", None) or "api"))
+    api_root = (content_dir / api_output_dir).resolve()
+    try:
+        rel = doc_path.resolve().relative_to(api_root)
+    except (ValueError, OSError):
+        return ""
+    parts = rel.parts
+    if not parts:
+        return ""
+    if parts[-1].lower() == "index.adoc":
+        return parts[-2] if len(parts) >= 2 else ""
+    return Path(*parts).stem
+
+
 @hookimpl
 def on_asg_created(
     asg: Node,
@@ -456,16 +472,25 @@ def on_asg_created(
     cache: BuildCache | None = None,
     strict: bool = False,
 ) -> Node:
-    """ASG transform hook: splices golem.apidoc block macros into the document ASG."""
+    """ASG transform hook: splices golem.apidoc block macros and sets fallback API titles."""
     if not isinstance(asg, Node):
         return asg
     build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
-    return ApidocMacroTransformer(
+    transformed = ApidocMacroTransformer(
         search_paths=build_search_paths,
         cache=cache,
         strict=strict,
         max_resolve_depth=_configured_max_resolve_depth,
     ).transform(asg, doc_path=doc_path)
+    if isinstance(transformed, Document) and not transformed.document_title and doc_path is not None:
+        module_name = _api_module_name_from_doc_path(doc_path, _active_config)
+        if module_name:
+            title_node = Title(inlines=[Text(module_name)])
+            if transformed.header is None:
+                transformed.header = Header(title=title_node)
+            else:
+                transformed.header.title = title_node
+    return transformed
 
 
 def _prune_stale_apidoc_stubs(dest_dir: Path, packages: list[str], generated: dict[str, str]) -> None:
@@ -485,24 +510,19 @@ def _prune_stale_apidoc_stubs(dest_dir: Path, packages: list[str], generated: di
                 logger.warning("Failed to prune stale apidoc stub %s: %s", existing, e)
 
 
-_loaded_intersphinx_key: tuple[tuple[str, tuple[str, str]], ...] | None = None
+_INTERSPHINX_CACHE: dict[tuple[tuple[str, tuple[str, str]], ...], dict[str, dict[str, str]]] = {}
 
 
 def _ensure_intersphinx_loaded(config: GolemConfig) -> dict[str, dict[str, str]]:
-    """Lazily load and cache configured intersphinx inventories for *config*."""
-    global _loaded_intersphinx_key
-    from .core.api import _intersphinx_inventory
-
+    """Lazily load and cache configured intersphinx inventories per config mapping."""
     intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
     if not intersphinx_mapping:
-        if _loaded_intersphinx_key is not None:
-            _intersphinx_inventory.clear()
-            _loaded_intersphinx_key = None
-        return _intersphinx_inventory
+        return {}
 
     key = tuple(sorted((str(name), (str(url), str(local_path))) for name, (url, local_path) in intersphinx_mapping.items()))
-    if _loaded_intersphinx_key == key and _intersphinx_inventory:
-        return _intersphinx_inventory
+    cached = _INTERSPHINX_CACHE.get(key)
+    if cached is not None:
+        return dict(cached)
 
     project_root = Path(config.content_dir).parent
     intersphinx_cache_dir = project_root / ".golem" / "cache" / "intersphinx"
@@ -514,10 +534,8 @@ def _ensure_intersphinx_loaded(config: GolemConfig) -> dict[str, dict[str, str]]
         if inventory:
             loaded.update(inventory)
 
-    _intersphinx_inventory.clear()
-    _intersphinx_inventory.update(loaded)
-    _loaded_intersphinx_key = key
-    return _intersphinx_inventory
+    _INTERSPHINX_CACHE[key] = loaded
+    return dict(loaded)
 
 
 def _generate_apidoc_stubs(config: GolemConfig) -> list[Path]:
@@ -767,9 +785,6 @@ def golem_add_subcommands(cli: click.Group) -> None:
                 if inventory:
                     intersphinx_inventory.update(inventory)
         api.intersphinx_inventory.update(intersphinx_inventory)
-        from .core.api import _intersphinx_inventory
-
-        _intersphinx_inventory.update(intersphinx_inventory)
 
         generated: dict[str, str] = {}
         for pkg in packages_to_build:

@@ -454,7 +454,7 @@ class IndexPlugin(GolemPlugin):
                 return cast(dict[str, dict[str, Any]], meta)
         return self._cache_metadata
 
-    @hookimpl
+    @hookimpl(trylast=True)
     def on_asg_created(self, asg: Node, doc_path: Path | None = None) -> Node:
         """Walk the ASG collecting IndexTerm nodes, accumulating into self._entries.
 
@@ -662,7 +662,7 @@ class GlossaryPlugin(GolemPlugin):
                 return cast(dict[str, dict[str, Any]], meta)
         return self._cache_metadata
 
-    @hookimpl
+    @hookimpl(trylast=True)
     def on_asg_created(self, asg: Node, doc_path: Path | None = None) -> Node:
         """Walk the ASG collecting glossary definition list entries.
 

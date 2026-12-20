@@ -75,6 +75,7 @@ __all__ = [
     "get_plugin_manager",
     "hookimpl",
     "hookspec",
+    "list_plugins_status",
 ]
 
 
@@ -611,3 +612,105 @@ def get_plugin_manager(
             logging.warning("Failed to load plugin %s: %s", plugin_name, e)
 
     return pm
+
+
+def list_plugins_status(config: GolemConfig) -> list[dict[str, Any]]:
+    """Discover built-in, entry-point, local, and custom plugins with enabled status.
+
+    [parameters]
+    `config` (GolemConfig):: Site configuration carrying ``plugins`` and ``plugins_dir``.
+
+    [returns]
+    `list[dict[str, Any]]`:: Plugin status records with ``name``, ``enabled``, ``source``,
+        and ``description`` keys.
+    """
+    configured_plugins = list(config.plugins) if config.plugins else []
+
+    plugins_list: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+
+    # 1. Entry points for golem.plugins (both built-in and third-party)
+    eps: list[Any]
+    try:
+        eps = list(importlib.metadata.entry_points(group="golem.plugins"))
+    except Exception:
+        eps = []
+
+    for ep in eps:
+        ep_name = getattr(ep, "name", str(ep))
+        if ep_name in seen_names:
+            continue
+
+        dist = getattr(ep, "dist", None)
+        dist_name = getattr(dist, "name", "") if dist else ""
+        if dist_name in ("golem", "golem-docs"):
+            source = "built-in"
+            description = "(built-in)"
+        else:
+            dist_version = getattr(dist, "version", "") if dist else ""
+            dist_desc = f"{dist_name} {dist_version}".strip() if dist_version else f"{dist_name or ep_name}"
+            source = "entry_point"
+            description = f"(entry_point: {dist_desc})"
+
+        ep_value = getattr(ep, "value", "")
+        ep_module = ep_value.split(":")[0] if ep_value else ""
+        is_enabled = (
+            ep_name in configured_plugins
+            or (bool(ep_value) and ep_value in configured_plugins)
+            or (bool(ep_module) and ep_module in configured_plugins)
+        )
+
+        plugins_list.append(
+            {
+                "name": ep_name,
+                "enabled": is_enabled,
+                "source": source,
+                "description": description,
+            }
+        )
+        seen_names.add(ep_name)
+        if ep_value:
+            seen_names.add(ep_value)
+        if ep_module:
+            seen_names.add(ep_module)
+
+    # 2. Local plugins in plugins_dir
+    plugins_dir_path = Path(config.plugins_dir) if getattr(config, "plugins_dir", None) else Path("plugins")
+    if plugins_dir_path.exists() and plugins_dir_path.is_dir():
+        for py_file in sorted(plugins_dir_path.glob("*.py")):
+            if py_file.name == "__init__.py":
+                continue
+            stem = py_file.stem
+            rel_path = f"{plugins_dir_path.as_posix()}/{py_file.name}"
+            if stem in seen_names:
+                continue
+            is_enabled = (
+                stem in configured_plugins
+                or py_file.name in configured_plugins
+                or f"{plugins_dir_path.name}.{stem}" in configured_plugins
+                or rel_path in configured_plugins
+            )
+            plugins_list.append(
+                {
+                    "name": stem,
+                    "enabled": is_enabled,
+                    "source": "local",
+                    "description": f"(local: {rel_path})",
+                }
+            )
+            seen_names.add(stem)
+
+    # 3. Any other custom configured plugins
+    for cfg_plugin in configured_plugins:
+        if cfg_plugin not in seen_names:
+            plugins_list.append(
+                {
+                    "name": cfg_plugin,
+                    "enabled": True,
+                    "source": "custom",
+                    "description": f"(custom: {cfg_plugin})",
+                }
+            )
+            seen_names.add(cfg_plugin)
+
+    return plugins_list

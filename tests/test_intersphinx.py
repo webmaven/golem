@@ -1053,10 +1053,9 @@ def test_compound_generic_type_tokens_split_into_per_identifier_links():
 
 
 def test_ensure_intersphinx_loaded_populates_on_warm_rebuild(tmp_path):
-    """_ensure_intersphinx_loaded populates _intersphinx_inventory even when on_build_start skips stub gen."""
+    """_ensure_intersphinx_loaded loads intersphinx inventory per config even when stub gen is skipped."""
     from golem.config import GolemConfig
     from golem.plugins import apidoc as apidoc_mod
-    from golem.plugins.apidoc.core import api as api_mod
     from golem.plugins.apidoc.core.intersphinx import write_objects_inv
 
     inv_file = tmp_path / "external" / "objects.inv"
@@ -1076,20 +1075,17 @@ def test_ensure_intersphinx_loaded_populates_on_warm_rebuild(tmp_path):
         intersphinx_mapping={"griffe": ("https://mkdocstrings.github.io/griffe/", str(inv_file))},
     )
 
-    prev_inv = dict(api_mod._intersphinx_inventory)
-    prev_key = apidoc_mod._loaded_intersphinx_key
+    prev_cache = dict(apidoc_mod._INTERSPHINX_CACHE)
     try:
-        api_mod._intersphinx_inventory.clear()
-        apidoc_mod._loaded_intersphinx_key = None
+        apidoc_mod._INTERSPHINX_CACHE.clear()
         loaded = apidoc_mod._ensure_intersphinx_loaded(cfg)
         assert "griffe.GriffeLoader" in loaded
         assert loaded["griffe.GriffeLoader"]["uri"] == (
             "https://mkdocstrings.github.io/griffe/reference/api/loader/#griffe.GriffeLoader"
         )
     finally:
-        api_mod._intersphinx_inventory.clear()
-        api_mod._intersphinx_inventory.update(prev_inv)
-        apidoc_mod._loaded_intersphinx_key = prev_key
+        apidoc_mod._INTERSPHINX_CACHE.clear()
+        apidoc_mod._INTERSPHINX_CACHE.update(prev_cache)
 
 
 def test_warm_incremental_build_preserves_intersphinx_links(tmp_path):
@@ -1098,7 +1094,6 @@ def test_warm_incremental_build_preserves_intersphinx_links(tmp_path):
     from golem.config import GolemConfig
     from golem.engine import BuildEngine
     from golem.plugins import apidoc as apidoc_mod
-    from golem.plugins.apidoc.core import api as api_mod
     from golem.plugins.apidoc.core.intersphinx import write_objects_inv
 
     # 1. Create a tiny external inventory + local package referencing its type
@@ -1137,8 +1132,7 @@ def test_warm_incremental_build_preserves_intersphinx_links(tmp_path):
         intersphinx_mapping={"extpkg": ("https://example.com/extpkg/", str(inv_file))},
     )
 
-    prev_inv = dict(api_mod._intersphinx_inventory)
-    prev_key = apidoc_mod._loaded_intersphinx_key
+    prev_cache = dict(apidoc_mod._INTERSPHINX_CACHE)
     sys.path.insert(0, str(src_root))
     try:
         # Cold build
@@ -1148,9 +1142,8 @@ def test_warm_incremental_build_preserves_intersphinx_links(tmp_path):
         assert "https://example.com/extpkg/api/widget.html#extpkg.Widget" in api_html.read_text(encoding="utf-8")
 
         # Simulate a warm/serve process where cache.json + stubs already exist,
-        # in-memory _intersphinx_inventory starts empty, and the source file is edited.
-        api_mod._intersphinx_inventory.clear()
-        apidoc_mod._loaded_intersphinx_key = None
+        # in-memory cache starts empty, and the source file is edited.
+        apidoc_mod._INTERSPHINX_CACHE.clear()
         init_py.write_text(
             '"""Demo package (edited)."""\n\n'
             "from extpkg import Widget\n\n"
@@ -1167,6 +1160,5 @@ def test_warm_incremental_build_preserves_intersphinx_links(tmp_path):
         assert "https://example.com/extpkg/api/widget.html#extpkg.Widget" in rebuilt_html
     finally:
         sys.path.remove(str(src_root))
-        api_mod._intersphinx_inventory.clear()
-        api_mod._intersphinx_inventory.update(prev_inv)
-        apidoc_mod._loaded_intersphinx_key = prev_key
+        apidoc_mod._INTERSPHINX_CACHE.clear()
+        apidoc_mod._INTERSPHINX_CACHE.update(prev_cache)

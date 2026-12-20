@@ -22,12 +22,6 @@ def _module_display_title(name: str) -> str:
 
 logger = logging.getLogger("golem.plugins.apidoc")
 
-# Module-level intersphinx inventory shared between generate_all_docs and
-# _expand_macro_node (called from on_asg_created hook). The inventory is loaded
-# by generate_all_docs and read by _expand_macro_node so that type popovers
-# render correctly even when the macro transformer creates a new AsciiDocApi.
-_intersphinx_inventory: dict[str, dict[str, str]] = {}
-
 
 @dataclass
 class ApiGenOptions:
@@ -40,6 +34,7 @@ class ApiGenOptions:
     heading_level_offset: int = 0
     source_drawers_in_sidebars: bool = False
     extra_options: dict[str, str] = field(default_factory=dict)
+    intersphinx_inventory: dict[str, dict[str, str]] = field(default_factory=dict)
 
     # Maximum number of symbol-resolution levels Griffe may traverse when resolving
     # imported symbols. ``None`` (default) means no limit: it walks the full import
@@ -65,7 +60,9 @@ class AsciiDocApi(MembersMixin):
         self._loader: griffe.GriffeLoader = (
             loader if loader is not None else create_griffe_loader(search_paths=self.search_paths)
         )
-        self.intersphinx_inventory: dict[str, dict[str, str]] = intersphinx_inventory or {}
+        self.intersphinx_inventory: dict[str, dict[str, str]] = (
+            dict(intersphinx_inventory) if intersphinx_inventory is not None else dict(self.options.intersphinx_inventory)
+        )
 
     def render_symbol(self, symbol_path: str, depth: str | None = None) -> Node | list[Node]:
         """Resolve and render any symbol (module, class, function, attribute) to AsciiDoc."""
@@ -232,9 +229,6 @@ class AsciiDocApi(MembersMixin):
                 if inventory:
                     intersphinx_inventory.update(inventory)
         self.intersphinx_inventory.update(intersphinx_inventory)
-        # Store module-level so _expand_macro_node can access it
-        global _intersphinx_inventory
-        _intersphinx_inventory.update(intersphinx_inventory)
 
         docs: dict[str, str] = {}
         for pkg in packages:
