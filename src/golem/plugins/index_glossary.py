@@ -16,12 +16,22 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import asciidoctrine
-from asciidoctrine.nodes import DescriptionList, IndexTerm
-from golem.model import AsgVisitor, GlossaryEntry, Node, TemplateContext
+from asciidoctrine.nodes import (
+    DescriptionList,
+    DescriptionListItem,
+    Document,
+    IndexTerm,
+    Node,
+)
+from golem.model import AsgVisitor, GlossaryEntry, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
+
+if TYPE_CHECKING:
+    from golem.cache import BuildCache
+    from golem.config import GolemConfig
 
 __all__ = [
     "GlossaryPlugin",
@@ -31,143 +41,62 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-def _extract_text(node: Any) -> str:
+def _extract_text(node: Node | None) -> str:
     """Extract and concatenate visible plain text from an AST node or subtree.
 
     [parameters]
-    `node` (Any):: AST/ASG `Node`, string, or sequence.
+    `node` (Node | None):: AST `Node` to inspect.
 
     [returns]
     `str`:: Extracted plain text string, stripped of leading and trailing whitespace.
     """
     if node is None:
         return ""
-    if isinstance(node, str):
-        return node.strip()
-    if isinstance(node, Node):
-        return node.plain_text.strip()
-    if isinstance(node, dict):
-        if "value" in node and isinstance(node["value"], str):
-            return node["value"].strip()
-        parts: list[str] = []
-        for key in ("inlines", "terms", "blocks", "children"):
-            child = node.get(key)
-            if isinstance(child, list):
-                parts.append("".join(_extract_text(c) for c in child))
-        return "".join(parts).strip()
-    if isinstance(node, (list, tuple)):
-        return "".join(_extract_text(item) for item in node).strip()
-    return ""
+    return node.plain_text.strip()
 
 
-def _is_glossary_list(node: Any) -> bool:
+def _is_glossary_list(node: DescriptionList) -> bool:
     """Determine whether a description list node represents a glossary.
 
     [parameters]
-    `node` (Any):: `DescriptionList` AST/ASG `Node` to inspect.
+    `node` (DescriptionList):: `DescriptionList` AST `Node` to inspect.
 
     [returns]
     `bool`:: True if the node is a description list with a glossary style or role.
     """
-    if hasattr(node, "has_marker"):
-        return node.has_marker("glossary")
-
-    if isinstance(node, dict):
-        attrs = node.get("attributes")
-    else:
-        attrs = getattr(node, "attributes", None)
-
-    if isinstance(attrs, dict):
-        if attrs.get("role") == "glossary" or attrs.get("style") == "glossary":
-            return True
-        if attrs.get("1") == "glossary":
-            return True
-        positional = attrs.get("positional")
-        if isinstance(positional, list) and "glossary" in positional:
-            return True
-        roles = attrs.get("roles")
-        if isinstance(roles, (list, set)) and "glossary" in roles:
-            return True
-        if isinstance(roles, str) and "glossary" in roles.split():
-            return True
-
-    if isinstance(node, dict):
-        if node.get("role") == "glossary" or node.get("style") == "glossary":
-            return True
-    elif getattr(node, "role", None) == "glossary" or getattr(node, "style", None) == "glossary":
-        return True
-
-    return False
+    return node.has_marker("glossary")
 
 
-def _extract_definition_list_terms(item: Any) -> list[str]:
+def _extract_definition_list_terms(item: DescriptionListItem) -> list[str]:
     """Extract term strings from a description list item.
 
     [parameters]
-    `item` (Any):: `DescriptionListItem` `Node`.
+    `item` (DescriptionListItem):: `DescriptionListItem` `Node`.
 
     [returns]
     `list[str]`:: List of cleaned term strings.
     """
     terms: list[str] = []
-    if isinstance(item, dict):
-        raw_terms = item.get("terms")
-    else:
-        raw_terms = getattr(item, "terms", None)
-
-    if raw_terms is not None:
-        if isinstance(raw_terms, (list, tuple)):
-            for t in raw_terms:
-                txt = _extract_text(t)
-                if txt:
-                    terms.append(txt)
-        else:
-            txt = _extract_text(raw_terms)
-            if txt:
-                terms.append(txt)
-    elif isinstance(item, dict) and "term" in item:
-        txt = _extract_text(item["term"])
+    for term_node in item.terms:
+        txt = _extract_text(term_node)
         if txt:
             terms.append(txt)
-    elif hasattr(item, "term"):
-        txt = _extract_text(getattr(item, "term"))
-        if txt:
-            terms.append(txt)
-
     return terms
 
 
-def _extract_definition_list_blocks(item: Any) -> str:
+def _extract_definition_list_blocks(item: DescriptionListItem) -> str:
     """Extract and format definition text from a description list item.
 
     [parameters]
-    `item` (Any):: `DescriptionListItem` `Node`.
+    `item` (DescriptionListItem):: `DescriptionListItem` `Node`.
 
     [returns]
     `str`:: Combined definition text formatted across paragraphs.
     """
-    if isinstance(item, dict):
-        if "definition" in item:
-            return str(item["definition"]).strip()
-        if "description" in item:
-            return str(item["description"]).strip()
-        if "blocks" in item and isinstance(item["blocks"], list):
-            parts = [_extract_text(b) for b in item["blocks"]]
-            return "\n\n".join(p for p in parts if p)
-        if "text" in item:
-            return str(item["text"]).strip()
-    else:
-        blocks = getattr(item, "blocks", None)
-        if blocks:
-            parts = [_extract_text(b) for b in blocks]
-            return "\n\n".join(p for p in parts if p)
-
-        for attr in ("definition", "description", "text"):
-            val = getattr(item, attr, None)
-            if val is not None:
-                return _extract_text(val)
-
-    return ""
+    if not item.blocks:
+        return ""
+    parts = [_extract_text(block) for block in item.blocks]
+    return "\n\n".join(p for p in parts if p)
 
 
 def _is_page_role(context: TemplateContext | dict[str, Any], role_name: str) -> bool:
@@ -213,81 +142,31 @@ class AsgCollectorVisitor(AsgVisitor):
         self.glossary_entries = glossary_entries
         self.doc_path_str = doc_path_str
 
-    def visit(self, node: Any, **kwargs: Any) -> Any:
-        """Visit an AST node or dictionary representation."""
-        if node is None:
-            return None
+    def visit(self, node: Node, **kwargs: Any) -> Any:
+        """Visit an AST node."""
         if isinstance(node, IndexTerm):
             return self.visit_indexterm(node, **kwargs)
         if isinstance(node, DescriptionList):
             return self.visit_descriptionlist(node, **kwargs)
-        if isinstance(node, dict):
-            name = str(node.get("name", "")).lower()
-            if name == "indexterm" or ("terms" in node and node.get("type") == "inline"):
-                return self.visit_indexterm(node, **kwargs)
-            if name in ("descriptionlist", "dlist", "description_list"):
-                return self.visit_descriptionlist(node, **kwargs)
-            method_name = f"visit_{name}"
-            visitor = getattr(self, method_name, self.generic_visit)
-            return visitor(node, **kwargs)
-        if isinstance(node, Node):
-            method_name = f"visit_{node.name.lower()}"
-            visitor = getattr(self, method_name, self.generic_visit)
-            return visitor(node, **kwargs)
-        return self.generic_visit(node, **kwargs)
+        return super().visit(node, **kwargs)
 
-    def generic_visit(self, node: Any, **kwargs: Any) -> Any:
-        """Traverse child collections of a Node or dictionary."""
-        if isinstance(node, Node):
-            super().generic_visit(node, **kwargs)
-        elif isinstance(node, dict):
-            for key in ("blocks", "items", "inlines", "children"):
-                children = node.get(key)
-                if isinstance(children, list):
-                    for child in children:
-                        self.visit(child, **kwargs)
-        elif isinstance(node, (list, tuple)):
-            for item in node:
-                self.visit(item, **kwargs)
-
-    def visit_indexterm(self, node: Any, **kwargs: Any) -> Any:
+    def visit_indexterm(self, node: IndexTerm, **kwargs: Any) -> Any:
         """Collect index term components into accumulated index entries."""
         if self.index_entries is not None:
             self._collect_index_term(node)
         return self.generic_visit(node, **kwargs)
 
-    def visit_descriptionlist(self, node: Any, **kwargs: Any) -> Any:
+    def visit_descriptionlist(self, node: DescriptionList, **kwargs: Any) -> Any:
         """Collect glossary definition entries from glossary description lists."""
         if self.glossary_entries is not None and _is_glossary_list(node):
             self._collect_glossary_list(node)
         return self.generic_visit(node, **kwargs)
 
-    def _collect_index_term(self, node: Any) -> None:
-        if self.index_entries is None:
+    def _collect_index_term(self, node: IndexTerm) -> None:
+        if self.index_entries is None or not node.terms:
             return
 
-        if isinstance(node, dict):
-            raw_terms = node.get("terms")
-            if not raw_terms:
-                prim = node.get("primary")
-                if prim:
-                    raw_terms = [prim]
-                    if node.get("secondary"):
-                        raw_terms.append(node.get("secondary"))
-                        if node.get("tertiary"):
-                            raw_terms.append(node.get("tertiary"))
-        else:
-            raw_terms = getattr(node, "terms", None)
-
-        if not raw_terms:
-            return
-
-        terms: list[str] = []
-        for t in raw_terms:
-            txt = _extract_text(t) if not isinstance(t, str) else t.strip()
-            if txt:
-                terms.append(txt)
-
+        terms = [t.strip() for t in node.terms if t.strip()]
         if not terms:
             return
 
@@ -331,19 +210,11 @@ class AsgCollectorVisitor(AsgVisitor):
                 if self.doc_path_str and self.doc_path_str not in tert_entry["locations"]:
                     tert_entry["locations"].append(self.doc_path_str)
 
-    def _collect_glossary_list(self, node: Any) -> None:
-        if self.glossary_entries is None:
+    def _collect_glossary_list(self, node: DescriptionList) -> None:
+        if self.glossary_entries is None or not node.items:
             return
 
-        if isinstance(node, dict):
-            items = node.get("items") or node.get("children") or node.get("blocks")
-        else:
-            items = getattr(node, "items", None)
-
-        if not items or not isinstance(items, (list, tuple)):
-            return
-
-        for item in items:
+        for item in node.items:
             terms = _extract_definition_list_terms(item)
             definition = _extract_definition_list_blocks(item)
             for term in terms:
@@ -513,7 +384,7 @@ def _file_has_index_terms(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "indexterm:" not in content and "((" not in content:
             return False
-        doc = asciidoctrine.parse_ast(content)
+        doc: Document = asciidoctrine.parse_ast(content)
         visitor = AsgCollectorVisitor(index_entries={})
         visitor.visit(doc)
         return bool(visitor.index_entries)
@@ -536,7 +407,7 @@ def _file_has_glossary_definitions(path: Path) -> bool:
         content = path.read_text(encoding="utf-8", errors="replace")
         if "[glossary]" not in content and "glossary" not in content.lower():
             return False
-        doc = asciidoctrine.parse_ast(content)
+        doc: Document = asciidoctrine.parse_ast(content)
         visitor = AsgCollectorVisitor(glossary_entries={})
         visitor.visit(doc)
         return bool(visitor.glossary_entries)
@@ -554,19 +425,19 @@ class IndexPlugin(GolemPlugin):
 
     name = "index"
 
-    def __init__(self, cache: Any = None, **extra: Any) -> None:
+    def __init__(self, cache: BuildCache | None = None, **extra: Any) -> None:
         super().__init__(**extra)
-        self.cache = cache
+        self.cache: BuildCache | None = cache
         self._entries: dict[str, dict[str, Any]] = {}
         self._compiled_doc_paths: set[str] = set()
         self._cache_metadata: dict[str, dict[str, Any]] | None = None
 
     @classmethod
-    def from_config(cls, config: Any = None) -> IndexPlugin:
+    def from_config(cls, config: GolemConfig | dict[str, Any] | None = None) -> IndexPlugin:
         """Construct an IndexPlugin instance from configuration.
 
         [parameters]
-        `config` (Any, optional):: Site configuration object or dictionary. Defaults to `None`.
+        `config` (GolemConfig | dict[str, Any] | None, optional):: Site configuration object or dictionary. Defaults to `None`.
 
         [returns]
         `IndexPlugin`:: Configured index plugin instance.
@@ -578,7 +449,9 @@ class IndexPlugin(GolemPlugin):
 
     def _get_cache_metadata(self) -> dict[str, dict[str, Any]] | None:
         if self.cache is not None and hasattr(self.cache, "data") and isinstance(self.cache.data, dict):
-            return self.cache.data.setdefault("metadata", {})
+            meta = self.cache.data.setdefault("metadata", {})
+            if isinstance(meta, dict):
+                return cast(dict[str, dict[str, Any]], meta)
         return self._cache_metadata
 
     @hookimpl
@@ -760,19 +633,19 @@ class GlossaryPlugin(GolemPlugin):
 
     name = "glossary"
 
-    def __init__(self, cache: Any = None, **extra: Any) -> None:
+    def __init__(self, cache: BuildCache | None = None, **extra: Any) -> None:
         super().__init__(**extra)
-        self.cache = cache
+        self.cache: BuildCache | None = cache
         self._entries: dict[str, dict[str, Any]] = {}
         self._compiled_doc_paths: set[str] = set()
         self._cache_metadata: dict[str, dict[str, Any]] | None = None
 
     @classmethod
-    def from_config(cls, config: Any = None) -> GlossaryPlugin:
+    def from_config(cls, config: GolemConfig | dict[str, Any] | None = None) -> GlossaryPlugin:
         """Construct a GlossaryPlugin instance from configuration.
 
         [parameters]
-        `config` (Any, optional):: Site configuration object or dictionary. Defaults to `None`.
+        `config` (GolemConfig | dict[str, Any] | None, optional):: Site configuration object or dictionary. Defaults to `None`.
 
         [returns]
         `GlossaryPlugin`:: Configured glossary plugin instance.
@@ -784,7 +657,9 @@ class GlossaryPlugin(GolemPlugin):
 
     def _get_cache_metadata(self) -> dict[str, dict[str, Any]] | None:
         if self.cache is not None and hasattr(self.cache, "data") and isinstance(self.cache.data, dict):
-            return self.cache.data.setdefault("metadata", {})
+            meta = self.cache.data.setdefault("metadata", {})
+            if isinstance(meta, dict):
+                return cast(dict[str, dict[str, Any]], meta)
         return self._cache_metadata
 
     @hookimpl

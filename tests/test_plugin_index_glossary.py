@@ -16,6 +16,7 @@ from asciidoctrine.nodes import (
     Document,
     IndexTerm,
     Paragraph,
+    Section,
     Text,
 )
 
@@ -401,72 +402,34 @@ A paragraph with indexterm:[Compiler] and ((Parser)).
     assert glossary["C"][0]["term"] == "CLI"
 
 
-def test_glossary_raw_dict_asg() -> None:
+def test_glossary_typed_node_asg() -> None:
     plugin = GlossaryPlugin()
-    raw_asg: dict[str, Any] = {
-        "name": "document",
-        "type": "block",
-        "blocks": [
-            {
-                "name": "descriptionList",
-                "type": "block",
-                "attributes": {"style": "glossary"},
-                "items": [
-                    {
-                        "name": "descriptionListItem",
-                        "type": "block",
-                        "terms": [
-                            {
-                                "name": "descriptionListTerm",
-                                "type": "inline",
-                                "inlines": [{"name": "text", "type": "string", "value": "API"}],
-                            }
+    asg = Document(
+        [
+            Section(
+                level=1,
+                title="Glossary",
+                blocks=[
+                    DescriptionList(
+                        items=[
+                            DescriptionListItem(
+                                terms=[DescriptionListTerm([Text("API")])],
+                                blocks=[Paragraph([Text("Application Programming Interface")])],
+                            ),
+                            DescriptionListItem(
+                                terms=[DescriptionListTerm([Text("CLI")])],
+                                blocks=[Paragraph([Text("Command Line Interface")])],
+                            ),
                         ],
-                        "blocks": [
-                            {
-                                "name": "paragraph",
-                                "type": "block",
-                                "inlines": [
-                                    {
-                                        "name": "text",
-                                        "type": "string",
-                                        "value": "Application Programming Interface",
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                    {
-                        "name": "descriptionListItem",
-                        "type": "block",
-                        "terms": [
-                            {
-                                "name": "descriptionListTerm",
-                                "type": "inline",
-                                "inlines": [{"name": "text", "type": "string", "value": "CLI"}],
-                            }
-                        ],
-                        "blocks": [
-                            {
-                                "name": "paragraph",
-                                "type": "block",
-                                "inlines": [
-                                    {
-                                        "name": "text",
-                                        "type": "string",
-                                        "value": "Command Line Interface",
-                                    }
-                                ],
-                            }
-                        ],
-                    },
+                        attributes={"style": "glossary"},
+                    )
                 ],
-            }
-        ],
-    }
+            )
+        ]
+    )
 
-    result = plugin.on_asg_created(raw_asg, doc_path=Path("docs/raw_glossary.adoc"))  # type: ignore[arg-type]
-    assert result is raw_asg
+    result = plugin.on_asg_created(asg, doc_path=Path("docs/typed_glossary.adoc"))
+    assert result is asg
 
     glossary = plugin.compile_glossary()
     assert "A" in glossary
@@ -474,51 +437,45 @@ def test_glossary_raw_dict_asg() -> None:
     assert glossary["A"][0] == {
         "term": "API",
         "definition": "Application Programming Interface",
-        "doc_path": "docs/raw_glossary.adoc",
+        "doc_path": "docs/typed_glossary.adoc",
     }
     assert glossary["C"][0] == {
         "term": "CLI",
         "definition": "Command Line Interface",
-        "doc_path": "docs/raw_glossary.adoc",
+        "doc_path": "docs/typed_glossary.adoc",
     }
 
 
-def test_index_raw_dict_asg() -> None:
+def test_index_typed_node_asg() -> None:
     plugin = IndexPlugin()
-    raw_asg: dict[str, Any] = {
-        "name": "document",
-        "type": "block",
-        "blocks": [
-            {
-                "name": "paragraph",
-                "type": "block",
-                "inlines": [
-                    {
-                        "name": "indexterm",
-                        "type": "inline",
-                        "terms": ["Compiler", "Optimization"],
-                    },
-                    {
-                        "name": "indexterm",
-                        "type": "inline",
-                        "primary": "Parser",
-                    },
+    asg = Document(
+        [
+            Section(
+                level=1,
+                title="Overview",
+                blocks=[
+                    Paragraph(
+                        [
+                            IndexTerm(terms=["Compiler", "Optimization"]),
+                            IndexTerm(terms=["Parser"]),
+                        ]
+                    )
                 ],
-            }
-        ],
-    }
+            )
+        ]
+    )
 
-    result = plugin.on_asg_created(raw_asg, doc_path=Path("docs/raw_index.adoc"))  # type: ignore[arg-type]
-    assert result is raw_asg
+    result = plugin.on_asg_created(asg, doc_path=Path("docs/typed_index.adoc"))
+    assert result is asg
 
     index = plugin.compile_index()
     assert "C" in index
     assert "Compiler" in index["C"]
-    assert index["C"]["Compiler"]["locations"] == ["docs/raw_index.adoc"]
+    assert index["C"]["Compiler"]["locations"] == ["docs/typed_index.adoc"]
     assert "Optimization" in index["C"]["Compiler"]["secondary"]
     assert "P" in index
     assert "Parser" in index["P"]
-    assert index["P"]["Parser"]["locations"] == ["docs/raw_index.adoc"]
+    assert index["P"]["Parser"]["locations"] == ["docs/typed_index.adoc"]
 
 
 def test_index_plugin_inheritance():
