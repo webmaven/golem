@@ -322,7 +322,7 @@ class BuildEngine:
     def _parse_ast_capturing_warnings(self, content: str, doc_path: Path) -> tuple[Document, list[Diagnostic]]:
         """Parse AsciiDoc content into an AST and translate structured `Document.diagnostics`."""
         loader = build_project_loader(self.config_path, self.content_dir)
-        ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader)
+        ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader, emit_warnings=False)
         captured_diags: list[Diagnostic] = [
             Diagnostic(
                 file=d.file or str(doc_path),

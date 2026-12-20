@@ -718,8 +718,13 @@ def test_engine_check_preserves_structured_diagnostic_lines_and_ignore_codes(tmp
         encoding="utf-8",
     )
 
+    import warnings
+
     cfg = GolemConfig(content_dir=str(docs_dir), output_dir=str(tmp_path / "dist"))
-    diags = BuildEngine(cfg, cache_file=tmp_path / "cache.json").check()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        diags = BuildEngine(cfg, cache_file=tmp_path / "cache.json").check()
+    assert not [w for w in caught if w.category.__name__ == "PreprocessorWarning"]
     by_code = {d.code: d for d in diags}
     assert "deprecated-syntax" in by_code
     assert by_code["deprecated-syntax"].line == 3
