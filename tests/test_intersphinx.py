@@ -1090,3 +1090,83 @@ def test_ensure_intersphinx_loaded_populates_on_warm_rebuild(tmp_path):
         api_mod._intersphinx_inventory.clear()
         api_mod._intersphinx_inventory.update(prev_inv)
         apidoc_mod._loaded_intersphinx_key = prev_key
+
+
+def test_warm_incremental_build_preserves_intersphinx_links(tmp_path):
+    """A warm/serve incremental rebuild re-renders API pages with intersphinx links intact."""
+    import sys
+    from golem.config import GolemConfig
+    from golem.engine import BuildEngine
+    from golem.plugins import apidoc as apidoc_mod
+    from golem.plugins.apidoc.core import api as api_mod
+    from golem.plugins.apidoc.core.intersphinx import write_objects_inv
+
+    # 1. Create a tiny external inventory + local package referencing its type
+    inv_file = tmp_path / "external" / "objects.inv"
+    inv_file.parent.mkdir(parents=True)
+    write_objects_inv(
+        [("extpkg.Widget", "py:class", "api/widget.html#extpkg.Widget", "-")],
+        project="ExtPkg",
+        version="1.0",
+        output_path=inv_file,
+    )
+
+    src_root = tmp_path / "src"
+    pkg_dir = src_root / "demopkg"
+    pkg_dir.mkdir(parents=True)
+    init_py = pkg_dir / "__init__.py"
+    init_py.write_text(
+        '"""Demo package."""\n\n'
+        "from extpkg import Widget\n\n"
+        "def make_widget(item: Widget | None = None) -> list[Widget]:\n"
+        '    """Build widgets."""\n'
+        "    return []\n",
+        encoding="utf-8",
+    )
+
+    content_dir = tmp_path / "docs"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Home\n\nWelcome.\n", encoding="utf-8")
+    out_dir = tmp_path / "dist"
+
+    cfg = GolemConfig(
+        content_dir=content_dir,
+        output_dir=out_dir,
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["demopkg"],
+        intersphinx_mapping={"extpkg": ("https://example.com/extpkg/", str(inv_file))},
+    )
+
+    prev_inv = dict(api_mod._intersphinx_inventory)
+    prev_key = apidoc_mod._loaded_intersphinx_key
+    sys.path.insert(0, str(src_root))
+    try:
+        # Cold build
+        BuildEngine(cfg).build_site()
+        api_html = out_dir / "api" / "demopkg.html"
+        assert api_html.is_file()
+        assert "https://example.com/extpkg/api/widget.html#extpkg.Widget" in api_html.read_text(encoding="utf-8")
+
+        # Simulate a warm/serve process where cache.json + stubs already exist,
+        # in-memory _intersphinx_inventory starts empty, and the source file is edited.
+        api_mod._intersphinx_inventory.clear()
+        apidoc_mod._loaded_intersphinx_key = None
+        init_py.write_text(
+            '"""Demo package (edited)."""\n\n'
+            "from extpkg import Widget\n\n"
+            "def make_widget(item: Widget | None = None) -> list[Widget]:\n"
+            '    """Build widgets (updated)."""\n'
+            "    return []\n",
+            encoding="utf-8",
+        )
+
+        # Warm incremental rebuild (on_build_start takes early-return path)
+        BuildEngine(cfg).build_site()
+        rebuilt_html = api_html.read_text(encoding="utf-8")
+        assert "Build widgets (updated)." in rebuilt_html
+        assert "https://example.com/extpkg/api/widget.html#extpkg.Widget" in rebuilt_html
+    finally:
+        sys.path.remove(str(src_root))
+        api_mod._intersphinx_inventory.clear()
+        api_mod._intersphinx_inventory.update(prev_inv)
+        apidoc_mod._loaded_intersphinx_key = prev_key
