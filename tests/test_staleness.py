@@ -902,3 +902,61 @@ def test_staleness_tracker_rehashes_and_detects_staleness_on_stat_change(tmp_pat
     doc.write_text("= Home\n\nModified body content!\n", encoding="utf-8")
     reloaded_tracker = StalenessTracker(config, BuildCache(cache_file), content)
     assert doc.resolve() in reloaded_tracker.get_outdated_files(commit=False)
+
+
+def test_staleness_tracker_tracks_parent_project_root_includes(tmp_path: Path) -> None:
+    """Pages under docs/ including ../README.adoc record it as a dependency and invalidate on edit."""
+    project_root = tmp_path / "repo"
+    docs_dir = project_root / "docs"
+    dist_dir = project_root / "dist"
+    docs_dir.mkdir(parents=True)
+    dist_dir.mkdir(parents=True)
+
+    config_path = project_root / "pyproject.toml"
+    config_path.write_text("[tool.golem.build]\ncontent_dir = 'docs'\n", encoding="utf-8")
+    readme = project_root / "README.adoc"
+    readme.write_text("== Overview\n\nInitial readme text.\n", encoding="utf-8")
+
+    page = docs_dir / "index.adoc"
+    page.write_text("= Home\n\ninclude::../README.adoc[]\n", encoding="utf-8")
+    (dist_dir / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    cache_file = project_root / ".golem" / "cache.json"
+    config = GolemConfig(content_dir=str(docs_dir), output_dir=str(dist_dir))
+    tracker = StalenessTracker(config, BuildCache(cache_file), docs_dir, config_path=config_path)
+
+    tracker.update_cache_for_file(page)
+    tracker.get_outdated_files(commit=True)
+    tracker.cache.save_cache()
+
+    deps = tracker.cache.data.get("dependencies", {}).get(str(page.resolve()), [])
+    assert str(readme.resolve()) in deps
+
+    # Editing README.adoc must mark docs/index.adoc outdated on the next check
+    readme.write_text("== Overview\n\nUpdated readme text.\n", encoding="utf-8")
+    reloaded = StalenessTracker(config, BuildCache(cache_file), docs_dir, config_path=config_path)
+    assert page.resolve() in reloaded.get_outdated_files(commit=False)
+
+
+def test_build_project_loader_blocks_escape_above_project_root(tmp_path: Path) -> None:
+    """Includes escaping above the project configuration root are still blocked by confinement."""
+    import pytest
+    import asciidoctrine
+    from asciidoctrine import AsciiDocConfinementError, PreprocessorError
+    from golem.staleness import build_project_loader
+
+    outside = tmp_path / "secret.adoc"
+    outside.write_text("Top secret\n", encoding="utf-8")
+
+    project_root = tmp_path / "repo"
+    docs_dir = project_root / "docs"
+    docs_dir.mkdir(parents=True)
+    config_path = project_root / "pyproject.toml"
+    config_path.write_text("", encoding="utf-8")
+
+    loader = build_project_loader(config_path, docs_dir)
+    with pytest.raises(AsciiDocConfinementError):
+        loader.resolve_path("../../secret.adoc", base_dir=docs_dir)
+    with pytest.raises(PreprocessorError) as exc_info:
+        asciidoctrine.parse_ast("include::../../secret.adoc[]\n", base_dir=docs_dir, loader=loader)
+    assert isinstance(exc_info.value.__cause__, AsciiDocConfinementError)

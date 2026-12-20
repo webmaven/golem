@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import asciidoctrine
+from asciidoctrine import FsLoader
 from golem.cache import BuildCache
 from golem.config import GolemConfig
 from golem.metadata import extract_metadata_from_doc
@@ -34,8 +35,29 @@ if TYPE_CHECKING:
 
 __all__ = [
     "StalenessTracker",
+    "build_project_loader",
     "is_partial",
 ]
+
+
+def build_project_loader(config_path: Path | None, content_dir: Path) -> FsLoader:
+    """Return a confined ``FsLoader`` rooted at the project config root when it encloses *content_dir*.
+
+    When *config_path* exists on disk and *content_dir* resides inside
+    ``config_path.parent`` (for example, ``docs/`` inside a repository root),
+    confinement is rooted at ``config_path.parent.resolve()`` so pages can
+    include repository-root files such as ``include::../README.adoc[]`` while
+    still blocking escapes above the project root. Otherwise confinement falls
+    back to ``content_dir.resolve()``.
+    """
+    resolved_content = Path(content_dir).resolve()
+    if config_path is not None:
+        cfg_path = Path(config_path)
+        if cfg_path.exists():
+            project_root = cfg_path.parent.resolve()
+            if resolved_content.is_relative_to(project_root):
+                return FsLoader(base_dir=project_root, confined=True)
+    return FsLoader(base_dir=resolved_content, confined=True)
 
 
 def is_partial(path: Path, content_dir: Path) -> bool:
@@ -478,9 +500,11 @@ class StalenessTracker:
             if (i + 1) % 25 == 0 or (i + 1) == len(all_files):
                 self._report_progress("hash", i + 1, len(all_files), f"Checking file hashes... {i + 1}/{len(all_files)}")
 
-        # Check all non-adoc files listed in cached_files that are still on disk
-        cached_non_adoc = [f for f in cached_files if Path(f).suffix != ".adoc"]
-        for i, f_abs_str in enumerate(cached_non_adoc):
+        # Check all remaining cached files (non-.adoc files AND external .adoc includes
+        # outside content_dir, such as ../README.adoc) that are still on disk.
+        checked_files = {str(f.resolve()) for f in all_files}
+        cached_extra = [f for f in cached_files if f not in checked_files]
+        for i, f_abs_str in enumerate(cached_extra):
             if f_abs_str in deleted_files:
                 continue
             f_path = Path(f_abs_str).resolve()
@@ -491,9 +515,9 @@ class StalenessTracker:
                     changed_directly.add(f_path)
             except Exception:
                 changed_directly.add(f_path)
-            if (i + 1) % 25 == 0 or (i + 1) == len(cached_non_adoc):
+            if (i + 1) % 25 == 0 or (i + 1) == len(cached_extra):
                 self._report_progress(
-                    "hash", i + 1, len(cached_non_adoc), f"Checking template hashes... {i + 1}/{len(cached_non_adoc)}"
+                    "hash", i + 1, len(cached_extra), f"Checking dependency hashes... {i + 1}/{len(cached_extra)}"
                 )
 
         # Check plugin external inputs and static dirs from the very first build
@@ -932,7 +956,7 @@ class StalenessTracker:
                 ast = asciidoctrine.parse_ast(
                     content,
                     base_dir=path.parent,
-                    loader=asciidoctrine.FsLoader(base_dir=self.content_dir, confined=True),
+                    loader=build_project_loader(self.config_path, self.content_dir),
                 )
                 deps = getattr(ast, "included_files", []) or []
             except Exception as e:

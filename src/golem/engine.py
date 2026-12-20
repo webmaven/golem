@@ -50,7 +50,7 @@ from collections.abc import Sequence
 
 import asciidoctrine
 import asciidoctype
-from asciidoctrine import FsLoader, SemanticResolver
+from asciidoctrine import SemanticResolver
 from asciidoctrine.nodes import Document, Node
 from asciidoctrine.workspace import WorkspaceCatalog
 import click
@@ -74,7 +74,7 @@ from golem.renderer import (
     generate_toc_html,
     render_body,
 )
-from golem.staleness import StalenessTracker, is_partial
+from golem.staleness import StalenessTracker, build_project_loader, is_partial
 from golem.templates import PageCompiler
 
 __all__ = ["BuildEngine"]
@@ -394,12 +394,7 @@ class BuildEngine:
     def _parse_ast_capturing_warnings(self, content: str, doc_path: Path) -> tuple[Document, list[Diagnostic]]:
         """Parse AsciiDoc content into an AST while capturing upstream parser warnings."""
         captured_diags: list[Diagnostic] = []
-        confinement_root = (
-            self.config_path.parent.resolve()
-            if self.config_path.exists() and self.content_dir.is_relative_to(self.config_path.parent.resolve())
-            else self.content_dir
-        )
-        loader = FsLoader(base_dir=confinement_root, confined=True)
+        loader = build_project_loader(self.config_path, self.content_dir)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader)
@@ -522,12 +517,7 @@ class BuildEngine:
             current_file_id = doc_path.resolve().relative_to(self.content_dir).as_posix()
         except ValueError:
             current_file_id = doc_path.name
-        confinement_root = (
-            self.config_path.parent.resolve()
-            if self.config_path.exists() and self.content_dir.is_relative_to(self.config_path.parent.resolve())
-            else self.content_dir
-        )
-        loader = FsLoader(base_dir=confinement_root, confined=True)
+        loader = build_project_loader(self.config_path, self.content_dir)
         resolver = SemanticResolver(
             catalog=self._workspace_catalog,
             current_file_id=current_file_id,
