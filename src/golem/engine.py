@@ -452,24 +452,35 @@ class BuildEngine:
             doc_diags.append(warn_diag)
 
         _asg_modifiers = []
-        for impl in self.pm.hook.on_asg_created.get_hookimpls():
-            try:
-                result = _invoke_pluggy_impl(impl, asg=asg, doc_path=doc_path, cache=self.cache, strict=strict_mode)
-            except Exception as e:
-                logging.warning(
-                    "[Plugin] %s raised an exception in on_asg_created for %s: %s",
-                    impl.plugin_name,
-                    doc_path.name,
-                    e,
-                )
-                doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
-                if strict_mode and not collect_all:
-                    self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
-                    raise
-                continue
-            if isinstance(result, Node) and result is not asg:
-                _asg_modifiers.append(impl.plugin_name or str(impl.function))
-                asg = result
+        for hook_name, primary_arg, hook_caller in (
+            ("on_ast_resolved", "ast", self.pm.hook.on_ast_resolved),
+            ("on_asg_created", "asg", self.pm.hook.on_asg_created),
+        ):
+            for impl in hook_caller.get_hookimpls():
+                try:
+                    result = _invoke_pluggy_impl(
+                        impl,
+                        **{primary_arg: asg},
+                        doc_path=doc_path,
+                        cache=self.cache,
+                        strict=strict_mode,
+                    )
+                except Exception as e:
+                    logging.warning(
+                        "[Plugin] %s raised an exception in %s for %s: %s",
+                        impl.plugin_name,
+                        hook_name,
+                        doc_path.name,
+                        e,
+                    )
+                    doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
+                    if strict_mode and not collect_all:
+                        self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
+                        raise
+                    continue
+                if isinstance(result, Node) and result is not asg:
+                    _asg_modifiers.append(impl.plugin_name or str(impl.function))
+                    asg = result
         if len(_asg_modifiers) > 1:
             logging.warning(
                 "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "

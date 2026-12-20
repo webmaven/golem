@@ -219,6 +219,17 @@ class GolemSpecs:
         return ast
 
     @hookspec
+    def on_ast_resolved(
+        self,
+        ast: Node,
+        doc_path: Path | None,
+        strict: bool,
+        cache: BuildCache | None = None,
+    ) -> Node:
+        """Intercept and transform the resolved Document `Node` AST after semantic resolution."""
+        return ast
+
+    @hookspec
     def on_asg_created(
         self,
         asg: Node,
