@@ -121,3 +121,65 @@ def test_partial_signature_plugins_dispatch(tmp_path: Path) -> None:
     assert full_plugin.received_context_doc_path == doc_file
     html = compiled[0].read_text(encoding="utf-8")
     assert "<span>partial_signature_works</span>" in html
+
+
+class PartialAstAndCheckPlugin:
+    """Plugin declaring subset signatures for all engine-dispatched hooks."""
+
+    def __init__(self) -> None:
+        self.build_start_called = False
+        self.ast_doc_path: Path | None = None
+        self.check_doc_path: Path | None = None
+        self.nav_built_called = False
+        self.post_render_called = False
+
+    @hookimpl
+    def on_build_start(self) -> None:
+        self.build_start_called = True
+
+    @hookimpl
+    def on_ast_created(self, ast: Any, doc_path: Path) -> Any:
+        self.ast_doc_path = doc_path
+        return ast
+
+    @hookimpl
+    def on_check_document(self, asg: Any, doc_path: Path) -> list[Any]:
+        self.check_doc_path = doc_path
+        return []
+
+    @hookimpl
+    def on_navigation_built(self, nav_tree: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        self.nav_built_called = True
+        return nav_tree
+
+    @hookimpl
+    def on_post_render(self, html_content: str) -> str:
+        self.post_render_called = True
+        return html_content
+
+
+def test_partial_signature_ast_created_and_check_document(tmp_path: Path) -> None:
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    doc_file = content_dir / "index.adoc"
+    doc_file.write_text("= Test Page\n\nContent.\n", encoding="utf-8")
+
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(tmp_path / "dist"),
+        strict=True,
+    )
+    engine = BuildEngine(config)
+    plugin = PartialAstAndCheckPlugin()
+    engine.pm.register(plugin)
+
+    diags = engine.check()
+    assert not [d for d in diags if d.severity == "error"]
+    assert plugin.build_start_called is True
+    assert plugin.ast_doc_path == doc_file
+    assert plugin.check_doc_path == doc_file
+
+    compiled = engine.build_site()
+    assert len(compiled) == 1
+    assert plugin.nav_built_called is True
+    assert plugin.post_render_called is True

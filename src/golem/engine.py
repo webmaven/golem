@@ -275,7 +275,7 @@ class BuildEngine:
         if not hasattr(self, "_nav_tree_cache") or self._nav_tree_cache is None:
             nav_tree = self.nav_builder.discover_navigation()
             for impl in self.pm.hook.on_navigation_built.get_hookimpls():
-                res = impl.function(nav_tree=nav_tree, config=self.config)
+                res = _invoke_pluggy_impl(impl, nav_tree=nav_tree, config=self.config)
                 if isinstance(res, list):
                     nav_tree = res
             self._nav_tree_cache = nav_tree
@@ -397,7 +397,8 @@ class BuildEngine:
         strict_mode = getattr(self.config, "strict", False)
         for impl in self.pm.hook.on_ast_created.get_hookimpls():
             try:
-                result = impl.function(
+                result = _invoke_pluggy_impl(
+                    impl,
                     ast=ast,
                     doc_path=doc_path,
                     config=self.config,
@@ -483,7 +484,7 @@ class BuildEngine:
                     asg = result
         if len(_asg_modifiers) > 1:
             logging.warning(
-                "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "
+                "[Plugin] Multiple plugins modified asg in on_ast_resolved for %s: %s. "
                 "The final result depends on their order in config.plugins. "
                 "Consider whether your transforms are additive.",
                 doc_path.name,
@@ -496,7 +497,7 @@ class BuildEngine:
 
         for impl in self.pm.hook.on_check_document.get_hookimpls():
             try:
-                check_results = impl.function(asg=asg, doc_path=doc_path, config=self.config)
+                check_results = _invoke_pluggy_impl(impl, asg=asg, doc_path=doc_path, config=self.config)
                 for item in check_results or []:
                     if isinstance(item, Diagnostic):
                         doc_diags.append(item)
@@ -859,7 +860,8 @@ class BuildEngine:
                 _post_render_modifiers: list[str] = []
                 for impl in self.pm.hook.on_post_render.get_hookimpls():
                     try:
-                        result = impl.function(
+                        result = _invoke_pluggy_impl(
+                            impl,
                             html_content=final_html,
                             doc_path=doc_path,
                             out_path=out_path,
@@ -966,7 +968,7 @@ class BuildEngine:
         if hasattr(self, "pm") and self.pm:
             for impl in self.pm.hook.on_build_start.get_hookimpls():
                 try:
-                    impl.function(config=self.config)
+                    _invoke_pluggy_impl(impl, config=self.config)
                 except Exception as e:
                     self.diagnostics.append(Diagnostic.from_exception(e, file=str(self.content_dir), code="plugin-hook-error"))
 
