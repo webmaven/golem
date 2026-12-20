@@ -43,7 +43,6 @@ import hashlib
 import inspect
 import logging
 import time
-import warnings
 from pathlib import Path
 from typing import Any
 from collections.abc import Sequence
@@ -392,30 +391,21 @@ class BuildEngine:
         return not ({diag.code, diag.error_type} & ignored)
 
     def _parse_ast_capturing_warnings(self, content: str, doc_path: Path) -> tuple[Document, list[Diagnostic]]:
-        """Parse AsciiDoc content into an AST while capturing upstream parser warnings."""
-        captured_diags: list[Diagnostic] = []
+        """Parse AsciiDoc content into an AST and translate structured `Document.diagnostics`."""
         loader = build_project_loader(self.config_path, self.content_dir)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader)
-        for w in caught:
-            filename = (w.filename or "").lower()
-            cat_name = w.category.__name__
-            msg_str = str(w.message)
-            if "asciidoctrine" in filename or "AsciiDoc" in cat_name or "open block delimiter" in msg_str:
-                line_no = w.lineno if getattr(w, "lineno", 0) and "asciidoctrine" not in filename else None
-                captured_diags.append(
-                    Diagnostic(
-                        file=str(doc_path),
-                        line=line_no,
-                        severity="warning",
-                        code="deprecated-syntax",
-                        error_type=cat_name,
-                        message=msg_str,
-                    )
-                )
-            else:
-                warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+        ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader)
+        captured_diags: list[Diagnostic] = [
+            Diagnostic(
+                file=d.file or str(doc_path),
+                line=d.line,
+                column=d.column,
+                severity=d.severity,
+                code=d.code,
+                error_type="AsciiDocDiagnostic",
+                message=d.message,
+            )
+            for d in ast.diagnostics
+        ]
         return ast, captured_diags
 
     def _get_or_resolve_asg(
@@ -623,13 +613,11 @@ class BuildEngine:
         existing_paths = [p for p in paths if p.exists() and p.is_dir()]
         if not existing_paths:
             return
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", asciidoctype.AsciiDoctypeSecurityWarning)
-            findings = asciidoctype.audit_search_paths(
-                existing_paths,
-                strict=False,
-                renderer_cls=GolemRenderer,
-            )
+        findings = asciidoctype.audit_search_paths(
+            existing_paths,
+            strict=False,
+            renderer_cls=GolemRenderer,
+        )
         for finding in findings:
             diag_code = "template-syntax" if finding.code == "syntax-error" else "template-security"
             diag_file = finding.template_name

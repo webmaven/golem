@@ -22,6 +22,7 @@ toc::[]
 * **Multi-Line Signature Extraction:** Fixed `apidoc` `_function_signature()` truncating multi-line `def` / `async def` signatures at the first `(` by extracting the complete header through the depth-0 terminating `:` via `tokenize`.
 * **Unified `FsLoader` Confinement Root:** Extracted `build_project_loader(config_path, content_dir)` in `golem.staleness` and shared it across `BuildEngine` and `StalenessTracker` so repository-root includes (e.g., `include::../README.adoc[]`) are properly tracked as DAG dependencies and invalidate cached pages on edit while still blocking escapes above the project root.
 * **Simplified `GolemRenderer`:** Deleted `GolemRenderer.__init__()` now that `AsciiDoctypeRenderer.__init__()` passes `renderer_cls=type(self)` to `audit_search_paths()` automatically.
+* **Structured Parser & Preprocessor Diagnostics:** Removed `warnings.catch_warnings()` from `BuildEngine` and translated `Document.diagnostics` directly into `golem.diagnostics.Diagnostic` entries with accurate `.adoc` line numbers and distinct codes (`missing-include`, `unbalanced-delimiters`, `unbalanced-conditional`, `deprecated-syntax`); skipped redundant message regex scraping for structured `AsciiDocError` exceptions in `golem.diagnostics`.
 
 == [0.2.0a1] - 2026-12-18
 

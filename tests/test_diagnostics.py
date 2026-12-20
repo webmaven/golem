@@ -701,3 +701,38 @@ def test_engine_build_and_check_audit_templates(tmp_path: Path) -> None:
     build_codes = {d.code for d in engine.diagnostics}
     assert "template-security" in build_codes
     assert "template-syntax" in build_codes
+
+
+def test_engine_check_preserves_structured_diagnostic_lines_and_ignore_codes(tmp_path: Path):
+    """BuildEngine surfaces accurate .adoc line numbers and distinct codes without catch_warnings."""
+    from golem.config import GolemConfig
+    from golem.engine import BuildEngine
+
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "_open.adoc").write_text("====\nOpened in partial\n", encoding="utf-8")
+    (docs_dir / "_close.adoc").write_text("Closed in partial\n====\n", encoding="utf-8")
+    doc_file = docs_dir / "index.adoc"
+    doc_file.write_text(
+        "= Doc\n\n--\nLegacy open block\n--\n\ninclude::_open.adoc[]\ninclude::_close.adoc[]\n",
+        encoding="utf-8",
+    )
+
+    cfg = GolemConfig(content_dir=str(docs_dir), output_dir=str(tmp_path / "dist"))
+    diags = BuildEngine(cfg, cache_file=tmp_path / "cache.json").check()
+    by_code = {d.code: d for d in diags}
+    assert "deprecated-syntax" in by_code
+    assert by_code["deprecated-syntax"].line == 3
+    assert "unbalanced-delimiters" in by_code
+    assert by_code["unbalanced-delimiters"].line in (7, 8)
+
+    # ignore_warnings suppresses per distinct diagnostic code
+    cfg_ignored = GolemConfig(
+        content_dir=str(docs_dir),
+        output_dir=str(tmp_path / "dist"),
+        ignore_warnings=["unbalanced-delimiters"],
+    )
+    filtered = BuildEngine(cfg_ignored, cache_file=tmp_path / "cache2.json").check()
+    filtered_codes = {d.code for d in filtered}
+    assert "deprecated-syntax" in filtered_codes
+    assert "unbalanced-delimiters" not in filtered_codes

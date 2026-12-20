@@ -65,8 +65,8 @@ def format_diagnostic(error: Diagnostic | Exception, content_dir: Path | str | N
     code = getattr(exc, "code", None) if isinstance(error, Exception) else error.code
     code_suffix = f" [{code}]" if code else ""
 
-    # If line / column not found, parse coordinates from message if present
-    if (line is None or column is None) and message:
+    # Fall back to message regex scraping only for unstructured non-AsciiDocError exceptions.
+    if (line is None or column is None) and message and not isinstance(exc, AsciiDocError):
         m_coord = re.search(r"(?:line\s*|:)(\d+)(?:,\s*col(?:umn)?\s*|:)(\d+)", message, re.IGNORECASE)
         if m_coord:
             if line is None:
