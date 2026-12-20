@@ -33,7 +33,6 @@ HTML structure that mirrors the hierarchical document outline.
 from __future__ import annotations
 
 import html
-import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -79,49 +78,6 @@ def _get_default_renderer() -> "GolemRenderer":
 
 class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
     """AsciiDoctypeRenderer subclass with Golem-specific multi-view extensions."""
-
-    def __init__(
-        self,
-        *,
-        target_format: asciidoctype.TargetFormat = "html5",
-        search_paths: Sequence[str | os.PathLike[str]] | None = None,
-        strict_security: bool = False,
-        strict_nodes: bool = False,
-        allow_passthrough: bool = True,
-        validate_templates: bool = True,
-        max_depth: int = 500,
-        highlighter: asciidoctype.HighlighterCallable | None = None,
-        plugin_search_paths: Sequence[str | os.PathLike[str]] | None = None,
-        view_providers: Sequence[asciidoctype.ViewProvider] | None = None,
-    ) -> None:
-        if validate_templates:
-            audit_paths: list[Path] = []
-            seen: set[Path] = set()
-            for raw_list in (search_paths, plugin_search_paths):
-                if raw_list is not None and not isinstance(raw_list, (str, bytes, os.PathLike)):
-                    for item in raw_list:
-                        resolved = Path(item).resolve()
-                        if resolved not in seen:
-                            seen.add(resolved)
-                            audit_paths.append(resolved)
-            if audit_paths:
-                asciidoctype.audit_search_paths(
-                    audit_paths,
-                    strict=strict_security,
-                    renderer_cls=type(self),
-                )
-        super().__init__(
-            target_format=target_format,
-            search_paths=search_paths,
-            strict_security=strict_security,
-            strict_nodes=strict_nodes,
-            allow_passthrough=allow_passthrough,
-            validate_templates=False,
-            max_depth=max_depth,
-            highlighter=highlighter,
-            plugin_search_paths=plugin_search_paths,
-            view_providers=view_providers,
-        )
 
     def get_listing_roles(self, node: Node) -> list[str]:
         """Extract and sanitize role identifiers for listing badges.
