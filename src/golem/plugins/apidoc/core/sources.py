@@ -197,6 +197,45 @@ class SourcesMixin(DocstringsMixin):
             return obj.name
         return str(obj)
 
+    @staticmethod
+    def _extract_def_header(lines: list[str], def_index: int) -> str:
+        """Extract a complete single- or multi-line ``def`` header through its terminating ``:``."""
+        import io
+        import tokenize
+
+        tail = "\n".join(lines[def_index:])
+        depth = 0
+        seen_lparen = False
+        end_pos: tuple[int, int] | None = None
+        try:
+            for tok in tokenize.generate_tokens(io.StringIO(tail).readline):
+                if tok.type == tokenize.OP:
+                    if tok.string in ("(", "[", "{"):
+                        if tok.string == "(":
+                            seen_lparen = True
+                        depth += 1
+                    elif tok.string in (")", "]", "}"):
+                        depth = max(0, depth - 1)
+                    elif tok.string == ":" and depth == 0 and seen_lparen:
+                        end_pos = tok.end
+                        break
+        except tokenize.TokenError:
+            pass
+
+        if end_pos is None:
+            return lines[def_index].strip()
+
+        end_line, end_col = end_pos
+        header_lines = lines[def_index : def_index + end_line]
+        header_lines[-1] = header_lines[-1][:end_col]
+        # Strip inline comments per line safely via tokenize isn't needed if we rebuild from non-comment lines;
+        # collapse multi-line indentation and trailing commas before closing parens.
+        joined = " ".join(part.strip() for part in header_lines if part.strip())
+        joined = re.sub(r"\(\s+", "(", joined)
+        joined = re.sub(r",\s*\)", ")", joined)
+        joined = re.sub(r"\s+\)", ")", joined)
+        return joined
+
     @classmethod
     def _function_signature(cls, func: griffe.Function) -> str:
         """Return the source-like signature line for *func*, decorators included."""
@@ -210,7 +249,8 @@ class SourcesMixin(DocstringsMixin):
                     break
             if def_index < len(lines):
                 decorators = [line.strip() for line in lines[:def_index] if line.strip()]
-                signature = " ".join([*decorators, lines[def_index].strip()]).strip()
+                header = cls._extract_def_header(lines, def_index)
+                signature = " ".join([*decorators, header]).strip()
                 if signature:
                     return signature
         # Fallback: synthesise a source-like signature from the inspected parameters.

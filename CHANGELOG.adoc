@@ -19,6 +19,7 @@ toc::[]
 * **1.0 Sibling Contracts (`asciidoctype`, `asciidocstring`, `asciidoctest`):** Adopted `ViewSpec` for derived listing views, `AsciiDoctypeRenderer(..., strict_security=..., strict_nodes=...)` with `static_url_prefix` passed in `context`, `asciidocstring.parse(..., strict=False, style=style)` with `DocstringExample.code`/`.line` and `DocstringDeprecation`/`DocstringVersionChange` fields, and top-level `asciidoctest.extract_blocks()` / `run_blocks()` / `run_docstrings(..., fail_fast=...)` with `TestSuiteResult`.
 * **Hooks & Template Linting:** Declared `cache: BuildCache | None = None` explicitly on `GolemSpecs.on_asg_created` while preserving `_invoke_doc_hook`, and wired `asciidoctype.audit_search_paths()` into `BuildEngine.build_site()` and `BuildEngine.check()` emitting `Diagnostic(code="template-security" | "template-syntax")`.
 * **Intersphinx Linking (`#52`):** Wired `local_path` inventory fallback (`load_objects_inv`), restricted Python signature linking to `py:*` domains, resolved external imported `module.members` aliases against their owning package's inventory, and split compound/generic type annotations (`list[Node]`, `Node | None`, `dict[str, Document]`, nested `Callable`) into per-identifier clickable links across signatures and parameter/return tables.
+* **Multi-Line Signature Extraction:** Fixed `apidoc` `_function_signature()` truncating multi-line `def` / `async def` signatures at the first `(` by extracting the complete header through the depth-0 terminating `:` via `tokenize`.
 
 == [0.2.0a1] - 2026-12-18
 

@@ -138,3 +138,28 @@ def test_kind_label_plain_class():
     # _kind_label is module-level; call it directly with a mock member
     plain = _MockMember("class")
     assert SymbolsMixin._kind_label(plain) == "Class"
+
+
+def test_function_signature_extracts_multiline_def_headers():
+    """Multi-line def/async def headers are not truncated at the first open parenthesis."""
+    from types import SimpleNamespace
+    from golem.plugins.apidoc.core.sources import SourcesMixin
+
+    func = SimpleNamespace(
+        source=(
+            "@classmethod\n"
+            "def run_all(\n"
+            "    self,\n"
+            "    paths: list[Path],\n"
+            '    sep: str = "): ",\n'
+            "    *,\n"
+            "    strict: bool = True,\n"
+            ") -> DoctestSummary:\n"
+            '    """Run all tests."""\n'
+            "    return DoctestSummary()\n"
+        )
+    )
+    sig = SourcesMixin._function_signature(func)
+    assert (
+        sig == '@classmethod def run_all(self, paths: list[Path], sep: str = "): ", *, strict: bool = True) -> DoctestSummary:'
+    )
