@@ -862,3 +862,26 @@ def test_golem_renderer_strict_flags_and_context_static_url_prefix(tmp_path: Pat
     unknown.name = "custom_unregistered_node"
     with pytest.raises(asciidoctype.AsciiDoctypeRenderingError):
         render_body(unknown, strict_nodes=True)
+
+
+def test_wide_table_and_autowidth_colgroup_behavior():
+    """Verify [.wide-table] and [%autowidth] omit synthetic colgroups unless explicit cols= is set."""
+    from golem.renderer import DEFAULT_TEMPLATES_DIR
+
+    auto_wide = asciidoctrine.parse("[.wide-table]\n|===\n| Key | Value\n\n| `a + b` | 1\n|===\n")
+    html_auto = render_body(auto_wide)
+    assert 'class="tableblock wide-table"' in html_auto
+    assert "<colgroup>" not in html_auto
+
+    explicit_wide = asciidoctrine.parse('[.wide-table,cols="1,3"]\n|===\n| Key | Value\n\n| `a + b` | 1\n|===\n')
+    html_explicit = render_body(explicit_wide)
+    assert 'class="tableblock wide-table"' in html_explicit
+    assert "<colgroup>" in html_explicit
+    assert "width: 25%;" in html_explicit
+    assert "width: 75%;" in html_explicit
+
+    autowidth_tbl = asciidoctrine.parse("[%autowidth]\n|===\n| A | B\n\n| 1 | 2\n|===\n")
+    assert "<colgroup>" not in render_body(autowidth_tbl)
+
+    css = (DEFAULT_TEMPLATES_DIR / "static" / "css" / "golem.css").read_text(encoding="utf-8")
+    assert "table.wide-table" in css

@@ -2291,6 +2291,28 @@ table.grid-none th, table.grid-none td { border: none; }
     scrollbar-color: var(--border-color) transparent;
 }
 
+/* ── Wide Multi-Column Reference Tables (.wide-table) ── */
+/* Opt-in via `[.wide-table]` on multi-column reference tables: expands the
+   enclosing section past the 65ch prose measure up to 74rem (staying inside
+   normal content padding, unlike `.full-bleed`), keeps sibling narrative
+   prose/lists/admonitions capped at `--doc-col`, and prevents inline `<code>`
+   chips in non-final columns from wrapping mid-expression. */
+#golem-content section:not(.doc-card):has(table.wide-table) {
+    max-width: min(100%, 74rem);
+}
+
+#golem-content section:not(.doc-card):has(table.wide-table) > p,
+#golem-content section:not(.doc-card):has(table.wide-table) > .ulist,
+#golem-content section:not(.doc-card):has(table.wide-table) > .olist,
+#golem-content section:not(.doc-card):has(table.wide-table) > .dlist,
+#golem-content section:not(.doc-card):has(table.wide-table) > .admonitionblock {
+    max-width: var(--doc-col);
+}
+
+table.wide-table td:not(:last-child) code {
+    white-space: nowrap;
+}
+
 /* ── Images & Media ────────────────────────────────── */
 #golem-content img {
     max-width: 100%;

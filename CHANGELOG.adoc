@@ -12,6 +12,10 @@ toc::[]
 
 == Unreleased
 
+=== Added
+
+* **`[.wide-table]` & `[%autowidth]` Default Theme Table Support:** Added `.wide-table` layout rules in `golem.css` (expanding reference-table sections up to `74rem` while keeping narrative prose capped at `--doc-col` and preventing non-final `td code` pills from wrapping mid-expression) and omitted synthetic equal-percentage `<colgroup>` markup in `table.html` when `[%autowidth]` is set or `[.wide-table]` is used without an explicit `cols=` attribute.
+
 === Changed
 
 * **Pure-`Node` `asciidoctrine` 1.0 Pipeline:** Adopted `parse_ast()`, `parse()`, `SemanticResolver(..., loader=..., base_dir=...).resolve(ast, in_place=True)`, `Node.find_all()`, `Document.diagnostics` / typed `AsciiDocDiagnostic`, `SourceSpan`, `FootnoteEntry`, `AsciiDocError` / `AsciiDocConfinementError`, `FsLoader(base_dir=content_dir, confined=True)` with `PathLike` `base_dir`, `Document.document_title`, `Node.plain_text`, and `serialize_to_asg()` (used solely for `views="asg"` JSON rendering).
