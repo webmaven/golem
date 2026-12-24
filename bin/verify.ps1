@@ -27,10 +27,22 @@ try {
     }
 
     Write-Host '==> LF line-ending check' -ForegroundColor Cyan
-    $crlf = @(git ls-files --eol | Where-Object { $_ -match '\b[iw]/crlf\b' })
-    if ($crlf.Count -gt 0) {
-        $crlf | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
-        throw "CRLF detected in $($crlf.Count) tracked file(s). Normalize to Unix LF before committing."
+    $wCrlf = @(git ls-files --eol | Where-Object { $_ -match 'eol=lf\s+' -and $_ -match '\bw/crlf\b' } | ForEach-Object { ($_ -split "`t", 2)[1] })
+    if ($wCrlf.Count -gt 0) {
+        Write-Host "Auto-normalizing $($wCrlf.Count) working-tree file(s) to LF:" -ForegroundColor Yellow
+        $wCrlf | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+        @'
+import pathlib, sys
+for arg in sys.argv[1:]:
+    p = pathlib.Path(arg)
+    p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n"))
+'@ | & $Python - @wCrlf
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to normalize CRLF files to LF.' }
+    }
+    $iCrlf = @(git ls-files --eol | Where-Object { $_ -match '\bi/crlf\b' })
+    if ($iCrlf.Count -gt 0) {
+        $iCrlf | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+        throw "CRLF detected in $($iCrlf.Count) indexed file(s). Run 'git add --renormalize .' to fix the index."
     }
 
     $prevPythonPath = $env:PYTHONPATH
