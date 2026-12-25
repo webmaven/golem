@@ -1023,7 +1023,7 @@ def test_runner_uses_toplevel_asciidoctest_imports():
         node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module == "asciidoctest"
     ]
     imported_names = {alias.name for node in imports_from_asciidoctest for alias in node.names}
-    assert "AsciiDocTestFailure" in imported_names
+    assert "AsciiDoctestFailure" in imported_names
     assert "extract_blocks" in imported_names
     assert "run_blocks" in imported_names
     assert "run_docstrings" in imported_names

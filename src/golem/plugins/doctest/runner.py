@@ -6,7 +6,7 @@ from typing import Any, cast
 import click
 
 from asciidoctest import (
-    AsciiDocTestFailure,
+    AsciiDoctestFailure,
     ExecutionMode,
     TestSuiteResult,
     extract_blocks,
@@ -83,7 +83,7 @@ def run_adoc_file(
                 if not res.ok:
                     for detail in res.failures:
                         errors.append(f"[{file_path}] {detail.message}")
-            except AsciiDocTestFailure as e:
+            except AsciiDoctestFailure as e:
                 total_failed += 1
                 errors.append(f"[{file_path}] {e}")
             except Exception as e:
@@ -97,7 +97,7 @@ def run_adoc_file(
         res = run_blocks(blocks, globs=shared_globals)
         errors = [f"[{file_path}] {detail.message}" for detail in res.failures] if not res.ok else []
         return res.passed, res.failed, errors
-    except AsciiDocTestFailure as e:
+    except AsciiDoctestFailure as e:
         return 0, 1, [f"[{file_path}] {e}"]
     except Exception as e:
         return 0, 1, [f"[{file_path}] Unexpected error: {e}"]
@@ -128,7 +128,7 @@ def run_docstring_tests(
                 else:
                     errors.append(detail.message)
         return res.passed, res.failed, errors
-    except AsciiDocTestFailure as e:
+    except AsciiDoctestFailure as e:
         return 0, 1, [str(e)]
     except Exception as e:
         return 0, 1, [f"Error extracting docstring tests from {source_target}: {e}"]
