@@ -55,7 +55,7 @@ golem = "golem.cli:main"
 
 [project.entry-points."golem.plugins"]
 doctest = "golem.plugins.doctest"
-apidoc = "golem.plugins.apidoc"
+apidoc = "golem.plugins.apidoc:ApidocPlugin"
 source_links = "golem.plugins.source_links:SourceLinksPlugin"
 nav_helpers = "golem.plugins.nav_helpers:NavigationHelpersPlugin"
 index = "golem.plugins.index_glossary:IndexPlugin"
@@ -75,7 +75,7 @@ theme = "default"
 
 [tool.golem.plugins]
 plugins = [
-    "golem.plugins.apidoc",
+    "golem.plugins.apidoc:ApidocPlugin",
     "golem.plugins.doctest",
     "golem.plugins.source_links:SourceLinksPlugin",
     "golem.plugins.nav_helpers:NavigationHelpersPlugin",

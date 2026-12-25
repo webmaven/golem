@@ -885,3 +885,72 @@ def test_wide_table_and_autowidth_colgroup_behavior():
 
     css = (DEFAULT_TEMPLATES_DIR / "static" / "css" / "golem.css").read_text(encoding="utf-8")
     assert "table.wide-table" in css
+
+
+def test_render_body_and_toc_do_not_mutate_ast_in_place(tmp_path: Path, monkeypatch):
+    """render_body() and generate_toc_html() are pure read passes and honor validate_templates."""
+    import asciidoctype
+    from asciidoctrine.nodes import Ref
+
+    adoc = """
+= Pure Render Test
+
+== First Heading
+
+See xref:guides/intro.adoc#start[Intro].
+
+=== Sub Heading
+
+Body text.
+"""
+    asg = asciidoctrine.parse(adoc)
+    sections = asg.find_all(Section)
+    refs = [r for r in asg.find_all(Ref) if r.variant == "xref"]
+    assert len(sections) == 2
+    assert all(sec.id is None for sec in sections)
+    assert len(refs) == 1
+    assert refs[0].target == "guides/intro.adoc#start"
+
+    html = render_body(asg)
+    toc = generate_toc_html(asg)
+
+    assert 'id="first-heading"' in html
+    assert 'id="sub-heading"' in html
+    assert 'href="guides/intro.html#start"' in html
+    assert 'href="#first-heading"' in toc
+    assert 'href="#sub-heading"' in toc
+
+    # The caller's AST/ASG must remain completely untouched
+    assert all(sec.id is None for sec in sections)
+    assert refs[0].target == "guides/intro.adoc#start"
+
+    # Verify validate_templates forwarding on custom search_paths
+    custom_dir = tmp_path / "custom_tpls"
+    custom_dir.mkdir()
+    (custom_dir / "paragraph.html").write_text("<p>${node.plain_text}</p>", encoding="utf-8")
+
+    audit_calls: list[object] = []
+    orig_audit = asciidoctype.linter.audit_search_paths
+
+    def _spy_audit(*args: object, **kwargs: object):
+        audit_calls.append((args, kwargs))
+        return orig_audit(*args, **kwargs)
+
+    monkeypatch.setattr(asciidoctype.renderer, "audit_search_paths", _spy_audit)
+
+    render_body(asg, search_paths=[custom_dir], validate_templates=False)
+    assert len(audit_calls) == 0
+
+    # Derived listing views (views="source,preview") must also work cleanly with validate_templates=False
+    # both for custom search_paths and when the warm default renderer singleton is reused.
+    view_doc = asciidoctrine.parse('[source,asciidoc,views="source,preview"]\n----\n*Bold preview*\n----\n')
+    view_html = render_body(view_doc, search_paths=[custom_dir], validate_templates=False)
+    assert "<strong>Bold preview</strong>" in view_html
+    assert len(audit_calls) == 0
+
+    default_view_html = render_body(view_doc, validate_templates=False)
+    assert "<strong>Bold preview</strong>" in default_view_html
+    assert len(audit_calls) == 0
+
+    render_body(asg, search_paths=[custom_dir], validate_templates=True)
+    assert len(audit_calls) == 1

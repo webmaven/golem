@@ -29,6 +29,13 @@ toc::[]
 * **Structured Parser & Preprocessor Diagnostics:** Removed `warnings.catch_warnings()` from `BuildEngine` and translated `Document.diagnostics` directly into `golem.diagnostics.Diagnostic` entries with accurate `.adoc` line numbers and distinct codes (`missing-include`, `unbalanced-delimiters`, `unbalanced-conditional`, `deprecated-syntax`); skipped redundant message regex scraping for structured `AsciiDocError` exceptions in `golem.diagnostics`.
 * **Fast Include Dependency Scanning:** Switched `StalenessTracker.update_cache_for_file()` from `asciidoctrine.parse_ast()` to `asciidoctrine.scan_includes()` so dependency scanning skips full Lark Earley parses while keeping exact parity on direct and nested conditional includes.
 
+=== Fixed
+
+* **Pure `render_body()` & Early Section/Xref Resolution:** Moved `_ensure_section_ids()` and `_rewrite_adoc_xrefs()` out of `render_body()` and `generate_toc_html()` into `BuildEngine._get_or_resolve_asg()` so `render_body()` / `generate_toc_html()` never mutate `Node` trees in place and `on_check_document` hooks observe final slugged `Section.id` values and `.html` xref targets (keeping a non-mutating shallow-copy fallback in `GolemRenderer.render()` for standalone callers).
+* **Deduplicated Template Security Auditing:** Removed the redundant per-page `_audit_template_paths()` call inside `_get_or_resolve_asg()`, added `validate_templates: bool = True` to `render_body()`, and passed `validate_templates=False` from `BuildEngine.build_site()` so templates are audited once per build, partial build, `golem serve` reload, or `check()` run instead of repeatedly per page.
+* **Per-Engine `ApidocPlugin` State Isolation:** Replaced module-level `_active_config` and `_configured_max_resolve_depth` globals in `golem.plugins.apidoc` with a stateful `ApidocPlugin(GolemPlugin)` class instantiated per `BuildEngine` (with per-instance `_api_cache` and `_module_file_cache`), preventing `max_resolve_depth` and `intersphinx_mapping` state from bleeding across builds.
+* **`on_asg_created` Modifier Warning Attribution:** Fixed the multiple-modifier warning log in `BuildEngine._get_or_resolve_asg()` to report `on_asg_created` instead of `on_ast_resolved`.
+
 == [0.2.0a1] - 2026-12-18
 
 === Added

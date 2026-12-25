@@ -880,7 +880,7 @@ def test_write_objects_inv_round_trip(tmp_path):
 def test_on_build_finish_emits_objects_inv(tmp_path):
     """on_build_finish emits <output_dir>/objects.inv when api_packages is configured."""
     from golem.config import GolemConfig
-    from golem.plugins.apidoc import on_build_finish
+    from golem.plugins.apidoc import ApidocPlugin
 
     src_dir = tmp_path / "src" / "samplepkg"
     src_dir.mkdir(parents=True)
@@ -891,12 +891,13 @@ def test_on_build_finish_emits_objects_inv(tmp_path):
     out_dir = tmp_path / "dist"
     out_dir.mkdir()
 
+    plugin = ApidocPlugin()
     cfg_empty = GolemConfig(content_dir=content_dir, output_dir=out_dir, api_packages=[])
-    on_build_finish(cfg_empty, None)
+    plugin.on_build_finish(cfg_empty, None)
     assert not (out_dir / "objects.inv").exists()
 
     cfg = GolemConfig(content_dir=content_dir, output_dir=out_dir, api_packages=["samplepkg"], site_title="Sample")
-    on_build_finish(cfg, None)
+    plugin.on_build_finish(cfg, None)
     inv_path = out_dir / "objects.inv"
     assert inv_path.is_file()
     parsed = parse_objects_inv_file(inv_path)

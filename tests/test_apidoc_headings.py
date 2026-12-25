@@ -67,7 +67,7 @@ golem.apidoc::sample_worker_pkg.Worker[]
 """
         ast = asciidoctrine.parse_ast(raw_doc)
         asg = SemanticResolver().resolve(ast, in_place=True)
-        transformed = apidoc.on_asg_created(asg=asg)
+        transformed = apidoc.ApidocPlugin().on_asg_created(asg=asg)
 
         # 1. Assert ASG nodes have absolute-level set correctly
         sections = _find_all_sections(transformed)
@@ -176,7 +176,7 @@ golem.apidoc::sample_fn_pkg.compute_metrics[]
 """
         ast = asciidoctrine.parse_ast(raw_doc)
         asg = SemanticResolver().resolve(ast, in_place=True)
-        transformed = apidoc.on_asg_created(asg=asg)
+        transformed = apidoc.ApidocPlugin().on_asg_created(asg=asg)
 
         sections = _find_all_sections(transformed)
         func_sec = next(
@@ -246,7 +246,7 @@ golem.apidoc::sample_offset_pkg.Service[heading_level_offset=1]
 """
         ast = asciidoctrine.parse_ast(raw_doc)
         asg = SemanticResolver().resolve(ast, in_place=True)
-        transformed = apidoc.on_asg_created(asg=asg)
+        transformed = apidoc.ApidocPlugin().on_asg_created(asg=asg)
 
         sections = _find_all_sections(transformed)
         class_sec = next(
@@ -317,7 +317,7 @@ golem.apidoc::sample_wcag_pkg.AppController[]
 """
         ast = asciidoctrine.parse_ast(raw_doc)
         asg = SemanticResolver().resolve(ast, in_place=True)
-        transformed = apidoc.on_asg_created(asg=asg)
+        transformed = apidoc.ApidocPlugin().on_asg_created(asg=asg)
         html = render_body(transformed)
 
         # Extract all heading tags in document order

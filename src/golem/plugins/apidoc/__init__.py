@@ -4,14 +4,14 @@ import hashlib
 import logging
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 from collections.abc import Sequence
 
 from asciidoctrine.nodes import Admonition, Document, Header, Paragraph, Text, Title
 import click
 
 from golem.model import AsgTransformer, Node
-from golem.plugins import hookimpl
+from golem.plugins import GolemPlugin, hookimpl
 from .core.api import ApiGenOptions, AsciiDocApi
 from .core.extractor import clear_griffe_cache, get_shared_griffe_loader, lookup_loaded_object
 
@@ -60,13 +60,6 @@ if TYPE_CHECKING:
     from golem.config import GolemConfig
 
 
-@hookimpl
-def golem_template_dirs(config: GolemConfig) -> list[Path]:
-    """Return the apidoc plugin template directory."""
-    _ = config
-    return [_TEMPLATES_DIR] if _TEMPLATES_DIR.exists() else []
-
-
 def _resolve_api_package_roots(config: GolemConfig) -> list[Path]:
     """Resolve configured ``api_packages`` to their Python package directories or module files."""
     roots: list[Path] = []
@@ -93,14 +86,7 @@ def _resolve_api_package_roots(config: GolemConfig) -> list[Path]:
     return roots
 
 
-@hookimpl
-def golem_watch_dirs(config: GolemConfig) -> list[Path]:
-    """Return configured ``api_packages`` source roots for ``golem serve`` watching."""
-    return [p for p in _resolve_api_package_roots(config) if p.is_dir()]
-
-
-@hookimpl
-def golem_external_inputs(config: GolemConfig) -> list[Path]:
+def _collect_external_py_inputs(config: GolemConfig) -> list[Path]:
     """Return Python source files for configured ``api_packages`` for unified staleness tracking."""
     py_files: list[Path] = []
     for pkg_root in _resolve_api_package_roots(config):
@@ -115,23 +101,11 @@ __all__ = [
     "AsciiDocApi",
     "ApiGenOptions",
     "ApidocMacroTransformer",
+    "ApidocPlugin",
     "clear_griffe_cache",
-    "on_asg_created",
-    "on_build_start",
-    "golem_add_subcommands",
-    "golem_external_inputs",
-    "golem_mark_stale",
-    "golem_template_dirs",
-    "golem_watch_dirs",
-    "generate_all_docs",
 ]
 
 logger = logging.getLogger("golem.plugins.apidoc")
-
-# Build-scoped max_resolve_depth and active config configured by on_build_start
-# and forwarded into ApidocMacroTransformer / golem_mark_stale.
-_configured_max_resolve_depth: int | None = None
-_active_config: GolemConfig | None = None
 
 
 class ApidocMacroTransformer(AsgTransformer):
@@ -153,12 +127,22 @@ class ApidocMacroTransformer(AsgTransformer):
         cache: BuildCache | None = None,
         strict: bool = False,
         max_resolve_depth: int | None = None,
+        config: GolemConfig | None = None,
+        api_cache: dict[tuple[tuple[str, ...], tuple[Any, ...]], AsciiDocApi] | None = None,
+        module_file_cache: dict[tuple[str, int | None], set[Path]] | None = None,
+        intersphinx_cache: dict[_IntersphinxCacheKey, dict[str, dict[str, str]]] | None = None,
     ) -> None:
         super().__init__()
         self.search_paths: list[str | Path] = list(search_paths) if search_paths is not None else list(sys.path)
         self.cache = cache
         self.strict: bool = strict
+        self.config: GolemConfig | None = config
         self.max_resolve_depth: int | None = max_resolve_depth
+        self._intersphinx_cache = intersphinx_cache
+        if api_cache is not None:
+            self._api_cache = api_cache
+        if module_file_cache is not None:
+            self._module_file_cache = module_file_cache
         self._current_doc_path: Path | None = None
         self._module_walk_error: Exception | None = None
         self._module_walk_error_module: str | None = None
@@ -398,7 +382,7 @@ class ApidocMacroTransformer(AsgTransformer):
         except (ValueError, TypeError):
             heading_offset = 0
 
-        inventory = _ensure_intersphinx_loaded(_active_config) if _active_config is not None else {}
+        inventory = _ensure_intersphinx_loaded(self.config, cache=self._intersphinx_cache) if self.config is not None else {}
         options = ApiGenOptions(
             docstring_style=style,
             depth=depth,
@@ -406,6 +390,7 @@ class ApidocMacroTransformer(AsgTransformer):
             intersphinx_inventory=inventory,
         )
         api = self._get_api(options)
+        api.intersphinx_inventory.clear()
         if inventory:
             api.intersphinx_inventory.update(inventory)
         try:
@@ -465,34 +450,6 @@ def _api_module_name_from_doc_path(doc_path: Path, config: GolemConfig | None) -
     return Path(*parts).stem
 
 
-@hookimpl
-def on_asg_created(
-    asg: Node,
-    doc_path: Path | None = None,
-    cache: BuildCache | None = None,
-    strict: bool = False,
-) -> Node:
-    """ASG transform hook: splices golem.apidoc block macros and sets fallback API titles."""
-    if not isinstance(asg, Node):
-        return asg
-    build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
-    transformed = ApidocMacroTransformer(
-        search_paths=build_search_paths,
-        cache=cache,
-        strict=strict,
-        max_resolve_depth=_configured_max_resolve_depth,
-    ).transform(asg, doc_path=doc_path)
-    if isinstance(transformed, Document) and not transformed.document_title and doc_path is not None:
-        module_name = _api_module_name_from_doc_path(doc_path, _active_config)
-        if module_name:
-            title_node = Title(inlines=[Text(module_name)])
-            if transformed.header is None:
-                transformed.header = Header(title=title_node)
-            else:
-                transformed.header.title = title_node
-    return transformed
-
-
 def _prune_stale_apidoc_stubs(dest_dir: Path, packages: list[str], generated: dict[str, str]) -> None:
     """Remove stale generated ``golem.apidoc::`` stubs for deleted modules."""
     for pkg in packages:
@@ -510,21 +467,30 @@ def _prune_stale_apidoc_stubs(dest_dir: Path, packages: list[str], generated: di
                 logger.warning("Failed to prune stale apidoc stub %s: %s", existing, e)
 
 
-_INTERSPHINX_CACHE: dict[tuple[tuple[str, tuple[str, str]], ...], dict[str, dict[str, str]]] = {}
+_IntersphinxCacheKey = tuple[str, tuple[tuple[str, tuple[str, str]], ...]]
+_INTERSPHINX_CACHE: dict[_IntersphinxCacheKey, dict[str, dict[str, str]]] = {}
 
 
-def _ensure_intersphinx_loaded(config: GolemConfig) -> dict[str, dict[str, str]]:
-    """Lazily load and cache configured intersphinx inventories per config mapping."""
+def _ensure_intersphinx_loaded(
+    config: GolemConfig,
+    cache: dict[_IntersphinxCacheKey, dict[str, dict[str, str]]] | None = None,
+) -> dict[str, dict[str, str]]:
+    """Lazily load and cache configured intersphinx inventories per project root and mapping."""
     intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
     if not intersphinx_mapping:
         return {}
 
-    key = tuple(sorted((str(name), (str(url), str(local_path))) for name, (url, local_path) in intersphinx_mapping.items()))
-    cached = _INTERSPHINX_CACHE.get(key)
+    project_root = Path(config.content_dir).parent
+    resolved_root = str(project_root.resolve())
+    mapping_key = tuple(
+        sorted((str(name), (str(url), str(local_path))) for name, (url, local_path) in intersphinx_mapping.items())
+    )
+    key: _IntersphinxCacheKey = (resolved_root, mapping_key)
+    target_cache = _INTERSPHINX_CACHE if cache is None else cache
+    cached = target_cache.get(key)
     if cached is not None:
         return dict(cached)
 
-    project_root = Path(config.content_dir).parent
     intersphinx_cache_dir = project_root / ".golem" / "cache" / "intersphinx"
     from .core.intersphinx import load_objects_inv
 
@@ -534,11 +500,15 @@ def _ensure_intersphinx_loaded(config: GolemConfig) -> dict[str, dict[str, str]]
         if inventory:
             loaded.update(inventory)
 
-    _INTERSPHINX_CACHE[key] = loaded
+    target_cache[key] = loaded
     return dict(loaded)
 
 
-def _generate_apidoc_stubs(config: GolemConfig) -> list[Path]:
+def _generate_apidoc_stubs(
+    config: GolemConfig,
+    *,
+    intersphinx_cache: dict[_IntersphinxCacheKey, dict[str, dict[str, str]]] | None = None,
+) -> list[Path]:
     """Generate/update ``golem.apidoc::`` stub ``.adoc`` files and return created/modified paths."""
     dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
     build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
@@ -551,7 +521,7 @@ def _generate_apidoc_stubs(config: GolemConfig) -> list[Path]:
         ),
         loader=get_shared_griffe_loader(search_paths=build_search_paths),
     )
-    api.intersphinx_inventory.update(_ensure_intersphinx_loaded(config))
+    api.intersphinx_inventory.update(_ensure_intersphinx_loaded(config, cache=intersphinx_cache))
 
     docs: dict[str, str] = {}
     for pkg in getattr(config, "api_packages", None) or []:
@@ -592,66 +562,6 @@ def _generate_apidoc_stubs(config: GolemConfig) -> list[Path]:
             written.append(dest.resolve())
     _prune_stale_apidoc_stubs(dest_dir, list(config.api_packages), docs)
     return written
-
-
-@hookimpl
-def golem_mark_stale(
-    changed_files: list[Path],
-    cache_metadata: dict[str, dict[str, Any]],
-) -> list[Path]:
-    """Regenerate API stub ``.adoc`` files when ``StalenessTracker`` detects changed ``.py`` inputs."""
-    _ = cache_metadata
-    if _active_config is None or not getattr(_active_config, "api_packages", None):
-        return []
-    if not any(Path(p).suffix == ".py" for p in changed_files):
-        return []
-    try:
-        return _generate_apidoc_stubs(_active_config)
-    except Exception as e:
-        logger.warning("Failed to refresh API documentation during staleness check: %s", e)
-        if getattr(_active_config, "strict", False):
-            raise
-        return []
-
-
-@hookimpl
-def on_build_start(config: GolemConfig) -> None:
-    """Generate API documentation before compilation begins when stubs or cache are missing.
-
-    Runs when `config.api_packages` is set.
-    Writes AsciiDoc source files into `config.content_dir / config.api_output_dir`
-    (defaults to `content_dir/api`) using the :class:`AsciiDocApi` generation pipeline.
-    When `config.api_packages` is empty or `None`, this hook is a no-op.
-    On warm builds where stubs and the build cache already exist, stub freshness is
-    delegated to `StalenessTracker` via `golem_external_inputs` and `golem_mark_stale`.
-
-    On failure, logs a warning and continues unless `config.strict` is `True`,
-    in which case the original exception propagates and the build is halted.
-
-    [parameters]
-    `config` (GolemConfig):: The active site configuration for this build.
-
-    [raises]
-    `Exception`:: Re-raised verbatim when `config.strict` is `True` and API
-        doc generation fails. Swallowed with a warning when `config.strict` is `False`.
-    """
-    global _configured_max_resolve_depth, _active_config
-    _active_config = config
-    _configured_max_resolve_depth = getattr(config, "max_resolve_depth", None)
-    ApidocMacroTransformer._api_cache.clear()
-    ApidocMacroTransformer._module_file_cache.clear()
-    clear_griffe_cache()
-    if getattr(config, "api_packages", None):
-        try:
-            dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
-            cache_file = Path(config.content_dir).parent / ".golem" / "cache.json"
-            if (dest_dir / "index.adoc").exists() and cache_file.exists():
-                return
-            _generate_apidoc_stubs(config)
-        except Exception as e:
-            logger.warning("Failed to generate API documentation during build: %s", e)
-            if getattr(config, "strict", False):
-                raise
 
 
 def _collect_inventory_entries(config: GolemConfig) -> list[tuple[str, str, str, str]]:
@@ -707,111 +617,241 @@ def _collect_inventory_entries(config: GolemConfig) -> list[tuple[str, str, str,
     return entries
 
 
-@hookimpl
-def on_build_finish(config: GolemConfig, result: Any) -> None:
-    """Emit ``<output_dir>/objects.inv`` for downstream intersphinx consumers."""
-    api_packages = getattr(config, "api_packages", None)
-    if not api_packages:
-        return
-    output_path = Path(config.output_dir) / "objects.inv"
-    if output_path.exists():
-        inv_mtime = output_path.stat().st_mtime_ns
-        py_files = golem_external_inputs(config)
-        if py_files and all(p.stat().st_mtime_ns <= inv_mtime for p in py_files if p.exists()):
-            return
-    from .core.intersphinx import write_objects_inv
+class ApidocPlugin(GolemPlugin):
+    """Stateful per-engine Golem plugin for Python API documentation generation."""
 
-    entries = _collect_inventory_entries(config)
-    if not entries:
-        return
-    project = getattr(config, "site_title", "") or api_packages[0]
-    version = getattr(config, "version", "") or "0.0.0"
-    write_objects_inv(
-        entries,
-        project=project,
-        version=version,
-        output_path=output_path,
-    )
+    name = "apidoc"
 
-
-@hookimpl
-def golem_add_subcommands(cli: click.Group) -> None:
-    """Register the 'apidoc' subcommand with the Golem CLI."""
-
-    @cli.command("apidoc")
-    @click.argument("package", required=False)
-    @click.option("--output", "-o", default=None, help="Output directory for generated .adoc files")
-    @click.option("--docstring-style", "-s", default="auto", help="Docstring style (google, numpy, sphinx, auto)")
-    def apidoc_command(
-        package: str | None = None,
-        output: str | None = None,
-        docstring_style: str = "auto",
-    ) -> None:
-        """Generate AsciiDoc API reference documentation for Python packages."""
-        from golem.config import find_default_config_path, load_config
-
-        config = load_config(find_default_config_path())
-        packages_to_build: list[str] = []
-        if package:
-            packages_to_build.append(package)
-        elif config.api_packages:
-            packages_to_build.extend(config.api_packages)
-
-        if not packages_to_build:
-            click.echo("No package specified and no api_packages configured in golem.toml/pyproject.toml.")
-            return
-
-        dest_dir = Path(output) if output else Path(config.content_dir) / config.api_output_dir
-
-        build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
-        api = AsciiDocApi(
-            search_paths=build_search_paths,
-            options=ApiGenOptions(
-                docstring_style=docstring_style or config.api_docstring_style,
-                source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
-                max_resolve_depth=getattr(config, "max_resolve_depth", None),
-            ),
-            loader=get_shared_griffe_loader(search_paths=build_search_paths),
+    def __init__(self, site_config: GolemConfig | None = None, **plugin_config: Any) -> None:
+        super().__init__(**plugin_config)
+        self._active_config: GolemConfig | None = site_config
+        self._max_resolve_depth: int | None = (
+            getattr(site_config, "max_resolve_depth", None) if site_config is not None else None
         )
-        intersphinx_inventory: dict[str, dict[str, str]] = {}
-        intersphinx_mapping: dict[str, tuple[str, str]] | None = getattr(config, "intersphinx_mapping", None)
-        if intersphinx_mapping:
-            project_root = Path(config.content_dir).parent
-            intersphinx_cache_dir = project_root / ".golem" / "cache" / "intersphinx"
-            from .core.intersphinx import load_objects_inv
+        self._api_cache: dict[tuple[tuple[str, ...], tuple[Any, ...]], AsciiDocApi] = {}
+        self._module_file_cache: dict[tuple[str, int | None], set[Path]] = {}
+        self._intersphinx_cache: dict[_IntersphinxCacheKey, dict[str, dict[str, str]]] = {}
 
-            for _name, (url, local_path) in intersphinx_mapping.items():
-                inventory, _error = load_objects_inv(url, local_path, cache_dir=intersphinx_cache_dir, base_dir=project_root)
-                if inventory:
-                    intersphinx_inventory.update(inventory)
-        api.intersphinx_inventory.update(intersphinx_inventory)
+    @classmethod
+    def from_config(cls, config: GolemConfig | dict[str, Any] | None = None) -> Self:
+        """Construct an isolated ``ApidocPlugin`` bound to *config*."""
+        if config is None:
+            return cls()
+        if isinstance(config, dict):
+            plugin_configs = config.get("plugin_configs", config)
+            site_config: GolemConfig | None = None
+        else:
+            plugin_configs = getattr(config, "plugin_configs", {}) or {}
+            site_config = config
+        cfg = plugin_configs.get(cls.name, {}) if isinstance(plugin_configs, dict) else {}
+        if not cfg and isinstance(plugin_configs, dict):
+            short_name = cls.name.split(".")[-1]
+            cfg = plugin_configs.get(short_name, {})
+        if not isinstance(cfg, dict):
+            cfg = {}
+        return cls(site_config=site_config, **cfg)
 
-        generated: dict[str, str] = {}
-        for pkg in packages_to_build:
-            generated.update(api.generate_package_docs(pkg, format="macro"))
+    @hookimpl
+    def golem_template_dirs(self, config: GolemConfig) -> list[Path]:
+        """Return the apidoc plugin template directory."""
+        _ = config
+        return [_TEMPLATES_DIR] if _TEMPLATES_DIR.exists() else []
 
-        if generated and "index.adoc" not in generated:
-            index_content = "= API Reference\n:nav_title: API\n\nAPI reference documentation:\n\n"
-            for pkg in sorted(packages_to_build):
-                pkg_rel = pkg.replace(".", "/")
-                if f"{pkg_rel}/index.adoc" in generated:
-                    index_content += f"* link:{pkg_rel}/[{pkg}]\n"
+    @hookimpl
+    def golem_watch_dirs(self, config: GolemConfig) -> list[Path]:
+        """Return configured ``api_packages`` source roots for ``golem serve`` watching."""
+        return [p for p in _resolve_api_package_roots(config) if p.is_dir()]
+
+    @hookimpl
+    def golem_external_inputs(self, config: GolemConfig) -> list[Path]:
+        """Return Python source files for configured ``api_packages`` for unified staleness tracking."""
+        return _collect_external_py_inputs(config)
+
+    @hookimpl
+    def on_asg_created(
+        self,
+        asg: Node,
+        doc_path: Path | None = None,
+        cache: BuildCache | None = None,
+        strict: bool = False,
+    ) -> Node:
+        """ASG transform hook: splices golem.apidoc block macros and sets fallback API titles."""
+        if not isinstance(asg, Node):
+            return asg
+        build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
+        transformed = ApidocMacroTransformer(
+            search_paths=build_search_paths,
+            cache=cache,
+            strict=strict,
+            max_resolve_depth=self._max_resolve_depth,
+            config=self._active_config,
+            api_cache=self._api_cache,
+            module_file_cache=self._module_file_cache,
+            intersphinx_cache=self._intersphinx_cache,
+        ).transform(asg, doc_path=doc_path)
+        if isinstance(transformed, Document) and not transformed.document_title and doc_path is not None:
+            module_name = _api_module_name_from_doc_path(doc_path, self._active_config)
+            if module_name:
+                title_node = Title(inlines=[Text(module_name)])
+                if transformed.header is None:
+                    transformed.header = Header(title=title_node)
                 else:
-                    index_content += f"* link:{pkg_rel}.html[{pkg}]\n"
-            generated["index.adoc"] = index_content
+                    transformed.header.title = title_node
+        return transformed
 
-        click.echo(f"Generating API documentation for: {', '.join(packages_to_build)} -> {dest_dir}")
-        for rel_file, content in generated.items():
-            dest = dest_dir / rel_file
-            if rel_file.endswith("/index.adoc"):
-                stale_sibling = dest_dir / f"{rel_file[:-11]}.adoc"
-                if stale_sibling.exists():
-                    try:
-                        stale_sibling.unlink()
-                    except Exception as e:
-                        click.echo(f"Warning: Failed to remove stale sibling {stale_sibling}: {e}")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if not dest.exists() or dest.read_text(encoding="utf-8") != content:
-                dest.write_text(content, encoding="utf-8")
-        _prune_stale_apidoc_stubs(dest_dir, packages_to_build, generated)
-        click.echo(f"Successfully generated {len(generated)} API documentation file(s).")
+    @hookimpl
+    def golem_mark_stale(
+        self,
+        changed_files: list[Path],
+        cache_metadata: dict[str, dict[str, Any]],
+    ) -> list[Path]:
+        """Regenerate API stub ``.adoc`` files when ``StalenessTracker`` detects changed ``.py`` inputs."""
+        _ = cache_metadata
+        if self._active_config is None or not getattr(self._active_config, "api_packages", None):
+            return []
+        if not any(Path(p).suffix == ".py" for p in changed_files):
+            return []
+        try:
+            return _generate_apidoc_stubs(self._active_config, intersphinx_cache=self._intersphinx_cache)
+        except Exception as e:
+            logger.warning("Failed to refresh API documentation during staleness check: %s", e)
+            if getattr(self._active_config, "strict", False):
+                raise
+            return []
+
+    @hookimpl
+    def on_build_start(self, config: GolemConfig) -> None:
+        """Generate API documentation before compilation begins when stubs or cache are missing.
+
+        Runs when `config.api_packages` is set.
+        Writes AsciiDoc source files into `config.content_dir / config.api_output_dir`
+        (defaults to `content_dir/api`) using the :class:`AsciiDocApi` generation pipeline.
+        When `config.api_packages` is empty or `None`, this hook is a no-op.
+        On warm builds where stubs and the build cache already exist, stub freshness is
+        delegated to `StalenessTracker` via `golem_external_inputs` and `golem_mark_stale`.
+
+        On failure, logs a warning and continues unless `config.strict` is `True`,
+        in which case the original exception propagates and the build is halted.
+
+        [parameters]
+        `config` (GolemConfig):: The active site configuration for this build.
+
+        [raises]
+        `Exception`:: Re-raised verbatim when `config.strict` is `True` and API
+            doc generation fails. Swallowed with a warning when `config.strict` is `False`.
+        """
+        self._active_config = config
+        self._max_resolve_depth = getattr(config, "max_resolve_depth", None)
+        self._api_cache.clear()
+        self._module_file_cache.clear()
+        self._intersphinx_cache.clear()
+        clear_griffe_cache()
+        if getattr(config, "api_packages", None):
+            try:
+                dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
+                cache_file = Path(config.content_dir).parent / ".golem" / "cache.json"
+                if (dest_dir / "index.adoc").exists() and cache_file.exists():
+                    return
+                _generate_apidoc_stubs(config, intersphinx_cache=self._intersphinx_cache)
+            except Exception as e:
+                logger.warning("Failed to generate API documentation during build: %s", e)
+                if getattr(config, "strict", False):
+                    raise
+
+    @hookimpl
+    def on_build_finish(self, config: GolemConfig, result: Any) -> None:
+        """Emit ``<output_dir>/objects.inv`` for downstream intersphinx consumers."""
+        _ = result
+        api_packages = getattr(config, "api_packages", None)
+        if not api_packages:
+            return
+        output_path = Path(config.output_dir) / "objects.inv"
+        if output_path.exists():
+            inv_mtime = output_path.stat().st_mtime_ns
+            py_files = _collect_external_py_inputs(config)
+            if py_files and all(p.stat().st_mtime_ns <= inv_mtime for p in py_files if p.exists()):
+                return
+        from .core.intersphinx import write_objects_inv
+
+        entries = _collect_inventory_entries(config)
+        if not entries:
+            return
+        project = getattr(config, "site_title", "") or api_packages[0]
+        version = getattr(config, "version", "") or "0.0.0"
+        write_objects_inv(
+            entries,
+            project=project,
+            version=version,
+            output_path=output_path,
+        )
+
+    @hookimpl
+    def golem_add_subcommands(self, cli: click.Group) -> None:
+        """Register the 'apidoc' subcommand with the Golem CLI."""
+
+        @cli.command("apidoc")
+        @click.argument("package", required=False)
+        @click.option("--output", "-o", default=None, help="Output directory for generated .adoc files")
+        @click.option("--docstring-style", "-s", default="auto", help="Docstring style (google, numpy, sphinx, auto)")
+        def apidoc_command(
+            package: str | None = None,
+            output: str | None = None,
+            docstring_style: str = "auto",
+        ) -> None:
+            """Generate AsciiDoc API reference documentation for Python packages."""
+            from golem.config import find_default_config_path, load_config
+
+            config = load_config(find_default_config_path())
+            packages_to_build: list[str] = []
+            if package:
+                packages_to_build.append(package)
+            elif config.api_packages:
+                packages_to_build.extend(config.api_packages)
+
+            if not packages_to_build:
+                click.echo("No package specified and no api_packages configured in golem.toml/pyproject.toml.")
+                return
+
+            dest_dir = Path(output) if output else Path(config.content_dir) / config.api_output_dir
+
+            build_search_paths = [Path.cwd(), Path("src")] + [Path(p) for p in sys.path if p]
+            api = AsciiDocApi(
+                search_paths=build_search_paths,
+                options=ApiGenOptions(
+                    docstring_style=docstring_style or config.api_docstring_style,
+                    source_drawers_in_sidebars=getattr(config, "api_source_drawers_in_sidebars", False),
+                    max_resolve_depth=getattr(config, "max_resolve_depth", None),
+                ),
+                loader=get_shared_griffe_loader(search_paths=build_search_paths),
+            )
+            api.intersphinx_inventory.update(_ensure_intersphinx_loaded(config))
+
+            generated: dict[str, str] = {}
+            for pkg in packages_to_build:
+                generated.update(api.generate_package_docs(pkg, format="macro"))
+
+            if generated and "index.adoc" not in generated:
+                index_content = "= API Reference\n:nav_title: API\n\nAPI reference documentation:\n\n"
+                for pkg in sorted(packages_to_build):
+                    pkg_rel = pkg.replace(".", "/")
+                    if f"{pkg_rel}/index.adoc" in generated:
+                        index_content += f"* link:{pkg_rel}/[{pkg}]\n"
+                    else:
+                        index_content += f"* link:{pkg_rel}.html[{pkg}]\n"
+                generated["index.adoc"] = index_content
+
+            click.echo(f"Generating API documentation for: {', '.join(packages_to_build)} -> {dest_dir}")
+            for rel_file, content in generated.items():
+                dest = dest_dir / rel_file
+                if rel_file.endswith("/index.adoc"):
+                    stale_sibling = dest_dir / f"{rel_file[:-11]}.adoc"
+                    if stale_sibling.exists():
+                        try:
+                            stale_sibling.unlink()
+                        except Exception as e:
+                            click.echo(f"Warning: Failed to remove stale sibling {stale_sibling}: {e}")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not dest.exists() or dest.read_text(encoding="utf-8") != content:
+                    dest.write_text(content, encoding="utf-8")
+            _prune_stale_apidoc_stubs(dest_dir, packages_to_build, generated)
+            click.echo(f"Successfully generated {len(generated)} API documentation file(s).")

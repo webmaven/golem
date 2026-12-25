@@ -338,8 +338,10 @@ def test_e2e_cooperative_plugins(tmp_path: Path, sample_package: dict[str, Any])
     )
 
     # 1. Verify plugin manager registers both plugins
+    from golem.plugins.apidoc import ApidocPlugin
+
     pm = get_plugin_manager(config)
-    assert pm.is_registered(sys.modules["golem.plugins.apidoc"])
+    assert any(isinstance(p, ApidocPlugin) for p in pm.get_plugins())
     assert pm.is_registered(sys.modules["golem.plugins.doctest"])
 
     # 2. Verify subcommands are registered in CLI

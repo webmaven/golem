@@ -597,15 +597,24 @@ def test_engine_passes_template_search_paths_to_render_body(tmp_path, monkeypatc
 
     orig_render_body = golem.engine.render_body
 
-    def mock_render_body(asg, search_paths=None, plugin_search_paths=None):
+    captured_validate_templates: list[bool] = []
+
+    def mock_render_body(asg, search_paths=None, plugin_search_paths=None, *, validate_templates=True):
         captured_search_paths.append(search_paths)
-        return orig_render_body(asg, search_paths=search_paths, plugin_search_paths=plugin_search_paths)
+        captured_validate_templates.append(validate_templates)
+        return orig_render_body(
+            asg,
+            search_paths=search_paths,
+            plugin_search_paths=plugin_search_paths,
+            validate_templates=validate_templates,
+        )
 
     monkeypatch.setattr(golem.engine, "render_body", mock_render_body)
 
     engine.build_site()
 
     assert len(captured_search_paths) == 1
+    assert captured_validate_templates == [False]
     assert captured_search_paths[0] is not None
     # Check that custom_tpl is in the search paths
     search_path_strs = [str(p) for p in captured_search_paths[0]]
@@ -1978,19 +1987,19 @@ def test_api_module_name_from_doc_path_uses_module_name(tmp_path: Path) -> None:
     assert _api_module_name_from_doc_path(content_dir / "guides" / "custom-page.adoc", config) == ""
 
 
-def test_extract_page_title_prefers_module_name_for_api_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_extract_page_title_prefers_module_name_for_api_pages(tmp_path: Path) -> None:
     """Regression: apidoc on_asg_created assigns module name title before BuildEngine extracts it."""
     from asciidoctrine.nodes import Document
-    from golem.plugins import apidoc as apidoc_mod
+    from golem.plugins.apidoc import ApidocPlugin
 
     content_dir = tmp_path / "content"
     content_dir.mkdir()
     config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
     engine = BuildEngine(config)
-    monkeypatch.setattr(apidoc_mod, "_active_config", config)
+    plugin = ApidocPlugin.from_config(config)
 
     doc_path = content_dir / "api" / "golem" / "engine.adoc"
-    asg = apidoc_mod.on_asg_created(Document(blocks=[]), doc_path=doc_path)
+    asg = plugin.on_asg_created(Document(blocks=[]), doc_path=doc_path)
     title = engine._extract_page_title(asg, doc_path)
     assert title == "engine"
 
@@ -2199,3 +2208,82 @@ def test_engine_check_ignores_missing_files(tmp_path):
     diagnostics = engine.check(files=[doc, missing_doc])
     assert len(diagnostics) == 0
     assert len(engine.diagnostics) == 0
+
+
+def test_on_check_document_observes_resolved_section_ids_and_html_xrefs(tmp_path: Path) -> None:
+    """Section IDs and .html xrefs are resolved in BuildEngine before on_check_document runs."""
+    from asciidoctrine.nodes import Ref, Section
+    from golem.plugins import hookimpl
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text(
+        "= Home\n\n== Intro Section\n\nSee xref:guide.adoc#details[Guide].\n",
+        encoding="utf-8",
+    )
+    (content_dir / "guide.adoc").write_text("= Guide\n\n== Details\n\nInfo.\n", encoding="utf-8")
+
+    observed: list[tuple[str, list[str | None], list[str]]] = []
+
+    class InspectorPlugin:
+        @hookimpl
+        def on_check_document(self, asg, doc_path: Path, config: GolemConfig):
+            sec_ids = [sec.id for sec in asg.find_all(Section)]
+            xref_targets = [r.target for r in asg.find_all(Ref) if r.variant == "xref"]
+            observed.append((doc_path.name, sec_ids, xref_targets))
+            return []
+
+    config = GolemConfig(content_dir=str(content_dir), output_dir=str(tmp_path / "dist"))
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+    engine.pm.register(InspectorPlugin(), name="inspector")
+
+    engine.check()
+    index_check = [item for item in observed if item[0] == "index.adoc"]
+    assert index_check == [("index.adoc", ["intro-section"], ["guide.html#details"])]
+
+    observed.clear()
+    build_engine = BuildEngine(config, cache_file=tmp_path / "build_cache.json")
+    build_engine.pm.register(InspectorPlugin(), name="inspector")
+    build_engine.build_site()
+    index_build = [item for item in observed if item[0] == "index.adoc"]
+    assert index_build == [("index.adoc", ["intro-section"], ["guide.html#details"])]
+
+
+def test_build_site_and_check_audit_template_paths_once_per_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """build_site(), partial builds, and check() audit template search paths exactly once per run."""
+    import asciidoctype
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    for i in range(3):
+        (content_dir / f"page{i}.adoc").write_text(f"= Page {i}\n\nHello {i}.\n", encoding="utf-8")
+
+    tpl_dir = tmp_path / "tpls"
+    tpl_dir.mkdir()
+    (tpl_dir / "paragraph.html").write_text("<p>${node.plain_text}</p>", encoding="utf-8")
+
+    audit_calls: list[object] = []
+    orig_audit = asciidoctype.audit_search_paths
+
+    def _spy_audit(*args: object, **kwargs: object):
+        audit_calls.append((args, kwargs))
+        return orig_audit(*args, **kwargs)
+
+    monkeypatch.setattr(asciidoctype, "audit_search_paths", _spy_audit)
+    monkeypatch.setattr(asciidoctype.renderer, "audit_search_paths", _spy_audit)
+
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(tmp_path / "dist"),
+        templates_dir=str(tpl_dir),
+    )
+    engine = BuildEngine(config, cache_file=tmp_path / "cache.json")
+
+    engine.build_site()
+    assert len(audit_calls) == 1
+
+    engine.build_site(partial_targets=[content_dir / "page0.adoc"])
+    assert len(audit_calls) == 2
+
+    engine.check()
+    assert len(audit_calls) == 3

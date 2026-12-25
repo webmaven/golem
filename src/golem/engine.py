@@ -68,6 +68,8 @@ from golem.plugins import (
 )
 from golem.renderer import (
     GolemRenderer,
+    _ensure_section_ids,
+    _rewrite_adoc_xrefs,
     collect_node_types,
     generate_toc_html,
     render_body,
@@ -431,8 +433,6 @@ class BuildEngine:
         if self._workspace_catalog is None:
             self._init_build_resolution_context()
 
-        search_paths, plugin_search_paths = self._collect_template_search_paths()
-        self._audit_template_paths([*search_paths, *plugin_search_paths])
         try:
             current_file_id = doc_path.resolve().relative_to(self.content_dir).as_posix()
         except ValueError:
@@ -484,12 +484,15 @@ class BuildEngine:
                     asg = result
         if len(_asg_modifiers) > 1:
             logging.warning(
-                "[Plugin] Multiple plugins modified asg in on_ast_resolved for %s: %s. "
+                "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "
                 "The final result depends on their order in config.plugins. "
                 "Consider whether your transforms are additive.",
                 doc_path.name,
                 _asg_modifiers,
             )
+
+        _ensure_section_ids(asg)
+        _rewrite_adoc_xrefs(asg)
 
         from golem.views import check_listing_views
 
@@ -763,11 +766,12 @@ class BuildEngine:
 
                 page_node_types = collect_node_types(asg)
 
-                # 3. Render body using Golem's ASG visitor
+                # 3. Render body using Golem's ASG visitor (templates already audited once per build)
                 body_content = render_body(
                     asg,
                     search_paths=search_paths,
                     plugin_search_paths=plugin_search_paths,
+                    validate_templates=False,
                 )
 
                 # Extract title for layout framing from typed Document node

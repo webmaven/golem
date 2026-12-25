@@ -19,20 +19,21 @@ def _include_apidoc_templates(monkeypatch: pytest.MonkeyPatch) -> None:
 
     orig_render_body = _r.render_body
 
-    def _wrapped(asg_root: Any, search_paths: Any = None, highlighter: Any = None) -> str:
+    def _wrapped(asg_root: Any, search_paths: Any = None, highlighter: Any = None, **kwargs: Any) -> str:
         if search_paths is None:
             search_paths = [_TEMPLATES_DIR, _r.DEFAULT_TEMPLATES_DIR]
-        return orig_render_body(asg_root, search_paths=search_paths, highlighter=highlighter)
+        return orig_render_body(asg_root, search_paths=search_paths, highlighter=highlighter, **kwargs)
 
     monkeypatch.setattr(_r, "render_body", _wrapped)
 
 
 def test_apidoc_plugin_registration():
-    from golem.plugins import apidoc
+    from golem.plugins.apidoc import ApidocPlugin
 
+    plugin = ApidocPlugin()
     pm = get_plugin_manager()
-    pm.register(apidoc)
-    assert pm.is_registered(apidoc)
+    pm.register(plugin)
+    assert pm.is_registered(plugin)
 
 
 def test_ast_level_apidoc_splicing_with_typed_nodes(tmp_path):
@@ -77,7 +78,7 @@ Concluding text.
 """
         ast = parse_ast(raw_doc)
         asg = SemanticResolver().resolve(ast)
-        transformed = apidoc.on_asg_created(asg=asg)
+        transformed = apidoc.ApidocPlugin().on_asg_created(asg=asg)
         assert isinstance(transformed, Node)
 
         # Verify no golem.apidoc block remains and section is spliced
@@ -740,7 +741,7 @@ def test_apidoc_template_directory_registered():
     from pathlib import Path
     import golem.plugins.apidoc
 
-    dirs = golem.plugins.apidoc.golem_template_dirs(GolemConfig())
+    dirs = golem.plugins.apidoc.ApidocPlugin().golem_template_dirs(GolemConfig())
     apidoc_tpl_dir = Path(golem.plugins.apidoc.__file__).parent / "templates" / "html5"
     assert apidoc_tpl_dir.resolve() in [p.resolve() for p in dirs]
 
@@ -1009,7 +1010,7 @@ And more content.
         asg = resolver.resolve(ast)
 
         # Apply on_asg_created hook
-        asg = apidoc.on_asg_created(asg=asg)
+        asg = apidoc.ApidocPlugin().on_asg_created(asg=asg)
 
         # Render HTML from modified ASG
         html = render_body(asg)
@@ -1055,7 +1056,7 @@ def test_fn() -> None:
             resolver = SemanticResolver()
             asg = resolver.resolve(ast)
 
-            asg = apidoc.on_asg_created(asg=asg)
+            asg = apidoc.ApidocPlugin().on_asg_created(asg=asg)
             html = render_body(asg)
             assert "golem.apidoc" not in html
             assert "test_fn" in html
@@ -1074,7 +1075,7 @@ def test_on_asg_created_missing_symbol_graceful():
     resolver = SemanticResolver()
     asg = resolver.resolve(ast)
 
-    asg = apidoc.on_asg_created(asg=asg)
+    asg = apidoc.ApidocPlugin().on_asg_created(asg=asg)
     html = render_body(asg)
     assert "golem.apidoc" not in html
     assert "nonexistent_pkg_123.fake_func" in html
@@ -1125,7 +1126,7 @@ Section two text.
         asg = resolver.resolve(ast)
 
         # Apply on_asg_created
-        asg = apidoc.on_asg_created(asg=asg)
+        asg = apidoc.ApidocPlugin().on_asg_created(asg=asg)
 
         html = render_body(asg)
         assert "Initial overview text." in html
@@ -1176,7 +1177,7 @@ golem.apidoc::offset_pkg.helper[heading_level_offset=1]
         resolver = SemanticResolver()
         asg = resolver.resolve(ast)
 
-        asg = apidoc.on_asg_created(asg=asg)
+        asg = apidoc.ApidocPlugin().on_asg_created(asg=asg)
         html = render_body(asg)
         assert "helper" in html
         # With heading_level_offset=1, function renders as h3 instead of h2
@@ -1203,7 +1204,7 @@ def test_on_asg_created_splices_block_macro(monkeypatch):
     raw = "= Document\n\ngolem.apidoc::some.pkg[]\n"
     ast = asciidoctrine.parse_ast(raw)
     asg = SemanticResolver().resolve(ast)
-    result = apidoc.on_asg_created(asg)
+    result = apidoc.ApidocPlugin().on_asg_created(asg)
     assert result.blocks == fake_nodes
 
 
@@ -1222,7 +1223,7 @@ def test_on_asg_created_preserves_surrounding_blocks(monkeypatch):
     raw = "= Document\n\nBefore\n\ngolem.apidoc::some.pkg[]\n\nAfter\n"
     ast = asciidoctrine.parse_ast(raw)
     asg = SemanticResolver().resolve(ast)
-    result = apidoc.on_asg_created(asg)
+    result = apidoc.ApidocPlugin().on_asg_created(asg)
     assert len(result.blocks) == 3
     assert result.blocks[0].inlines[0].value == "Before"
     assert result.blocks[1] == fake_nodes[0]
@@ -1238,7 +1239,7 @@ def test_on_asg_created_noop_without_macros():
     ast = asciidoctrine.parse_ast(raw)
     asg = SemanticResolver().resolve(ast)
     orig_block_count = len(asg.blocks)
-    result = apidoc.on_asg_created(asg)
+    result = apidoc.ApidocPlugin().on_asg_created(asg)
     assert len(result.blocks) == orig_block_count
     assert result.blocks[0].inlines[0].value == "Hello world"
 
@@ -1258,7 +1259,7 @@ def test_on_asg_created_nested_section_splicing(monkeypatch):
     raw = "= Document\n\n== Section Header\n\ngolem.apidoc::nested.pkg[]\n"
     ast = asciidoctrine.parse_ast(raw)
     asg = SemanticResolver().resolve(ast)
-    result = apidoc.on_asg_created(asg)
+    result = apidoc.ApidocPlugin().on_asg_created(asg)
     section = result.blocks[0]
     assert section.name == "section"
     assert len(section.blocks) == 1
@@ -1285,7 +1286,7 @@ def cli_action() -> str:
     def cli():
         pass
 
-    apidoc.golem_add_subcommands(cli)
+    apidoc.ApidocPlugin().golem_add_subcommands(cli)
 
     runner = CliRunner()
     import sys
@@ -1418,7 +1419,7 @@ And \\golem.apidoc::escaped[] is escaped.
     resolver = SemanticResolver()
     asg = resolver.resolve(ast)
 
-    asg = apidoc.on_asg_created(asg=asg)
+    asg = apidoc.ApidocPlugin().on_asg_created(asg=asg)
     html = render_body(asg)
 
     # Inline backticks preserved
@@ -1536,7 +1537,7 @@ golem.apidoc::asg_typed_pkg.process_data[]
 """
         ast = asciidoctrine.parse_ast(raw_doc)
         asg = SemanticResolver().resolve(ast)
-        spliced_asg = apidoc.on_asg_created(asg=asg)
+        spliced_asg = apidoc.ApidocPlugin().on_asg_created(asg=asg)
         html = render_body(spliced_asg)
         assert "process_data" in html
         assert "dict[str, int]" in html
@@ -1587,22 +1588,23 @@ Args:
 
 
 def test_on_build_start_is_registered_hookimpl():
-    """Verify on_build_start is defined and registered as a hookimpl in the apidoc plugin."""
-    from golem.plugins import apidoc, get_plugin_manager
+    """Verify on_build_start is defined and registered as a hookimpl on ApidocPlugin."""
+    from golem.plugins import get_plugin_manager
+    from golem.plugins.apidoc import ApidocPlugin
 
-    assert hasattr(apidoc, "on_build_start")
+    plugin = ApidocPlugin()
+    assert hasattr(plugin, "on_build_start")
     pm = get_plugin_manager()
-    pm.register(apidoc)
+    pm.register(plugin)
     hookimpls = pm.hook.on_build_start.get_hookimpls()
-    apidoc_impls = [h for h in hookimpls if h.plugin is apidoc]
+    apidoc_impls = [h for h in hookimpls if h.plugin is plugin]
     assert len(apidoc_impls) == 1
-    assert apidoc_impls[0].function == apidoc.on_build_start
+    assert apidoc_impls[0].function == plugin.on_build_start
 
 
 def test_on_build_start_generates_api_docs_when_configured(tmp_path, monkeypatch):
     """Verify calling on_build_start with api_packages invokes the canonical AsciiDocApi generation."""
-    from golem.plugins import apidoc
-    from golem.plugins.apidoc import AsciiDocApi
+    from golem.plugins.apidoc import ApidocPlugin, AsciiDocApi
 
     calls = []
 
@@ -1619,7 +1621,7 @@ def test_on_build_start_generates_api_docs_when_configured(tmp_path, monkeypatch
         api_docstring_style="sphinx",
     )
 
-    apidoc.on_build_start(config)
+    ApidocPlugin().on_build_start(config)
 
     assert len(calls) == 2
     assert [c["package_name"] for c in calls] == ["mypackage", "otherpackage"]
@@ -1628,8 +1630,7 @@ def test_on_build_start_generates_api_docs_when_configured(tmp_path, monkeypatch
 
 def test_on_build_start_noop_when_api_packages_unset_or_empty(tmp_path, monkeypatch):
     """Verify calling on_build_start does nothing if api_packages is None or empty."""
-    from golem.plugins import apidoc
-    from golem.plugins.apidoc import AsciiDocApi
+    from golem.plugins.apidoc import ApidocPlugin, AsciiDocApi
 
     calls = []
 
@@ -1639,9 +1640,10 @@ def test_on_build_start_noop_when_api_packages_unset_or_empty(tmp_path, monkeypa
 
     monkeypatch.setattr(AsciiDocApi, "generate_package_docs", mock_generate_package_docs)
 
+    plugin = ApidocPlugin()
     # When empty list
     config_empty = GolemConfig(content_dir=str(tmp_path / "docs"), api_packages=[])
-    apidoc.on_build_start(config_empty)
+    plugin.on_build_start(config_empty)
     assert len(calls) == 0
 
     # When None
@@ -1649,7 +1651,7 @@ def test_on_build_start_noop_when_api_packages_unset_or_empty(tmp_path, monkeypa
         content_dir = str(tmp_path / "docs")
         api_packages = None
 
-    apidoc.on_build_start(ConfigNone())
+    plugin.on_build_start(ConfigNone())
     assert len(calls) == 0
 
 
@@ -1657,15 +1659,14 @@ def test_on_build_start_error_handling(tmp_path, monkeypatch, caplog):
     """Verify on_build_start error handling in non-strict and strict modes."""
     import logging
     import pytest
-    from golem.plugins import apidoc
+    from golem.plugins.apidoc import ApidocPlugin, AsciiDocApi
 
     def failing_generate_package_docs(self, package_name, format="macro"):
         raise RuntimeError("Generation failed boom")
 
-    from golem.plugins.apidoc import AsciiDocApi
-
     monkeypatch.setattr(AsciiDocApi, "generate_package_docs", failing_generate_package_docs)
 
+    plugin = ApidocPlugin()
     # Non-strict mode: logs warning, does not raise
     config_lenient = GolemConfig(
         content_dir=str(tmp_path / "docs"),
@@ -1673,7 +1674,7 @@ def test_on_build_start_error_handling(tmp_path, monkeypatch, caplog):
         strict=False,
     )
     with caplog.at_level(logging.WARNING, logger="golem.plugins.apidoc"):
-        apidoc.on_build_start(config_lenient)
+        plugin.on_build_start(config_lenient)
     assert "Failed to generate API documentation during build: Generation failed boom" in caplog.text
 
     # Strict mode: re-raises original exception
@@ -1683,7 +1684,7 @@ def test_on_build_start_error_handling(tmp_path, monkeypatch, caplog):
         strict=True,
     )
     with pytest.raises(RuntimeError, match="Generation failed boom"):
-        apidoc.on_build_start(config_strict)
+        plugin.on_build_start(config_strict)
 
 
 def test_build_engine_integration_api_packages(tmp_path):
@@ -1833,7 +1834,7 @@ def process_data(data: list[str]) -> dict:
         raw_doc = "= Sidebar Test\n\ngolem.apidoc::sidebar_pkg.process_data[depth=all]\n"
         ast = parse_ast(raw_doc)
         asg = SemanticResolver().resolve(ast)
-        html = render_body(apidoc.on_asg_created(asg=asg))
+        html = render_body(apidoc.ApidocPlugin().on_asg_created(asg=asg))
 
         assert 'class="sidebarblock sidebar-track"' in html, html
         # The sidebars must sit beside the prose in the doc-grid two-column layout,
@@ -2395,7 +2396,7 @@ def test_invsphinx_hint_unknown_error_returns_generic_failure_message():
 def test_on_asg_created_returns_non_node_unchanged():
     from golem.plugins import apidoc
 
-    assert apidoc.on_asg_created(asg="not-a-node") == "not-a-node"
+    assert apidoc.ApidocPlugin().on_asg_created(asg="not-a-node") == "not-a-node"
 
 
 def test_generic_visit_unescapes_escaped_macro_node(monkeypatch):
@@ -2486,7 +2487,7 @@ def test_apidoc_cli_subcommand_no_package_and_no_config(tmp_path, monkeypatch):
     def cli():
         pass
 
-    apidoc.golem_add_subcommands(cli)
+    apidoc.ApidocPlugin().golem_add_subcommands(cli)
     runner = CliRunner()
     monkeypatch.setattr(
         "golem.config.load_config",
@@ -2515,7 +2516,7 @@ def test_apidoc_cli_subcommand_uses_configured_packages(tmp_path, monkeypatch):
     def cli():
         pass
 
-    apidoc.golem_add_subcommands(cli)
+    apidoc.ApidocPlugin().golem_add_subcommands(cli)
     runner = CliRunner()
     monkeypatch.setattr(
         "golem.config.load_config",
@@ -2994,19 +2995,20 @@ def test_apidoc_on_build_start_clears_griffe_cache_for_fresh_edits(tmp_path):
 
     raw_doc = "= Fresh Cache Test\n\ngolem.apidoc::fresh_pkg.mod[depth=all]\n"
     cfg = GolemConfig(content_dir=str(tmp_path), output_dir=str(tmp_path / "dist"))
+    plugin = apidoc.ApidocPlugin.from_config(cfg)
 
     sys.path.insert(0, str(tmp_path))
     try:
-        apidoc.on_build_start(cfg)
+        plugin.on_build_start(cfg)
         asg1 = SemanticResolver().resolve(parse_ast(raw_doc))
-        html1 = render_body(apidoc.on_asg_created(asg=asg1))
+        html1 = render_body(plugin.on_asg_created(asg=asg1))
         assert "First version docstring." in html1
 
         mod_file.write_text('"""Second version docstring."""\n', encoding="utf-8")
 
-        apidoc.on_build_start(cfg)
+        plugin.on_build_start(cfg)
         asg2 = SemanticResolver().resolve(parse_ast(raw_doc))
-        html2 = render_body(apidoc.on_asg_created(asg=asg2))
+        html2 = render_body(plugin.on_asg_created(asg=asg2))
         assert "Second version docstring." in html2
         assert "First version docstring." not in html2
     finally:
@@ -3042,7 +3044,7 @@ def test_apidoc_unified_staleness_and_no_stubs_up_to_date(tmp_path, monkeypatch)
 
     sys.path.insert(0, str(tmp_path))
     try:
-        ext_inputs = [p.resolve() for p in apidoc.golem_external_inputs(config)]
+        ext_inputs = [p.resolve() for p in apidoc.ApidocPlugin().golem_external_inputs(config)]
         assert mod_file.resolve() in ext_inputs
 
         # 1. Cold build generates stubs and HTML
@@ -3116,3 +3118,107 @@ def test_apidoc_deleted_py_module_purges_stub_html_and_cache_on_same_build(tmp_p
         if str(tmp_path) in sys.path:
             sys.path.remove(str(tmp_path))
         apidoc.clear_griffe_cache()
+
+
+def test_apidoc_plugin_instances_isolate_config_and_intersphinx_across_engines(tmp_path):
+    """Distinct BuildEngine instances get isolated ApidocPlugin state with no module-level globals."""
+    import sys
+    from golem.plugins import apidoc as apidoc_mod
+    from golem.plugins.apidoc.core.intersphinx import write_objects_inv
+
+    assert not hasattr(apidoc_mod, "_active_config")
+    assert not hasattr(apidoc_mod, "_configured_max_resolve_depth")
+
+    inv_a = tmp_path / "site_a" / "shared" / "objects.inv"
+    inv_a.parent.mkdir(parents=True)
+    write_objects_inv(
+        [("extalpha.Token", "py:class", "api/token.html#extalpha.Token", "-")],
+        project="ExtAlpha",
+        version="1.0",
+        output_path=inv_a,
+    )
+    # Site B uses the exact same relative local_path ("shared/objects.inv") under its own root
+    # with a distinct URI to verify intersphinx caching is isolated per project root & plugin instance.
+    inv_b = tmp_path / "site_b" / "shared" / "objects.inv"
+    inv_b.parent.mkdir(parents=True)
+    write_objects_inv(
+        [("extalpha.Token", "py:class", "api/other_token.html#extalpha.Token", "-")],
+        project="ExtBeta",
+        version="1.0",
+        output_path=inv_b,
+    )
+
+    src_root = tmp_path / "src"
+    pkg_dir = src_root / "isopkg"
+    pkg_dir.mkdir(parents=True)
+    (pkg_dir / "__init__.py").write_text(
+        '"""Isolation package."""\n\n'
+        "from extalpha import Token\n\n"
+        "def consume(tok: Token) -> Token:\n"
+        '    """Consume a token."""\n'
+        "    return tok\n",
+        encoding="utf-8",
+    )
+
+    docs_a = tmp_path / "site_a" / "docs"
+    docs_a.mkdir(parents=True)
+    (docs_a / "index.adoc").write_text("= Site A\n\nHello A.\n", encoding="utf-8")
+    dist_a = tmp_path / "site_a" / "dist"
+
+    docs_b = tmp_path / "site_b" / "docs"
+    docs_b.mkdir(parents=True)
+    (docs_b / "index.adoc").write_text("= Site B\n\nHello B.\n", encoding="utf-8")
+    dist_b = tmp_path / "site_b" / "dist"
+
+    cfg_a = GolemConfig(
+        content_dir=str(docs_a),
+        output_dir=str(dist_a),
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["isopkg"],
+        max_resolve_depth=0,
+        intersphinx_mapping={"extalpha": ("https://example.com/extalpha/", "shared/objects.inv")},
+    )
+    cfg_b = GolemConfig(
+        content_dir=str(docs_b),
+        output_dir=str(dist_b),
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["isopkg"],
+        max_resolve_depth=2,
+        intersphinx_mapping={"extalpha": ("https://example.com/extalpha/", "shared/objects.inv")},
+    )
+
+    sys.path.insert(0, str(src_root))
+    try:
+        engine_a = BuildEngine(cfg_a, cache_file=tmp_path / "site_a" / "cache.json")
+        engine_b = BuildEngine(cfg_b, cache_file=tmp_path / "site_b" / "cache.json")
+
+        plugins_a = [p for p in engine_a.pm.get_plugins() if type(p).__name__ == "ApidocPlugin"]
+        plugins_b = [p for p in engine_b.pm.get_plugins() if type(p).__name__ == "ApidocPlugin"]
+        assert len(plugins_a) == 1
+        assert len(plugins_b) == 1
+        assert plugins_a[0] is not plugins_b[0]
+
+        engine_a.build_site()
+        engine_b.build_site()
+
+        assert plugins_a[0]._max_resolve_depth == 0
+        assert plugins_b[0]._max_resolve_depth == 2
+        assert plugins_a[0]._active_config is cfg_a
+        assert plugins_b[0]._active_config is cfg_b
+
+        html_a = (dist_a / "api" / "isopkg.html").read_text(encoding="utf-8")
+        html_b = (dist_b / "api" / "isopkg.html").read_text(encoding="utf-8")
+        assert "https://example.com/extalpha/api/token.html#extalpha.Token" in html_a
+        assert "https://example.com/extalpha/api/other_token.html#extalpha.Token" not in html_a
+        assert "https://example.com/extalpha/api/other_token.html#extalpha.Token" in html_b
+        assert "https://example.com/extalpha/api/token.html#extalpha.Token" not in html_b
+
+        # Re-building site A after site B must still honor site A's intersphinx inventory and depth
+        engine_a.build_site(partial_targets=[docs_a / "api" / "isopkg.adoc"])
+        html_a_rebuilt = (dist_a / "api" / "isopkg.html").read_text(encoding="utf-8")
+        assert "https://example.com/extalpha/api/token.html#extalpha.Token" in html_a_rebuilt
+        assert plugins_a[0]._max_resolve_depth == 0
+    finally:
+        if str(src_root) in sys.path:
+            sys.path.remove(str(src_root))
+        apidoc_mod.clear_griffe_cache()
