@@ -2152,8 +2152,8 @@ def sync(options: dict) -> None:
     === Sync Options
     Tune how the sync runs.
 
-    Args:
-        options: Sync options.
+    [parameters]
+    `options`:: Sync options.
     """
     pass
 ''',
