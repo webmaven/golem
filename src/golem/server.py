@@ -47,6 +47,14 @@ from typing import Any
 
 from golem.diagnostics import Diagnostic, format_diagnostic
 
+__all__ = [
+    "ENGINE_RELOAD_ENV",
+    "LiveReloadServer",
+    "detect_watcher_backend",
+    "discover_engine_watch_dirs",
+    "run_with_engine_reload",
+]
+
 logger = logging.getLogger("golem.server")
 
 ENGINE_RELOAD_ENV = "GOLEM_ENGINE_RELOAD_CHILD"

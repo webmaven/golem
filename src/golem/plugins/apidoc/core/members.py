@@ -12,6 +12,8 @@ from .extractor import clear_griffe_context, lookup_loaded_object, resolve_symbo
 from .nodes import NodesMixin
 from .primitives import _short_description
 
+__all__ = ["MembersMixin"]
+
 
 class MembersMixin(NodesMixin):
     """Collect package members, render the member index, and assemble ASG nodes."""

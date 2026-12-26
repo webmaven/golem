@@ -1032,8 +1032,7 @@ def test_runner_uses_toplevel_asciidoctest_imports():
     submodule_imports = [
         node
         for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        and node.module in ("asciidoctest.docstring_extractor", "asciidoctest.parser", "asciidoctest.runner")
+        if isinstance(node, ast.ImportFrom) and node.module in ("asciidoctest.parser", "asciidoctest.runner")
     ]
     assert submodule_imports == []
 

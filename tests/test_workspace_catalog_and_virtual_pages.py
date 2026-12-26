@@ -1,4 +1,4 @@
-"""Tests for Phase 5 Task 5.2 multi-document hooks and WorkspaceCatalog wiring."""
+"""Tests for WorkspaceCatalog indexing, macro handlers, and VirtualPages."""
 
 from __future__ import annotations
 

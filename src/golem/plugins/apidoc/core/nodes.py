@@ -22,6 +22,8 @@ import griffe
 from .extractor import get_class_members, get_module_members
 from .symbols import SymbolsMixin
 
+__all__ = ["NodesMixin"]
+
 
 logger = logging.getLogger("golem.plugins.apidoc")
 

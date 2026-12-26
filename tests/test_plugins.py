@@ -538,7 +538,7 @@ class FallbackClassPlugin:
     assert plugin.mode == "from_config"
 
 
-def test_golem_specs_p1_contracts(tmp_path):
+def test_golem_specs_hook_contracts(tmp_path):
     """Verify GolemSpecs removes on_pre_parse, wires on_ast_created args, and supports plugin_search_paths."""
     from golem.config import GolemConfig
     from golem.engine import BuildEngine

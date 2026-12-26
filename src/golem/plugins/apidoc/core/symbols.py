@@ -17,6 +17,8 @@ from .primitives import (
     _slugify_name,
 )
 
+__all__ = ["SymbolsMixin"]
+
 
 class SymbolsMixin(SourcesMixin):
     """Classify documented members into glyph kinds and build link maps."""

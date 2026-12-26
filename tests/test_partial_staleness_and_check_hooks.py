@@ -1,4 +1,4 @@
-"""P0 remediation tests for golem (golem#44)."""
+"""Tests for listing UIDs, partial cache invalidation, and check hooks."""
 
 from __future__ import annotations
 

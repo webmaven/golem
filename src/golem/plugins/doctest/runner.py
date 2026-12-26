@@ -14,6 +14,13 @@ from asciidoctest import (
     run_docstrings,
 )
 
+__all__ = [
+    "run_adoc_file",
+    "run_all",
+    "run_docstring_tests",
+    "run_path",
+]
+
 
 def _normalize_mode(mode: str) -> ExecutionMode:
     if mode == "eager":

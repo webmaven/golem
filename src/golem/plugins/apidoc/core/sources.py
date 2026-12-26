@@ -20,6 +20,8 @@ from .primitives import (
     _MAX_COLLAPSED_DOCSTRING_ROWS,
 )
 
+__all__ = ["SourcesMixin"]
+
 _SOURCE_LISTING_ATTRIBUTES: dict[str, Any] = {"style": "source", "language": "python"}
 
 

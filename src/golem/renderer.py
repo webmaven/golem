@@ -6,7 +6,7 @@ Golem's rendering pipeline converts structured `asciidoctrine.nodes.Node` docume
 models into semantic HTML5 markup:
 
 1. Section ID Normalization:: Ensures every section heading possesses a unique,
-   deterministic slug identifier for stable anchor linking (`_ensure_section_ids`).
+   deterministic slug identifier for stable anchor linking (`slugify_id`).
 2. Template Delegation:: Delegates `Node` translation directly to
    `asciidoctype.AsciiDoctypeRenderer`, supporting custom template search paths
    for layout and block component overrides.
@@ -46,6 +46,14 @@ from asciidoctrine import slugify_id as _slugify
 from asciidoctrine.nodes import ExtensionBlock, Node, Ref, Section
 from golem.highlighting import make_highlighter
 from golem.views import extract_listing_views
+
+__all__ = [
+    "DEFAULT_TEMPLATES_DIR",
+    "GolemRenderer",
+    "collect_node_types",
+    "generate_toc_html",
+    "render_body",
+]
 
 
 DEFAULT_TEMPLATES_DIR: Path = Path(__file__).parent / "templates" / "default"

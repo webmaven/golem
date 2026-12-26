@@ -13,7 +13,7 @@ import click
 from golem.model import NodeTransformer, Node
 from golem.plugins import GolemPlugin, hookimpl
 from .core.api import ApiGenOptions, AsciiDocApi
-from .core.extractor import clear_griffe_cache, get_shared_griffe_loader, lookup_loaded_object
+from .core.extractor import clear_griffe_cache, ensure_griffe_context_filter, get_shared_griffe_loader, lookup_loaded_object
 
 
 def _invsphinx_hint(url: str, error: str | None) -> str:
@@ -746,6 +746,7 @@ class ApidocPlugin(GolemPlugin):
         self._module_file_cache.clear()
         self._intersphinx_cache.clear()
         clear_griffe_cache()
+        ensure_griffe_context_filter()
         if getattr(config, "api_packages", None):
             try:
                 dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")

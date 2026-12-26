@@ -4,6 +4,15 @@ import zlib
 from collections.abc import Iterable
 from pathlib import Path
 
+__all__ = [
+    "KIND_TO_SPHINX_ROLE",
+    "fetch_objects_inv",
+    "load_objects_inv",
+    "parse_objects_inv",
+    "parse_objects_inv_file",
+    "write_objects_inv",
+]
+
 
 def parse_objects_inv(data: bytes) -> dict[str, dict[str, str]]:
     """Parse a Sphinx ``objects.inv`` inventory file into a symbol → info map.

@@ -7,6 +7,21 @@ from collections.abc import Sequence
 
 import griffe
 
+__all__ = [
+    "GriffeContextFilter",
+    "clear_griffe_cache",
+    "clear_griffe_context",
+    "create_griffe_loader",
+    "ensure_griffe_context_filter",
+    "get_class_members",
+    "get_module_members",
+    "get_shared_griffe_loader",
+    "is_symbol_visible",
+    "lookup_loaded_object",
+    "resolve_symbol",
+    "set_griffe_context",
+]
+
 
 # ---------------------------------------------------------------------------
 # Griffe warning context tracking
@@ -24,6 +39,7 @@ def set_griffe_context(module_path: str | None = None, object_name: str | None =
     Called before griffe calls so that any warnings griffe emits can be
     annotated with the module/object/line context.
     """
+    ensure_griffe_context_filter()
     _griffe_context.set({"module_path": module_path, "object_name": object_name})
 
 
@@ -48,10 +64,11 @@ class GriffeContextFilter(logging.Filter):
         return True
 
 
-# Install the filter once at import time so all griffe warnings are augmented.
-_griffe_logger = logging.getLogger("griffe")
-if not any(isinstance(f, GriffeContextFilter) for f in _griffe_logger.filters):
-    _griffe_logger.addFilter(GriffeContextFilter())
+def ensure_griffe_context_filter() -> None:
+    """Attach ``GriffeContextFilter`` lazily and idempotently to the ``griffe`` logger."""
+    griffe_logger = logging.getLogger("griffe")
+    if not any(isinstance(f, GriffeContextFilter) for f in griffe_logger.filters):
+        griffe_logger.addFilter(GriffeContextFilter())
 
 
 def create_griffe_loader(
@@ -59,6 +76,7 @@ def create_griffe_loader(
     docstring_parser: griffe.DocstringStyle | griffe.Parser | None = None,
 ) -> griffe.GriffeLoader:
     """Create and configure a GriffeLoader instance with the given search paths."""
+    ensure_griffe_context_filter()
     sp = [str(p) for p in search_paths] if search_paths is not None else None
     return griffe.GriffeLoader(search_paths=sp, docstring_parser=docstring_parser)
 

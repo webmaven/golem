@@ -1895,11 +1895,11 @@ def test_on_build_start_unexpected_exception_lenient_mode(tmp_path: Path, caplog
 
 
 def test_invoke_build_start_hook_no_duplicate_execution_on_error() -> None:
-    """Verify _invoke_pluggy_impl executes hook exactly once even if hook raises ValueError or TypeError."""
+    """Verify _call_hookimpl executes hook exactly once even if hook raises ValueError or TypeError."""
     import pytest
     from golem.engine import BuildEngine
 
-    _invoke_pluggy_impl = BuildEngine._call_hookimpl
+    call_hookimpl = BuildEngine._call_hookimpl
 
     call_count = 0
 
@@ -1916,7 +1916,7 @@ def test_invoke_build_start_hook_no_duplicate_execution_on_error() -> None:
     impl = MockImpl()
 
     with pytest.raises(ValueError, match="Invalid argument value within hook"):
-        _invoke_pluggy_impl(impl, config=config)
+        call_hookimpl(impl, config=config)
 
     assert call_count == 1
 

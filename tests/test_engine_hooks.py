@@ -45,7 +45,7 @@ class FullSignaturePlugin:
 
 
 def test_invoke_doc_hook_direct(tmp_path: Path) -> None:
-    """Unit test for _invoke_pluggy_impl helper supporting both full and partial signatures."""
+    """Unit test for _call_hookimpl helper supporting both full and partial signatures."""
 
     class DummyImpl:
         def __init__(self, fn: Any, argnames: tuple[str, ...]) -> None:

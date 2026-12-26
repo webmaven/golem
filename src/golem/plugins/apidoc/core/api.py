@@ -13,6 +13,11 @@ from .extractor import create_griffe_loader, set_griffe_context, clear_griffe_co
 from .members import MembersMixin
 from .primitives import _nodes_to_adoc
 
+__all__ = [
+    "ApiGenOptions",
+    "AsciiDocApi",
+]
+
 
 def _module_display_title(name: str) -> str:
     """Derive a human-readable title from a Python module or package name."""

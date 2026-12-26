@@ -10,6 +10,11 @@ from chameleon import PageTemplate
 from golem.config import GolemConfig
 from golem.highlighting import PYGMENTS_CSS
 
+__all__ = [
+    "BUILTIN_SKELETON_PATH",
+    "PageCompiler",
+]
+
 BUILTIN_SKELETON_PATH: Path = Path(__file__).parent / "templates" / "default" / "skeleton.pt"
 _CACHED_SKELETON_TEMPLATE: PageTemplate | None = None
 

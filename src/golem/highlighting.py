@@ -33,6 +33,15 @@ from pygments.token import (  # type: ignore[import-untyped]
 )
 from pygments.util import ClassNotFound  # type: ignore[import-untyped]
 
+__all__ = [
+    "FiredClayDarkStyle",
+    "FiredClayStyle",
+    "LANGUAGE_ALIASES",
+    "PYGMENTS_CSS",
+    "get_pygments_css",
+    "make_highlighter",
+]
+
 
 class FiredClayStyle(Style):
     """Light mode syntax highlighting style for Golem (Fired Clay palette)."""

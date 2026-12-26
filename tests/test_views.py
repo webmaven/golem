@@ -56,13 +56,13 @@ def test_extract_listing_views_explicit_renderer() -> None:
     assert "admonitionblock warning" in views[1].content
 
 
-def test_extract_listing_views_explicit_renderer_func() -> None:
-    """Verify extract_listing_views works with explicit renderer_func parameter."""
+def test_extract_listing_views_explicit_html_view() -> None:
+    """Verify extract_listing_views works with explicit renderer parameter for html view."""
     node = Listing(
         inlines=[Text("TIP: Pro tip here.")],
         attributes={"language": "asciidoc", "render": "source,html"},
     )
-    views = extract_listing_views(node, renderer_func=render_body)
+    views = extract_listing_views(node, renderer=render_body)
     assert len(views) == 2
     assert views[0].id == "source"
     assert views[1].id == "html"
@@ -75,7 +75,7 @@ def test_extract_listing_views_fallback_without_renderer() -> None:
         inlines=[Text("NOTE: Fallback test.")],
         attributes={"language": "asciidoc", "render": "source,preview"},
     )
-    views = extract_listing_views(node, renderer=None, renderer_func=None)
+    views = extract_listing_views(node, renderer=None)
     assert len(views) == 2
     assert views[0].id == "source"
     assert views[1].id == "preview"

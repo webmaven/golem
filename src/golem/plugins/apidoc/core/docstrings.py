@@ -40,6 +40,8 @@ from .primitives import (
     DocstringStyle,
 )
 
+__all__ = ["DocstringsMixin"]
+
 
 class DocstringsMixin:
     """Interpret docstrings and emit typed ASG blocks for documented members."""

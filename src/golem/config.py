@@ -36,6 +36,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+__all__ = [
+    "GolemConfig",
+    "find_default_config_path",
+    "load_config",
+]
+
 
 @dataclass
 class GolemConfig:

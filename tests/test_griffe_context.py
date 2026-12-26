@@ -37,6 +37,24 @@ def test_set_clear_griffe_context_roundtrip():
     assert _griffe_context.get() is None
 
 
+def test_griffe_context_filter_attached_lazily_not_at_import():
+    """Importing apidoc/extractor in a fresh process does not mutate the griffe logger until apidoc runs."""
+    import subprocess
+
+    code = (
+        "import logging\n"
+        "import golem.plugins.apidoc\n"
+        "from golem.plugins.apidoc.core.extractor import GriffeContextFilter, ensure_griffe_context_filter\n"
+        "griffe_logger = logging.getLogger('griffe')\n"
+        "assert not any(isinstance(f, GriffeContextFilter) for f in griffe_logger.filters), griffe_logger.filters\n"
+        "ensure_griffe_context_filter()\n"
+        "ensure_griffe_context_filter()\n"
+        "attached = [f for f in griffe_logger.filters if isinstance(f, GriffeContextFilter)]\n"
+        "assert len(attached) == 1, attached\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 def test_set_griffe_context_partial():
     """set_griffe_context accepts only module_path or only object_name."""
     set_griffe_context(module_path="my.module")

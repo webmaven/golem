@@ -24,6 +24,18 @@ import asciidoctype
 from golem.diagnostics import Diagnostic
 from golem.highlighting import make_highlighter
 
+__all__ = [
+    "ASCIIDOC_LANGUAGES",
+    "CANONICAL_VIEW_MAP",
+    "DERIVED_ASCIIDOC_VIEWS",
+    "VIEW_ATTRIBUTES",
+    "VIEW_LABELS",
+    "check_listing_views",
+    "extract_listing_views",
+    "generate_asciidoc_views",
+    "parse_views_attribute",
+]
+
 logger = logging.getLogger(__name__)
 
 VIEW_ATTRIBUTES: tuple[str, ...] = ("render", "views", "display", "formats")
@@ -135,7 +147,6 @@ def generate_asciidoc_views(
     code_text: str,
     views: str | Sequence[str],
     highlighter: Callable[[str, str], str | None] | None = None,
-    renderer_func: Callable[..., str] | None = None,
     renderer: Callable[..., str] | None = None,
     source_language: str = "asciidoc",
 ) -> list[ViewSpec]:
@@ -151,8 +162,7 @@ def generate_asciidoc_views(
     `code_text` (str):: Raw AsciiDoc source snippet to compile.
     `views` (str | Sequence[str]):: Comma-separated string or sequence of requested view names.
     `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
-    `renderer_func` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
-    `renderer` (Callable[..., str] | None, optional):: Body renderer callable alias. Defaults to `None`.
+    `renderer` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
     `source_language` (str, optional):: Declared language of the source snippet for syntax highlighting. Defaults to `"asciidoc"`.
 
     [returns]
@@ -173,7 +183,7 @@ def generate_asciidoc_views(
         return []
 
     active_highlighter = highlighter if highlighter is not None else make_highlighter()
-    active_renderer = renderer if renderer is not None else renderer_func
+    active_renderer = renderer
     if active_renderer is None:
 
         def _fallback_render(asg: Node, search_paths: Any = None, highlighter: Any = None) -> str:
@@ -292,7 +302,6 @@ def generate_asciidoc_views(
 def extract_listing_views(
     node: Node,
     highlighter: Callable[[str, str], str | None] | None = None,
-    renderer_func: Callable[..., str] | None = None,
     renderer: Callable[..., str] | None = None,
 ) -> list[ViewSpec]:
     """Extract requested derived views from a typed listing `Node`.
@@ -300,8 +309,7 @@ def extract_listing_views(
     [parameters]
     `node` (Node):: Typed AsciiDoc listing `Node`.
     `highlighter` (Callable[[str, str], str | None] | None, optional):: Syntax highlighter callable. Defaults to `None`.
-    `renderer_func` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
-    `renderer` (Callable[..., str] | None, optional):: Body renderer callable alias. Defaults to `None`.
+    `renderer` (Callable[..., str] | None, optional):: Body renderer callable. Defaults to `None`.
 
     [returns]
     `list[ViewSpec]`:: List of derived `ViewSpec` representations, or an empty list if no views were requested.
@@ -314,7 +322,6 @@ def extract_listing_views(
     if not views:
         return []
 
-    active_renderer = renderer if renderer is not None else renderer_func
     code_text = node.plain_text
 
     attr_map = cast(dict[Any, Any], attributes)
@@ -326,6 +333,6 @@ def extract_listing_views(
         code_text=code_text,
         views=views,
         highlighter=highlighter,
-        renderer=active_renderer,
+        renderer=renderer,
         source_language=source_language,
     )
