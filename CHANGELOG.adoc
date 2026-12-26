@@ -23,6 +23,7 @@ toc::[]
 
 === Changed
 
+* **High-Blast-Radius Test Coverage Expansion (`92%` -> `95%`):** Added edge-case suites (`test_core_pipeline_edge_cases.py`, `test_plugins_and_server_edge_cases.py`, `test_renderer_config_and_helpers_edge_cases.py`) covering `BuildEngine` virtual-page checks and strict hook error propagation (`98%`), `StalenessTracker` DAG/template fallbacks (`96%`), `GolemRenderer` & `views.py` (`99%`), `config.py` (`96%`), `nav_helpers` (`99%`), `doctest` (`99%`), `source_links` (`94%`), `index_glossary` (`93%`), and `LiveReloadServer` shutdown resilience.
 * **PEP 639 License Metadata, Submodule `__all__` Exports, Lazy `GriffeContextFilter` & `views.py` Cleanup:**
   - Adopted PEP 639 SPDX `license = "Apache-2.0"` metadata in `pyproject.toml`, declared explicit `__all__` across all remaining `golem` and `golem.plugins` submodules, and renamed `test_p0_remediation.py` / `test_p2_hooks.py` to evergreen domain test names.
   - Replaced import-time `logging.getLogger("griffe")` mutation in `golem.plugins.apidoc.core.extractor` with lazy, idempotent `ensure_griffe_context_filter()` attachment during `ApidocPlugin` / `AsciiDocApi` execution, and removed the deprecated `renderer_func` alias parameter from `generate_asciidoc_views()` and `extract_listing_views()`.
