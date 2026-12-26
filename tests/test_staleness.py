@@ -877,6 +877,8 @@ def test_staleness_tracker_skips_file_reads_when_stat_unchanged(tmp_path: Path, 
     def _fail_sha256(*args: object, **kwargs: object) -> object:
         raise AssertionError("hashlib.sha256 must not be called when stat is unchanged")
 
+    cached_fp = tracker._get_engine_fingerprint()
+    monkeypatch.setattr(reloaded_tracker, "_get_engine_fingerprint", lambda: cached_fp)
     monkeypatch.setattr("golem.cache.hashlib.sha256", _fail_sha256)
     assert reloaded_tracker.get_outdated_files(commit=False) == set()
 

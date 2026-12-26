@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from asciidoctrine.nodes import Admonition, Document, Header, Paragraph, Text, Title
 import click
 
-from golem.model import AsgTransformer, Node
+from golem.model import NodeTransformer, Node
 from golem.plugins import GolemPlugin, hookimpl
 from .core.api import ApiGenOptions, AsciiDocApi
 from .core.extractor import clear_griffe_cache, get_shared_griffe_loader, lookup_loaded_object
@@ -108,7 +108,7 @@ __all__ = [
 logger = logging.getLogger("golem.plugins.apidoc")
 
 
-class ApidocMacroTransformer(AsgTransformer):
+class ApidocMacroTransformer(NodeTransformer):
     """AST transformer that splices `golem.apidoc::target[...]` block macros into document ASG."""
 
     # Class-level memoization cache for module-file walks, keyed by (module path, max_depth).

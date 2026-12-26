@@ -5,25 +5,25 @@ from typing import Any
 
 
 def test_asg_visitor_import() -> None:
-    """AsgVisitor and AsgTransformer are importable from golem.model."""
-    from golem.model import AsgTransformer, AsgVisitor, Node
+    """NodeVisitor and NodeTransformer are importable from golem.model."""
+    from golem.model import Node, NodeTransformer, NodeVisitor
 
     assert issubclass(Node, object)
-    assert issubclass(AsgVisitor, object)
-    assert issubclass(AsgTransformer, AsgVisitor)
+    assert issubclass(NodeVisitor, object)
+    assert issubclass(NodeTransformer, NodeVisitor)
 
 
 def test_asg_transformer_on_parsed_doc(tmp_path: Path) -> None:
-    """AsgTransformer can walk a real parsed document and collect node names."""
+    """NodeTransformer can walk a real parsed document and collect node names."""
     from asciidoctrine import SemanticResolver, parse_ast
-    from golem.model import AsgTransformer, Node
+    from golem.model import Node, NodeTransformer
 
     adoc = tmp_path / "doc.adoc"
     adoc.write_text("= Hello\n\nA paragraph.\n\n== Section\n\nContent.\n")
     ast = parse_ast(adoc.read_text())
     doc = SemanticResolver().resolve(ast, in_place=True)
 
-    class NameCollector(AsgTransformer):
+    class NameCollector(NodeTransformer):
         def __init__(self) -> None:
             self.names: list[str] = []
 

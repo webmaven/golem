@@ -57,7 +57,7 @@ class SymbolsMixin(SourcesMixin):
         return pills
 
     @staticmethod
-    def _docstring_pills(parsed: asciidocstring.AsciiDocStringDocument | None) -> list[dict[str, str | None]]:
+    def _docstring_pills(parsed: asciidocstring.AsciiDocstringDocument | None) -> list[dict[str, str | None]]:
         """Docstring-driven semantic pills from asciidocstring models (#20)."""
         if parsed is None:
             return []
@@ -82,7 +82,7 @@ class SymbolsMixin(SourcesMixin):
         obj: Any,
         *,
         is_member: bool,
-        parsed: asciidocstring.AsciiDocStringDocument | None = None,
+        parsed: asciidocstring.AsciiDocstringDocument | None = None,
     ) -> list[dict[str, str | None]]:
         """Compute the modifier pills for a function/method member (#20)."""
         return [*self._runtime_pills(obj, is_member=is_member), *self._docstring_pills(parsed)]

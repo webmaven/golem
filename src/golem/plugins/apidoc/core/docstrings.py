@@ -50,7 +50,7 @@ class DocstringsMixin:
         self,
         docstring: griffe.Docstring | None,
         heading_offset: int,
-        parsed: asciidocstring.AsciiDocStringDocument | None = None,
+        parsed: asciidocstring.AsciiDocstringDocument | None = None,
         link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
         """Convert a Griffe docstring into typed ASG nodes via asciidocstring.
@@ -88,7 +88,7 @@ class DocstringsMixin:
     def _docstring_rot_warnings(
         self,
         func: Any,
-        parsed: asciidocstring.AsciiDocStringDocument | None,
+        parsed: asciidocstring.AsciiDocstringDocument | None,
     ) -> list[str]:
         """Detect documentation rot between a docstring and the extracted signature.
 
@@ -100,7 +100,7 @@ class DocstringsMixin:
         [parameters]
         `func` (Any):: Griffe function/attribute object being rendered.
 
-        `parsed` (asciidocstring.AsciiDocStringDocument | None):: Pre-parsed docstring semantic model.
+        `parsed` (asciidocstring.AsciiDocstringDocument | None):: Pre-parsed docstring semantic model.
 
         [returns]
         `list[str]`:: Human-readable drift messages; empty when no rot is detected.
@@ -141,8 +141,8 @@ class DocstringsMixin:
             return ""
         return textwrap.dedent(str(value)).strip()
 
-    def _parse_docstring(self, raw: str) -> asciidocstring.AsciiDocStringDocument | None:
-        """Parse raw docstring text into an AsciiDocStringDocument, or None on failure.
+    def _parse_docstring(self, raw: str) -> asciidocstring.AsciiDocstringDocument | None:
+        """Parse raw docstring text into an AsciiDocstringDocument, or None on failure.
 
         Delegates docstring parsing to `asciidocstring.parse(..., style=style)`, which
         automatically coordinates between Griffe bridge ingestion and native AsciiDoc
@@ -174,7 +174,7 @@ class DocstringsMixin:
     def _docstring_block_nodes(
         cls,
         block: Node,
-        doc: asciidocstring.AsciiDocStringDocument,
+        doc: asciidocstring.AsciiDocstringDocument,
         heading_offset: int,
         link_map: dict[str, dict[str, str]] | None = None,
     ) -> list[Node]:
@@ -578,7 +578,7 @@ class DocstringsMixin:
         return [Admonition(variant="note", blocks=blocks)]
 
     @classmethod
-    def _docstring_attribute_nodes(cls, doc: asciidocstring.AsciiDocStringDocument, heading_offset: int) -> list[Node]:
+    def _docstring_attribute_nodes(cls, doc: asciidocstring.AsciiDocstringDocument, heading_offset: int) -> list[Node]:
         """Emit attribute-driven notices (`:versionadded:` and friends).
 
         These are carried by AttributeEntry nodes, which render to nothing, so the

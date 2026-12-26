@@ -296,9 +296,9 @@ End content.
     asg = asciidoctrine.parse(adoc)
     toc_asg_html = generate_toc_html(asg)
     assert '<nav class="toc">' in toc_asg_html
-    assert '<a href="#first-section">First Section</a>' in toc_asg_html
-    assert '<a href="#nested-section">Nested Section</a>' in toc_asg_html
-    assert '<a href="#second-section">Second Section</a>' in toc_asg_html
+    assert '<a href="#_first_section">First Section</a>' in toc_asg_html
+    assert '<a href="#_nested_section">Nested Section</a>' in toc_asg_html
+    assert '<a href="#_second_section">Second Section</a>' in toc_asg_html
 
 
 def test_collect_node_types():
@@ -907,21 +907,22 @@ Body text.
     sections = asg.find_all(Section)
     refs = [r for r in asg.find_all(Ref) if r.variant == "xref"]
     assert len(sections) == 2
-    assert all(sec.id is None for sec in sections)
+    original_ids = [sec.id for sec in sections]
+    assert all(sec.id is not None for sec in sections)
     assert len(refs) == 1
     assert refs[0].target == "guides/intro.adoc#start"
 
     html = render_body(asg)
     toc = generate_toc_html(asg)
 
-    assert 'id="first-heading"' in html
-    assert 'id="sub-heading"' in html
+    assert 'id="_first_heading"' in html
+    assert 'id="_sub_heading"' in html
     assert 'href="guides/intro.html#start"' in html
-    assert 'href="#first-heading"' in toc
-    assert 'href="#sub-heading"' in toc
+    assert 'href="#_first_heading"' in toc
+    assert 'href="#_sub_heading"' in toc
 
     # The caller's AST/ASG must remain completely untouched
-    assert all(sec.id is None for sec in sections)
+    assert [sec.id for sec in sections] == original_ids
     assert refs[0].target == "guides/intro.adoc#start"
 
     # Verify validate_templates forwarding on custom search_paths

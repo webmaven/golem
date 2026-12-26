@@ -12,18 +12,13 @@ from typing import Any, TypedDict
 
 from asciidoctrine.nodes import (
     Node,
-    NodeTransformer as AstTransformer,
-    NodeVisitor as AstVisitor,
+    NodeTransformer,
+    NodeVisitor,
 )
 
-AsgTransformer = AstTransformer
-AsgVisitor = AstVisitor
-
 __all__ = [
-    "AsgTransformer",
-    "AsgVisitor",
-    "AstTransformer",
-    "AstVisitor",
+    "NodeTransformer",
+    "NodeVisitor",
     "BreadcrumbItem",
     "GlossaryContext",
     "GlossaryContribution",

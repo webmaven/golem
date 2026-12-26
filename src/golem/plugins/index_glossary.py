@@ -26,7 +26,7 @@ from asciidoctrine.nodes import (
     IndexTerm,
     Node,
 )
-from golem.model import AsgVisitor, GlossaryEntry, TemplateContext
+from golem.model import NodeVisitor, GlossaryEntry, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
 
 if TYPE_CHECKING:
@@ -129,7 +129,7 @@ def _is_page_role(context: TemplateContext | dict[str, Any], role_name: str) -> 
     return False
 
 
-class AsgCollectorVisitor(AsgVisitor):
+class AsgCollectorVisitor(NodeVisitor):
     """AST/ASG visitor for extracting index terms and glossary definition lists."""
 
     def __init__(

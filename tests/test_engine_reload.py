@@ -33,8 +33,7 @@ def test_engine_fingerprint_detects_py_and_lark_changes(tmp_path: Path, monkeypa
     (pycache / "ignored.pyc").write_bytes(b"123")
 
     fake_mod = MagicMock()
-    fake_mod.__version__ = "0.2.0a8"
-    fake_mod.__file__ = str(init_py)
+    fake_mod.get_engine_digest.return_value = "digest-v1"
     monkeypatch.setattr("golem.staleness.asciidoctrine", fake_mod)
 
     tracker = StalenessTracker(GolemConfig(), BuildCache(tmp_path / "cache.json"), tmp_path)
@@ -42,7 +41,7 @@ def test_engine_fingerprint_detects_py_and_lark_changes(tmp_path: Path, monkeypa
     fp2 = tracker._get_engine_fingerprint()
     assert fp1 == fp2
 
-    lark_file.write_text("start: WORD+\n", encoding="utf-8")
+    fake_mod.get_engine_digest.return_value = "digest-v2"
     fp3 = tracker._get_engine_fingerprint()
     assert fp3 != fp1
 

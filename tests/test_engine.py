@@ -2239,14 +2239,14 @@ def test_on_check_document_observes_resolved_section_ids_and_html_xrefs(tmp_path
 
     engine.check()
     index_check = [item for item in observed if item[0] == "index.adoc"]
-    assert index_check == [("index.adoc", ["intro-section"], ["guide.html#details"])]
+    assert index_check == [("index.adoc", ["_intro_section"], ["guide.html#details"])]
 
     observed.clear()
     build_engine = BuildEngine(config, cache_file=tmp_path / "build_cache.json")
     build_engine.pm.register(InspectorPlugin(), name="inspector")
     build_engine.build_site()
     index_build = [item for item in observed if item[0] == "index.adoc"]
-    assert index_build == [("index.adoc", ["intro-section"], ["guide.html#details"])]
+    assert index_build == [("index.adoc", ["_intro_section"], ["guide.html#details"])]
 
 
 def test_build_site_and_check_audit_template_paths_once_per_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

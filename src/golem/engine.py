@@ -453,10 +453,7 @@ class BuildEngine:
             doc_diags.append(warn_diag)
 
         _asg_modifiers = []
-        for hook_name, primary_arg, hook_caller in (
-            ("on_ast_resolved", "ast", self.pm.hook.on_ast_resolved),
-            ("on_asg_created", "asg", self.pm.hook.on_asg_created),
-        ):
+        for hook_name, primary_arg, hook_caller in (("on_asg_created", "asg", self.pm.hook.on_asg_created),):
             for impl in hook_caller.get_hookimpls():
                 try:
                     result = _invoke_pluggy_impl(
