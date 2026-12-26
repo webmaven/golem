@@ -68,8 +68,6 @@ from golem.plugins import (
 )
 from golem.renderer import (
     GolemRenderer,
-    _ensure_section_ids,
-    _rewrite_adoc_xrefs,
     collect_node_types,
     generate_toc_html,
     render_body,
@@ -78,14 +76,6 @@ from golem.staleness import StalenessTracker, build_project_loader, is_partial
 from golem.templates import PageCompiler
 
 __all__ = ["BuildEngine"]
-
-
-def _invoke_pluggy_impl(impl: Any, **kwargs: Any) -> Any:
-    """Invoke a Pluggy HookImpl using Pluggy's precomputed argnames/kwargnames."""
-    if not hasattr(impl, "argnames") and not hasattr(impl, "kwargnames"):
-        return impl.function(**kwargs)
-    accepted = set(getattr(impl, "argnames", None) or ()) | set(getattr(impl, "kwargnames", None) or ())
-    return impl.function(**{k: v for k, v in kwargs.items() if k in accepted})
 
 
 class BuildEngine:
@@ -154,7 +144,9 @@ class BuildEngine:
         # Load Pluggy Plugin Manager
         plugins_dir = Path(getattr(config, "plugins_dir", "plugins"))
         self.pm = get_plugin_manager(config=config, plugins_dir=plugins_dir)
-        self._inject_plugin_cache()
+        for plugin in self.pm.get_plugins():
+            if hasattr(plugin, "cache") and getattr(plugin, "cache", None) is None:
+                plugin.cache = self.cache
         self._workspace_catalog: WorkspaceCatalog | None = None
         self._macro_handlers: dict[str, Any] = {}
 
@@ -176,13 +168,6 @@ class BuildEngine:
         self.diagnostics: list[Diagnostic] = []
         self._nav_tree_cache: list[dict[str, Any]] | None = None
         self._asg_cache: dict[str, tuple[str, Node, list[str], list[Diagnostic]]] = {}
-
-    def _inject_plugin_cache(self) -> None:
-        """Inject the BuildCache instance into registered plugins that accept it."""
-        if hasattr(self, "pm") and self.pm:
-            for plugin in self.pm.get_plugins():
-                if hasattr(plugin, "cache") and getattr(plugin, "cache", None) is None:
-                    plugin.cache = self.cache
 
     def get_file_metadata(self, path: Path) -> dict[str, Any]:
         """Retrieve cached or parsed document metadata for an AsciiDoc file.
@@ -277,7 +262,7 @@ class BuildEngine:
         if not hasattr(self, "_nav_tree_cache") or self._nav_tree_cache is None:
             nav_tree = self.nav_builder.discover_navigation()
             for impl in self.pm.hook.on_navigation_built.get_hookimpls():
-                res = _invoke_pluggy_impl(impl, nav_tree=nav_tree, config=self.config)
+                res = self._call_hookimpl(impl, nav_tree=nav_tree, config=self.config)
                 if isinstance(res, list):
                     nav_tree = res
             self._nav_tree_cache = nav_tree
@@ -321,10 +306,24 @@ class BuildEngine:
             return True
         return not ({diag.code, diag.error_type} & ignored)
 
+    @staticmethod
+    def _call_hookimpl(impl: Any, **kwargs: Any) -> Any:
+        accepted = set(getattr(impl, "argnames", None) or ()) | set(getattr(impl, "kwargnames", None) or ())
+        if not accepted:
+            return impl.function()
+        return impl.function(**{k: v for k, v in kwargs.items() if k in accepted})
+
     def _parse_ast_capturing_warnings(self, content: str, doc_path: Path) -> tuple[Document, list[Diagnostic]]:
         """Parse AsciiDoc content into an AST and translate structured `Document.diagnostics`."""
         loader = build_project_loader(self.config_path, self.content_dir)
-        ast: Document = asciidoctrine.parse_ast(content, base_dir=doc_path.parent, loader=loader, emit_warnings=False)
+        extra_inline_macros = tuple(self._macro_handlers) or None
+        ast: Document = asciidoctrine.parse_ast(
+            content,
+            base_dir=doc_path.parent,
+            loader=loader,
+            emit_warnings=False,
+            extra_inline_macros=extra_inline_macros,
+        )
         captured_diags: list[Diagnostic] = [
             Diagnostic(
                 file=d.file or str(doc_path),
@@ -394,24 +393,18 @@ class BuildEngine:
                             self.diagnostics.append(d)
                     return cached_asg, list(cached_includes)
 
+        if self._workspace_catalog is None:
+            self._init_build_resolution_context()
+
         ast, doc_diags = self._parse_ast_capturing_warnings(content, doc_path)
-        _ast_modifiers: list[str] = []
         strict_mode = getattr(self.config, "strict", False)
+        _ast_modifiers: list[str] = []
         for impl in self.pm.hook.on_ast_created.get_hookimpls():
             try:
-                result = _invoke_pluggy_impl(
-                    impl,
-                    ast=ast,
-                    doc_path=doc_path,
-                    config=self.config,
-                    strict=strict_mode,
-                )
+                result = self._call_hookimpl(impl, ast=ast, doc_path=doc_path, config=self.config, strict=strict_mode)
             except Exception as e:
                 logging.warning(
-                    "[Plugin] %s raised an exception in on_ast_created for %s: %s",
-                    impl.plugin_name,
-                    doc_path.name,
-                    e,
+                    "[Plugin] %s raised an exception in on_ast_created for %s: %s", impl.plugin_name, doc_path.name, e
                 )
                 doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
                 if strict_mode and not collect_all:
@@ -423,15 +416,8 @@ class BuildEngine:
                 ast = result
         if len(_ast_modifiers) > 1:
             logging.warning(
-                "[Plugin] Multiple plugins modified ast in on_ast_created for %s: %s. "
-                "The final result depends on their order in config.plugins. "
-                "Consider whether your transforms are additive.",
-                doc_path.name,
-                _ast_modifiers,
+                "[Plugin] Multiple plugins modified ast in on_ast_created for %s: %s.", doc_path.name, _ast_modifiers
             )
-
-        if self._workspace_catalog is None:
-            self._init_build_resolution_context()
 
         try:
             current_file_id = doc_path.resolve().relative_to(self.content_dir).as_posix()
@@ -444,6 +430,7 @@ class BuildEngine:
             macro_handlers=self._macro_handlers or None,
             loader=loader,
             base_dir=doc_path.parent,
+            xref_ext=".html",
         )
         asg: Node = resolver.resolve(ast, in_place=True)
 
@@ -452,44 +439,33 @@ class BuildEngine:
             warn_diag = Diagnostic.from_resolver_warning(diag, file=str(doc_path), content=content)
             doc_diags.append(warn_diag)
 
-        _asg_modifiers = []
-        for hook_name, primary_arg, hook_caller in (("on_asg_created", "asg", self.pm.hook.on_asg_created),):
-            for impl in hook_caller.get_hookimpls():
-                try:
-                    result = _invoke_pluggy_impl(
-                        impl,
-                        **{primary_arg: asg},
-                        doc_path=doc_path,
-                        cache=self.cache,
-                        strict=strict_mode,
-                    )
-                except Exception as e:
-                    logging.warning(
-                        "[Plugin] %s raised an exception in %s for %s: %s",
-                        impl.plugin_name,
-                        hook_name,
-                        doc_path.name,
-                        e,
-                    )
-                    doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
-                    if strict_mode and not collect_all:
-                        self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
-                        raise
-                    continue
-                if isinstance(result, Node) and result is not asg:
-                    _asg_modifiers.append(impl.plugin_name or str(impl.function))
-                    asg = result
+        _asg_modifiers: list[str] = []
+        for impl in self.pm.hook.on_asg_created.get_hookimpls():
+            try:
+                result = self._call_hookimpl(
+                    impl,
+                    asg=asg,
+                    doc_path=doc_path,
+                    config=self.config,
+                    cache=self.cache,
+                    strict=strict_mode,
+                )
+            except Exception as e:
+                logging.warning(
+                    "[Plugin] %s raised an exception in on_asg_created for %s: %s", impl.plugin_name, doc_path.name, e
+                )
+                doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
+                if strict_mode and not collect_all:
+                    self.diagnostics.extend(d for d in doc_diags if self._should_emit_diagnostic(d))
+                    raise
+                continue
+            if isinstance(result, Node) and result is not asg:
+                _asg_modifiers.append(impl.plugin_name or str(impl.function))
+                asg = result
         if len(_asg_modifiers) > 1:
             logging.warning(
-                "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s. "
-                "The final result depends on their order in config.plugins. "
-                "Consider whether your transforms are additive.",
-                doc_path.name,
-                _asg_modifiers,
+                "[Plugin] Multiple plugins modified asg in on_asg_created for %s: %s.", doc_path.name, _asg_modifiers
             )
-
-        _ensure_section_ids(asg)
-        _rewrite_adoc_xrefs(asg)
 
         from golem.views import check_listing_views
 
@@ -497,7 +473,7 @@ class BuildEngine:
 
         for impl in self.pm.hook.on_check_document.get_hookimpls():
             try:
-                check_results = _invoke_pluggy_impl(impl, asg=asg, doc_path=doc_path, config=self.config)
+                check_results = self._call_hookimpl(impl, asg=asg, doc_path=doc_path, config=self.config)
                 for item in check_results or []:
                     if isinstance(item, Diagnostic):
                         doc_diags.append(item)
@@ -505,10 +481,7 @@ class BuildEngine:
                         doc_diags.append(Diagnostic(**item))
             except Exception as e:
                 logging.warning(
-                    "[Plugin] %s raised an exception in on_check_document for %s: %s",
-                    impl.plugin_name,
-                    doc_path.name,
-                    e,
+                    "[Plugin] %s raised an exception in on_check_document for %s: %s", impl.plugin_name, doc_path.name, e
                 )
                 doc_diags.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
                 if strict_mode and not collect_all:
@@ -627,7 +600,6 @@ class BuildEngine:
         """
         self.diagnostics = []
         self._nav_tree_cache = None
-        self._inject_plugin_cache()
         compiled_files = []
         start_time = time.perf_counter()
 
@@ -636,7 +608,7 @@ class BuildEngine:
         if hasattr(self, "pm") and self.pm:
             for impl in self.pm.hook.on_build_start.get_hookimpls():
                 try:
-                    _invoke_pluggy_impl(impl, config=self.config)
+                    self._call_hookimpl(impl, config=self.config)
                 except GolemBuildAbortError as exc:
                     abort_errors.append(exc)
                 except Exception as exc:
@@ -836,7 +808,7 @@ class BuildEngine:
                 # Trigger on_template_context hooks sequentially (chain modifications)
                 for impl in self.pm.hook.on_template_context.get_hookimpls():
                     try:
-                        result = _invoke_pluggy_impl(impl, context=context_dict, doc_path=doc_path)
+                        result = self._call_hookimpl(impl, context=context_dict, doc_path=doc_path)
                     except Exception as e:
                         logging.warning(
                             "[Plugin] %s raised an exception in on_template_context for %s: %s",
@@ -861,7 +833,7 @@ class BuildEngine:
                 _post_render_modifiers: list[str] = []
                 for impl in self.pm.hook.on_post_render.get_hookimpls():
                     try:
-                        result = _invoke_pluggy_impl(
+                        result = self._call_hookimpl(
                             impl,
                             html_content=final_html,
                             doc_path=doc_path,
@@ -870,10 +842,7 @@ class BuildEngine:
                         )
                     except Exception as e:
                         logging.warning(
-                            "[Plugin] %s raised an exception in on_post_render for %s: %s",
-                            impl.plugin_name,
-                            doc_path.name,
-                            e,
+                            "[Plugin] %s raised an exception in on_post_render for %s: %s", impl.plugin_name, doc_path.name, e
                         )
                         self.diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path), code="plugin-hook-error"))
                         if getattr(self.config, "strict", False) and not collect_all:
@@ -884,9 +853,7 @@ class BuildEngine:
                         final_html = result
                 if len(_post_render_modifiers) > 1:
                     logging.warning(
-                        "[Plugin] Multiple plugins modified html_content in on_post_render for %s: %s. "
-                        "The final result depends on their order in config.plugins. "
-                        "Consider whether your transforms are additive.",
+                        "[Plugin] Multiple plugins modified html_content in on_post_render for %s: %s.",
                         doc_path.name,
                         _post_render_modifiers,
                     )
@@ -922,6 +889,46 @@ class BuildEngine:
                 logging.error(f"Failed to build file {doc_path}: {e}")
                 if getattr(self.config, "strict", False) and not collect_all:
                     raise e
+
+        # Compile plugin-discovered virtual pages
+        virtual_pages = self._discover_virtual_pages()
+        if virtual_pages and self._workspace_catalog is None:
+            self._init_build_resolution_context()
+        for vp in virtual_pages:
+            vp_rel = Path(vp.rel_path).with_suffix(".html")
+            vp_out = output_dir / vp_rel
+            vp_out.parent.mkdir(parents=True, exist_ok=True)
+            depth = len(vp_rel.parts) - 1
+            vp_root = "../" * depth if depth > 0 else "./"
+            vp_doc: Node = (
+                asciidoctrine.parse(
+                    vp.source_or_ast,
+                    xref_ext=".html",
+                    macro_handlers=self._macro_handlers or None,
+                    extra_inline_macros=tuple(self._macro_handlers) or None,
+                )
+                if isinstance(vp.source_or_ast, str)
+                else vp.source_or_ast
+            )
+            vp_body = render_body(
+                vp_doc,
+                search_paths=search_paths,
+                plugin_search_paths=plugin_search_paths,
+                validate_templates=False,
+                context={"static_url_prefix": f"{vp_root}static"},
+            )
+            vp_toc = generate_toc_html(vp_doc)
+            vp_title = str(vp.metadata.get("title") or "") or self._extract_page_title(vp_doc, vp_rel)
+            vp_html = self.compiler.compile_page(
+                title=vp_title,
+                body_html=vp_body,
+                toc_html=vp_toc,
+                current_path=vp_rel.as_posix(),
+                root_path=vp_root,
+                nav_tree=self._get_cached_nav_tree(),
+            )
+            vp_out.write_text(vp_html, encoding="utf-8")
+            compiled_files.append(vp_out)
 
         if not getattr(self.config, "quiet", False) and sorted_to_build:
             click.echo()
@@ -963,13 +970,12 @@ class BuildEngine:
         ----
         """
         self.diagnostics = []
-        self._inject_plugin_cache()
 
         # Invoke on_build_start hooks so plugins initialize config and run pre-flight checks
         if hasattr(self, "pm") and self.pm:
             for impl in self.pm.hook.on_build_start.get_hookimpls():
                 try:
-                    _invoke_pluggy_impl(impl, config=self.config)
+                    self._call_hookimpl(impl, config=self.config)
                 except Exception as e:
                     self.diagnostics.append(Diagnostic.from_exception(e, file=str(self.content_dir), code="plugin-hook-error"))
 
@@ -1001,5 +1007,33 @@ class BuildEngine:
                     self.diagnostics.append(Diagnostic.from_exception(e, file=str(doc_path)))
                 if getattr(self.config, "strict", False) and not collect_all:
                     raise
+
+        for vp in self._discover_virtual_pages():
+            vp_rel = Path(vp.rel_path)
+            vp_doc = (
+                asciidoctrine.parse(
+                    vp.source_or_ast,
+                    xref_ext=".html",
+                    macro_handlers=self._macro_handlers or None,
+                    extra_inline_macros=tuple(self._macro_handlers) or None,
+                )
+                if isinstance(vp.source_or_ast, str)
+                else vp.source_or_ast
+            )
+            if isinstance(vp_doc, Document):
+                for raw_d in vp_doc.diagnostics:
+                    diag = Diagnostic.from_resolver_warning(raw_d, file=str(vp_rel))
+                    if self._should_emit_diagnostic(diag):
+                        self.diagnostics.append(diag)
+            for impl in self.pm.hook.on_check_document.get_hookimpls():
+                try:
+                    for item in self._call_hookimpl(impl, asg=vp_doc, doc_path=vp_rel, config=self.config) or []:
+                        d_item = (
+                            item if isinstance(item, Diagnostic) else Diagnostic(**item) if isinstance(item, dict) else None
+                        )
+                        if d_item is not None and self._should_emit_diagnostic(d_item):
+                            self.diagnostics.append(d_item)
+                except Exception as e:
+                    self.diagnostics.append(Diagnostic.from_exception(e, file=str(vp_rel), code="plugin-hook-error"))
 
         return list(self.diagnostics)

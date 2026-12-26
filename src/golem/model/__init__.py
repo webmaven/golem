@@ -21,21 +21,16 @@ __all__ = [
     "NodeVisitor",
     "BreadcrumbItem",
     "GlossaryContext",
-    "GlossaryContribution",
     "GlossaryEntry",
     "IndexContext",
-    "IndexContribution",
     "IndexTermEntry",
     "NavFlatItem",
     "NavHelpersContext",
-    "NavHelpersContribution",
-    "NavItem",
     "NavTreeItem",
     "Node",
     "PageContext",
     "PageLink",
     "SourceLinksContext",
-    "SourceLinksContribution",
     "TemplateContext",
 ]
 
@@ -54,9 +49,6 @@ class NavTreeItem(TypedDict, total=False):
     url: str
     path: str
     children: list[NavTreeItem]
-
-
-NavItem = NavTreeItem
 
 
 class PageLink(TypedDict, total=False):
@@ -145,9 +137,6 @@ class SourceLinksContext(TypedDict, total=False):
     source_provider: str | None
 
 
-SourceLinksContribution = SourceLinksContext
-
-
 class NavHelpersContext(TypedDict, total=False):
     """Template context contributions from the nav_helpers plugin.
 
@@ -163,9 +152,6 @@ class NavHelpersContext(TypedDict, total=False):
     nav_position: str
 
 
-NavHelpersContribution = NavHelpersContext
-
-
 class IndexContext(TypedDict, total=False):
     """Template context contributions from the index plugin.
 
@@ -176,9 +162,6 @@ class IndexContext(TypedDict, total=False):
     site_index: dict[str, dict[str, Any]]
 
 
-IndexContribution = IndexContext
-
-
 class GlossaryContext(TypedDict, total=False):
     """Template context contributions from the glossary plugin.
 
@@ -187,9 +170,6 @@ class GlossaryContext(TypedDict, total=False):
     """
 
     site_glossary: dict[str, list[GlossaryEntry]] | dict[str, list[dict[str, Any]]]
-
-
-GlossaryContribution = GlossaryContext
 
 
 class PageContext(

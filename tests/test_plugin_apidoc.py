@@ -1493,8 +1493,8 @@ Yields:
     sections = griffe.parse(griffe.Docstring(doc), parser="google")
     adoc = asciidocstring.to_asciidoc(sections)
     assert "[parameters]" in adoc
-    assert "`payload`:: (dict[str, int] | list[str]) Input payload data." in adoc
-    assert "`timeout`:: (float | None) Optional timeout in seconds." in adoc
+    assert "`payload` (dict[str, int] | list[str]):: Input payload data." in adoc
+    assert "`timeout` (float | None):: Optional timeout in seconds." in adoc
     assert "[returns]" in adoc
     assert "`result` (dict[str, Any]):: Processed result mapping." in adoc
     assert "[yields]" in adoc
@@ -1579,12 +1579,12 @@ Args:
     # Parser enum
     res1 = asciidocstring.to_asciidoc(griffe.parse(griffe.Docstring(doc), parser=griffe.Parser.google))
     assert "[parameters]" in res1
-    assert "`x`:: (int) Value." in res1
+    assert "`x` (int):: Value." in res1
 
     # Lowercased string parser name
     res2 = asciidocstring.to_asciidoc(griffe.parse(griffe.Docstring(doc), parser="google"))
     assert "[parameters]" in res2
-    assert "`x`:: (int) Value." in res2
+    assert "`x` (int):: Value." in res2
 
 
 def test_on_build_start_is_registered_hookimpl():

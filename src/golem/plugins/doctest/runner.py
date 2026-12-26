@@ -18,7 +18,9 @@ from asciidoctest import (
 def _normalize_mode(mode: str) -> ExecutionMode:
     if mode == "eager":
         return "eager"
-    return "explicit"
+    if mode == "explicit":
+        return "explicit"
+    raise ValueError(f"Invalid doctest execution mode: {mode!r} (expected 'explicit' or 'eager')")
 
 
 def run_adoc_file(
@@ -62,10 +64,7 @@ def run_adoc_file(
     if split_sections:
         sections_map: dict[Any, list[Any]] = {}
         for block in blocks:
-            sec_id = getattr(block, "section_id", None)
-            if sec_id is None:
-                sec_id = (getattr(block, "attributes", None) or {}).get("__section_id__")
-            sections_map.setdefault(sec_id, []).append(block)
+            sections_map.setdefault(getattr(block, "section_id", 0), []).append(block)
 
         total_passed = 0
         total_failed = 0

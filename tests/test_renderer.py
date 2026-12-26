@@ -271,9 +271,9 @@ def test_generate_toc_html_from_ast_and_asg():
     toc_html = generate_toc_html(doc)
     assert '<nav class="toc">' in toc_html
     assert '<ul class="toc-list">' in toc_html
-    assert '<a href="#introduction">Introduction</a>' in toc_html
+    assert '<a href="#_introduction">Introduction</a>' in toc_html
     assert '<ul class="toc-level-2">' in toc_html
-    assert '<a href="#details">Details</a>' in toc_html
+    assert '<a href="#_details">Details</a>' in toc_html
     assert "</nav>" in toc_html
 
     # Empty document returns empty string
@@ -424,9 +424,9 @@ def test_toc_html_no_duplicate_titles():
 """
     ast = asciidoctrine.parse_ast(adoc_source)
     toc_html = generate_toc_html(ast)
-    assert '<li class="toc-item level-1"><a href="#unreleased">Unreleased</a>' in toc_html
-    assert '<li class="toc-item level-2"><a href="#added">Added</a></li>' in toc_html
-    assert '<li class="toc-item level-1"><a href="#0-1-0a2-2026-08-24">0.1.0a2 - 2026-08-24</a>' in toc_html
+    assert '<li class="toc-item level-1"><a href="#_unreleased">Unreleased</a>' in toc_html
+    assert '<li class="toc-item level-2"><a href="#_added">Added</a></li>' in toc_html
+    assert '<li class="toc-item level-1"><a href="#_0_1_0a2_2026_08_24">0.1.0a2 - 2026-08-24</a>' in toc_html
     assert "UnreleasedUnreleased" not in toc_html
     assert "AddedAdded" not in toc_html
 

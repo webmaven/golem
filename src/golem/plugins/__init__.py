@@ -223,7 +223,8 @@ class GolemSpecs:
         self,
         asg: Node,
         doc_path: Path | None,
-        strict: bool,
+        config: GolemConfig | None = None,
+        strict: bool = False,
         cache: BuildCache | None = None,
     ) -> Node:
         """Intercept and transform the Abstract Semantic Graph (ASG) Node after resolution.
@@ -541,75 +542,82 @@ def get_plugin_manager(
         if default_dir.exists() and default_dir.is_dir():
             target_plugins_dir = default_dir
 
+    inserted_plugins_path: str | None = None
     if target_plugins_dir and target_plugins_dir.exists() and target_plugins_dir.is_dir():
         resolved_path = str(target_plugins_dir.resolve())
         if resolved_path not in sys.path:
             sys.path.insert(0, resolved_path)
+            inserted_plugins_path = resolved_path
 
-    # --- PASS 1: DISCOVERY ---
-    # Build a name → (kind, source) lookup. Nothing is registered here.
-    available: dict[str, tuple[str, Any]] = dict(_get_entry_point_plugins())
+    try:
+        # --- PASS 1: DISCOVERY ---
+        # Build a name → (kind, source) lookup. Nothing is registered here.
+        available: dict[str, tuple[str, Any]] = dict(_get_entry_point_plugins())
 
-    if target_plugins_dir and target_plugins_dir.exists() and target_plugins_dir.is_dir():
-        for file in target_plugins_dir.glob("*.py"):
-            if file.name == "__init__.py":
-                continue
-            stem = file.stem
-            rel_path = f"{target_plugins_dir.as_posix()}/{file.name}"
-            for key in (stem, file.name, f"{target_plugins_dir.name}.{stem}", rel_path):
-                if key not in available:
-                    available[key] = ("local_file", file)
+        if target_plugins_dir and target_plugins_dir.exists() and target_plugins_dir.is_dir():
+            for file in target_plugins_dir.glob("*.py"):
+                if file.name == "__init__.py":
+                    continue
+                stem = file.stem
+                rel_path = f"{target_plugins_dir.as_posix()}/{file.name}"
+                for key in (stem, file.name, f"{target_plugins_dir.name}.{stem}", rel_path):
+                    if key not in available:
+                        available[key] = ("local_file", file)
 
-    # --- PASS 2: REGISTRATION ---
-    # config.plugins is the sole authority: list order = execution order.
-    configured = list(config.plugins) if (config is not None and config.plugins) else []
+        # --- PASS 2: REGISTRATION ---
+        # config.plugins is the sole authority: list order = execution order.
+        configured = list(config.plugins) if (config is not None and config.plugins) else []
 
-    for plugin_name in configured:
-        try:
-            plugin: Any = None
-            if plugin_name in available:
-                kind, source = available[plugin_name]
-                if kind == "entrypoint":
-                    plugin = source.load()
-                elif kind == "local_file":
-                    spec = importlib.util.spec_from_file_location(source.stem, source)
-                    if spec and spec.loader:
-                        module = importlib.util.module_from_spec(spec)
-                        sys.modules[source.stem] = module
-                        spec.loader.exec_module(module)
-                        plugin = module
-            else:
-                # Fall back to importlib for fully-qualified module or class paths
-                if ":" in plugin_name:
-                    mod_name, attr = plugin_name.split(":", 1)
-                    mod = importlib.import_module(mod_name)
-                    plugin = getattr(mod, attr)
+        for plugin_name in configured:
+            try:
+                plugin: Any = None
+                if plugin_name in available:
+                    kind, source = available[plugin_name]
+                    if kind == "entrypoint":
+                        plugin = source.load()
+                    elif kind == "local_file":
+                        mod_key = f"_golem_plugin_{source.stem}"
+                        spec = importlib.util.spec_from_file_location(mod_key, source)
+                        if spec and spec.loader:
+                            module = importlib.util.module_from_spec(spec)
+                            sys.modules[mod_key] = module
+                            spec.loader.exec_module(module)
+                            plugin = module
                 else:
-                    try:
-                        plugin = importlib.import_module(plugin_name)
-                    except ModuleNotFoundError:
-                        if "." in plugin_name:
-                            mod_name, attr = plugin_name.rsplit(".", 1)
-                            mod = importlib.import_module(mod_name)
-                            plugin = getattr(mod, attr)
-                        else:
-                            raise
+                    # Fall back to importlib for fully-qualified module or class paths
+                    if ":" in plugin_name:
+                        mod_name, attr = plugin_name.split(":", 1)
+                        mod = importlib.import_module(mod_name)
+                        plugin = getattr(mod, attr)
+                    else:
+                        try:
+                            plugin = importlib.import_module(plugin_name)
+                        except ModuleNotFoundError:
+                            if "." in plugin_name:
+                                mod_name, attr = plugin_name.rsplit(".", 1)
+                                mod = importlib.import_module(mod_name)
+                                plugin = getattr(mod, attr)
+                            else:
+                                raise
 
-            if plugin is None:
-                continue
+                if plugin is None:
+                    continue
 
-            if isinstance(plugin, type):
-                if hasattr(plugin, "from_config") and callable(plugin.from_config) and config is not None:
-                    instance = plugin.from_config(config)
+                if isinstance(plugin, type):
+                    if hasattr(plugin, "from_config") and callable(plugin.from_config) and config is not None:
+                        instance = plugin.from_config(config)
+                    else:
+                        instance = plugin()
+                    if not pm.is_registered(instance):
+                        pm.register(instance, name=plugin_name)
                 else:
-                    instance = plugin()
-                if not pm.is_registered(instance):
-                    pm.register(instance, name=plugin_name)
-            else:
-                if not pm.is_registered(plugin):
-                    pm.register(plugin, name=plugin_name)
-        except Exception as e:
-            logging.warning("Failed to load plugin %s: %s", plugin_name, e)
+                    if not pm.is_registered(plugin):
+                        pm.register(plugin, name=plugin_name)
+            except Exception as e:
+                logging.warning("Failed to load plugin %s: %s", plugin_name, e)
+    finally:
+        if inserted_plugins_path is not None and inserted_plugins_path in sys.path:
+            sys.path.remove(inserted_plugins_path)
 
     return pm
 

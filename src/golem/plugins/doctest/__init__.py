@@ -119,9 +119,9 @@ def golem_add_subcommands(cli: click.Group) -> None:
     @click.option(
         "-m",
         "--mode",
-        type=click.Choice(["explicit", "eager", "auto"]),
+        type=click.Choice(["explicit", "eager"]),
         default="explicit",
-        help="DocTest execution mode (explicit, eager, auto)",
+        help="DocTest execution mode (explicit, eager)",
     )
     @click.option(
         "-s",

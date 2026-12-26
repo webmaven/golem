@@ -14,6 +14,11 @@ toc::[]
 
 === Added
 
+* **Custom Inline Macros (`extra_inline_macros`), Virtual Pages & `embedded=True` Body Rendering:**
+  - Initialized build resolution context before `parse_ast()` and forwarded `extra_inline_macros=tuple(self._macro_handlers) or None` so plugin-registered inline macros fire end-to-end; passed `xref_ext=".html"` to `SemanticResolver`.
+  - Wired `golem_discover_virtual_pages` into both `BuildEngine.build_site()` and `BuildEngine.check()`.
+  - Adopted `asciidoctype` `embedded=True` in `GolemRenderer` / `render_body()` (removing manual `Document` block + footnote HTML concatenation), simplified `collect_node_types()` onto `Node.walk()`, and unified section IDs onto `asciidoctrine.slugify_id()` (removing `_ensure_section_ids()` and `_rewrite_adoc_xrefs()`).
+  - Added `config` to `GolemSpecs.on_asg_created`, removed `_invoke_pluggy_impl()` and `_inject_plugin_cache()`, scoped local plugin `sys.path` insertion with `try ... finally` and namespaced `sys.modules` keys, removed `NavItem` / `*Contribution` aliases from `golem.model`, and made `doctest/runner.py` fail fast with `ValueError` on unknown execution modes.
 * **`[.wide-table]` & `[%autowidth]` Default Theme Table Support:** Added `.wide-table` layout rules in `golem.css` (expanding reference-table sections up to `74rem` while keeping narrative prose capped at `--doc-col` and preventing non-final `td code` pills from wrapping mid-expression) and omitted synthetic equal-percentage `<colgroup>` markup in `table.html` when `[%autowidth]` is set or `[.wide-table]` is used without an explicit `cols=` attribute.
 
 === Changed

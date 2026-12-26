@@ -178,7 +178,7 @@ def test_cli_new_plugin_scaffolding(tmp_path):
         # Verify plugin can be loaded by PluginManager
         cfg = GolemConfig(plugins=["seo_enhancer"])
         pm = get_plugin_manager(config=cfg, plugins_dir=Path("plugins"))
-        assert "seo_enhancer" in [p.__name__ for p in pm.get_plugins() if hasattr(p, "__name__")]
+        assert "_golem_plugin_seo_enhancer" in [p.__name__ for p in pm.get_plugins() if hasattr(p, "__name__")]
 
         # Verify golem plugins CLI lists it
         res_plugins = runner.invoke(main, ["plugins"])

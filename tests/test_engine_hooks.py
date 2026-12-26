@@ -3,7 +3,7 @@ from typing import Any
 
 from golem.cache import BuildCache
 from golem.config import GolemConfig
-from golem.engine import BuildEngine, _invoke_pluggy_impl
+from golem.engine import BuildEngine
 from golem.plugins import hookimpl
 
 
@@ -54,17 +54,17 @@ def test_invoke_doc_hook_direct(tmp_path: Path) -> None:
 
     # Partial signature for asg
     impl_partial_asg = DummyImpl(lambda asg: f"processed_{asg}", ("asg",))
-    res = _invoke_pluggy_impl(impl_partial_asg, asg="test_val", doc_path=Path("dummy.adoc"))
+    res = BuildEngine._call_hookimpl(impl_partial_asg, asg="test_val", doc_path=Path("dummy.adoc"))
     assert res == "processed_test_val"
 
     # Partial signature for context
     impl_partial_ctx = DummyImpl(lambda context: {"k": "v"}, ("context",))
-    res_ctx = _invoke_pluggy_impl(impl_partial_ctx, context={"old": 1}, doc_path=Path("dummy.adoc"))
+    res_ctx = BuildEngine._call_hookimpl(impl_partial_ctx, context={"old": 1}, doc_path=Path("dummy.adoc"))
     assert res_ctx == {"k": "v"}
 
     # Full signature
     impl_full = DummyImpl(lambda context, doc_path: f"ctx_{context}_{doc_path.name}", ("context", "doc_path"))
-    res_full = _invoke_pluggy_impl(impl_full, context="val", doc_path=Path("dummy.adoc"))
+    res_full = BuildEngine._call_hookimpl(impl_full, context="val", doc_path=Path("dummy.adoc"))
     assert res_full == "ctx_val_dummy.adoc"
 
     # Full signature including cache: cache must be forwarded when accepted
@@ -73,19 +73,19 @@ def test_invoke_doc_hook_direct(tmp_path: Path) -> None:
         lambda context, doc_path, cache: f"ctx_{context}_{doc_path.name}_{type(cache).__name__}",
         ("context", "doc_path", "cache"),
     )
-    res_full_cache = _invoke_pluggy_impl(impl_full_cache, context="val", doc_path=Path("dummy.adoc"), cache=cache_obj)
+    res_full_cache = BuildEngine._call_hookimpl(impl_full_cache, context="val", doc_path=Path("dummy.adoc"), cache=cache_obj)
     assert res_full_cache == "ctx_val_dummy.adoc_BuildCache"
 
     # Partial signature without cache: cache must not be forwarded
     impl_partial_cache = DummyImpl(lambda context, cache=None: {"k": cache}, ("context",))
-    res_partial_cache = _invoke_pluggy_impl(
+    res_partial_cache = BuildEngine._call_hookimpl(
         impl_partial_cache, context={"old": 1}, doc_path=Path("dummy.adoc"), cache=cache_obj
     )
     assert res_partial_cache == {"k": None}
 
     # Strict flag must be forwarded when the impl accepts it
     impl_strict = DummyImpl(lambda asg, strict: f"strict_{strict}", ("asg", "strict"))
-    res_strict = _invoke_pluggy_impl(impl_strict, asg="test_val", doc_path=Path("dummy.adoc"), strict=True)
+    res_strict = BuildEngine._call_hookimpl(impl_strict, asg="test_val", doc_path=Path("dummy.adoc"), strict=True)
     assert res_strict == "strict_True"
 
 

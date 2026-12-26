@@ -42,10 +42,9 @@ from typing import Any
 
 import asciidoctype
 from asciidoctype import ViewSpec
-from asciidoctrine import FootnoteEntry
-from asciidoctrine.nodes import AttributeEntry, Document, ExtensionBlock, Node, Ref, Section
+from asciidoctrine import slugify_id as _slugify
+from asciidoctrine.nodes import ExtensionBlock, Node, Ref, Section
 from golem.highlighting import make_highlighter
-from golem.metadata import slugify as _slugify
 from golem.views import extract_listing_views
 
 
@@ -75,6 +74,7 @@ def _get_default_renderer() -> "GolemRenderer":
         if DEFAULT_TEMPLATES_DIR.exists():
             active_search_paths.append(DEFAULT_TEMPLATES_DIR)
         _DEFAULT_RENDERER = GolemRenderer(
+            embedded=True,
             search_paths=active_search_paths,
             highlighter=make_highlighter(),
             view_providers=[_listing_view_provider],
@@ -231,6 +231,7 @@ def render_body(
             )
 
         renderer = GolemRenderer(
+            embedded=True,
             search_paths=active_search_paths,
             plugin_search_paths=active_plugin_paths,
             highlighter=active_highlighter,
@@ -244,67 +245,22 @@ def render_body(
     shared_ctx.setdefault("_listing_uid_state", {"map": {}, "seq": 0})
     shared_ctx["_validate_templates"] = validate_templates
 
-    if isinstance(asg_root, Document):
-        rendered_blocks = [
-            renderer.render(block, context=shared_ctx)
-            for block in asg_root.blocks
-            if not isinstance(block, AttributeEntry) and block.name not in ("attributes", "attribute_entry")
-        ]
-        footnotes: list[FootnoteEntry] = asg_root.footnotes
-        if footnotes:
-            fn_parts = ['<div id="footnotes">\n  <hr />']
-            for fn in footnotes:
-                fn_num = fn.index
-                fn_id = fn.id or fn_num
-                fn_content = "".join(renderer.render(inl, context=shared_ctx) for inl in fn.inlines)
-                fn_parts.append(
-                    f'  <div class="footnote" id="_footnotedef_{fn_num}">\n'
-                    f'    <a href="#_footnote_{fn_id}">{fn_num}</a>. {fn_content}\n'
-                    f"  </div>"
-                )
-            fn_parts.append("</div>")
-            rendered_blocks.append("\n".join(fn_parts))
-        return "\n".join(rendered_blocks)
     return renderer.render(asg_root, context=shared_ctx)
 
 
+_ADOC_EXTENSIONS = (".asciidoc", ".adoc", ".asc", ".ad")
+
+
 def _rewrite_adoc_xref_target(target: str) -> str:
-    """Return *target* with an interdocument ``.adoc`` path rewritten to ``.html``."""
+    """Return *target* with an interdocument AsciiDoc path rewritten to ``.html``."""
     if "://" not in target:
         path_part, sep, frag = target.partition("#")
-        if path_part.lower().endswith(".adoc"):
-            new_path = path_part[:-5] + ".html"
-            return f"{new_path}{sep}{frag}" if sep else new_path
+        lower_path = path_part.lower()
+        for ext in _ADOC_EXTENSIONS:
+            if lower_path.endswith(ext):
+                new_path = path_part[: -len(ext)] + ".html"
+                return f"{new_path}{sep}{frag}" if sep else new_path
     return target
-
-
-def _rewrite_adoc_xrefs(node: Node) -> None:
-    """Recursively rewrite interdocument ``.adoc`` xref targets to ``.html``.
-
-    Preserves URLs containing ``://`` and any trailing ``#anchor`` fragment.
-    """
-    if not isinstance(node, Node):
-        return
-    for ref in node.find_all(Ref):
-        if ref.variant == "xref" and isinstance(ref.target, str):
-            rewritten = _rewrite_adoc_xref_target(ref.target)
-            if rewritten != ref.target:
-                ref.target = rewritten
-
-
-def _ensure_section_ids(node: Node) -> None:
-    """Recursively ensure every Section node has an id attribute based on its title.
-
-    [parameters]
-    `node` (Node):: Root `Node` tree to process in-place.
-    """
-    if not isinstance(node, Node):
-        return
-    for sec in node.find_all(Section):
-        if not sec.id:
-            title_str = sec.title.plain_text if sec.title is not None else ""
-            if title_str:
-                sec.id = _slugify(title_str)
 
 
 def generate_toc_html(asg_root: Node) -> str:
@@ -385,14 +341,7 @@ def collect_node_types(asg_root: Node) -> list[str]:
         raise TypeError(f"Expected Node, got {type(asg_root).__name__}")
 
     node_types: set[str] = set()
-    visited: set[int] = set()
-
-    def _traverse(node: Node) -> None:
-        node_id = id(node)
-        if node_id in visited:
-            return
-        visited.add(node_id)
-
+    for node in asg_root.walk():
         name = node.name
         if name:
             node_types.add(name.lower())
@@ -402,20 +351,4 @@ def collect_node_types(asg_root: Node) -> list[str]:
                 kind = getattr(node, "kind", None)
                 if isinstance(kind, str) and kind:
                     node_types.add(kind.lower())
-
-        for collection in node.get_child_collections().values():
-            for child in collection:
-                _traverse(child)
-
-        if node.title is not None:
-            _traverse(node.title)
-
-        if isinstance(node, Document):
-            if node.header is not None:
-                _traverse(node.header)
-            for fn in node.footnotes:
-                for inl in fn.inlines:
-                    _traverse(inl)
-
-    _traverse(asg_root)
     return sorted(node_types)
