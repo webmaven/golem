@@ -14,6 +14,7 @@ toc::[]
 
 === Added
 
+* **Auto-Escaped Chameleon TOC Rendering (`templates/default/toc.html` & `generate_toc_html()`):** Replaced raw HTML f-string interpolation in `golem.renderer.generate_toc_html()` with delegation to `asciidoctype`'s `render_toc()` and a Golem `default` theme `toc.html` override that auto-escapes all titles/IDs/glyph attributes and sanitizes glyph CSS class tokens via `GolemRenderer.sanitize_css_classes()`, forwarding `search_paths`/`plugin_search_paths` from `BuildEngine`.
 * **Custom Inline Macros (`extra_inline_macros`), Virtual Pages & `embedded=True` Body Rendering:**
   - Initialized build resolution context before `parse_ast()` and forwarded `extra_inline_macros=tuple(self._macro_handlers) or None` so plugin-registered inline macros fire end-to-end; passed `xref_ext=".html"` to `SemanticResolver`.
   - Wired `golem_discover_virtual_pages` into both `BuildEngine.build_site()` and `BuildEngine.check()`.

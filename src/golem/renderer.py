@@ -112,6 +112,17 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
                 sanitized.append(cleaned)
         return sanitized
 
+    def sanitize_css_classes(self, raw_classes: Any) -> str:
+        """Sanitize space-separated CSS class tokens to safe alphanumeric/hyphen/underscore names."""
+        if not isinstance(raw_classes, str):
+            return ""
+        cleaned: list[str] = []
+        for part in raw_classes.split():
+            token = re.sub(r"[^a-zA-Z0-9_-]", "", part)
+            if token and token not in cleaned:
+                cleaned.append(token)
+        return " ".join(cleaned)
+
     @asciidoctype.trusted_markup
     def render_view_content(self, view: ViewSpec) -> str:
         """Render raw HTML content for a validated derived view tab."""
@@ -161,6 +172,63 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
         return super().render(effective_node, context=context)
 
 
+def _resolve_renderer(
+    search_paths: Sequence[Path | str] | Path | str | None = None,
+    highlighter: Callable[[str, str], str | None] | None = None,
+    plugin_search_paths: Sequence[Path | str] | Path | str | None = None,
+    *,
+    strict_security: bool = False,
+    strict_nodes: bool = False,
+    validate_templates: bool = True,
+) -> GolemRenderer:
+    """Return the cached default `GolemRenderer` or build one for custom options."""
+    if isinstance(search_paths, (str, Path)):
+        search_paths = [search_paths]
+    if isinstance(plugin_search_paths, (str, Path)):
+        plugin_search_paths = [plugin_search_paths]
+
+    is_default_search_paths = (
+        search_paths is None or (len(search_paths) == 1 and Path(search_paths[0]).resolve() == DEFAULT_TEMPLATES_DIR.resolve())
+    ) and not plugin_search_paths
+    if (
+        is_default_search_paths
+        and highlighter is None
+        and not strict_security
+        and not strict_nodes
+        and (validate_templates or _DEFAULT_RENDERER is not None)
+    ):
+        return _get_default_renderer()
+
+    active_highlighter = highlighter if highlighter is not None else make_highlighter()
+    active_search_paths: list[Path] = [Path(p) for p in search_paths] if search_paths else []
+    active_plugin_paths: list[Path] = [Path(p) for p in plugin_search_paths] if plugin_search_paths else []
+    if DEFAULT_TEMPLATES_DIR.exists():
+        default_resolved = DEFAULT_TEMPLATES_DIR.resolve()
+        if default_resolved not in {p.resolve() for p in active_search_paths} and default_resolved not in {
+            p.resolve() for p in active_plugin_paths
+        }:
+            active_plugin_paths.append(DEFAULT_TEMPLATES_DIR)
+
+    def _vp(node: Node, ctx: Mapping[str, Any] | None = None) -> list[ViewSpec]:
+        _ = ctx
+        return extract_listing_views(
+            node,
+            highlighter=active_highlighter,
+            renderer=functools.partial(render_body, validate_templates=validate_templates),
+        )
+
+    return GolemRenderer(
+        embedded=True,
+        search_paths=active_search_paths,
+        plugin_search_paths=active_plugin_paths,
+        highlighter=active_highlighter,
+        strict_security=strict_security,
+        strict_nodes=strict_nodes,
+        validate_templates=validate_templates,
+        view_providers=[_vp],
+    )
+
+
 def render_body(
     asg_root: Node,
     search_paths: Sequence[Path | str] | Path | str | None = None,
@@ -203,51 +271,14 @@ def render_body(
     if not isinstance(asg_root, Node):
         raise TypeError(f"Expected Node, got {type(asg_root).__name__}")
 
-    if isinstance(search_paths, (str, Path)):
-        search_paths = [search_paths]
-    if isinstance(plugin_search_paths, (str, Path)):
-        plugin_search_paths = [plugin_search_paths]
-
-    is_default_search_paths = (
-        search_paths is None or (len(search_paths) == 1 and Path(search_paths[0]).resolve() == DEFAULT_TEMPLATES_DIR.resolve())
-    ) and not plugin_search_paths
-    if (
-        is_default_search_paths
-        and highlighter is None
-        and not strict_security
-        and not strict_nodes
-        and (validate_templates or _DEFAULT_RENDERER is not None)
-    ):
-        renderer = _get_default_renderer()
-    else:
-        active_highlighter = highlighter if highlighter is not None else make_highlighter()
-        active_search_paths: list[Path] = [Path(p) for p in search_paths] if search_paths else []
-        active_plugin_paths: list[Path] = [Path(p) for p in plugin_search_paths] if plugin_search_paths else []
-        if DEFAULT_TEMPLATES_DIR.exists():
-            default_resolved = DEFAULT_TEMPLATES_DIR.resolve()
-            if default_resolved not in {p.resolve() for p in active_search_paths} and default_resolved not in {
-                p.resolve() for p in active_plugin_paths
-            }:
-                active_plugin_paths.append(DEFAULT_TEMPLATES_DIR)
-
-        def _vp(node: Node, ctx: Mapping[str, Any] | None = None) -> list[ViewSpec]:
-            _ = ctx
-            return extract_listing_views(
-                node,
-                highlighter=active_highlighter,
-                renderer=functools.partial(render_body, validate_templates=validate_templates),
-            )
-
-        renderer = GolemRenderer(
-            embedded=True,
-            search_paths=active_search_paths,
-            plugin_search_paths=active_plugin_paths,
-            highlighter=active_highlighter,
-            strict_security=strict_security,
-            strict_nodes=strict_nodes,
-            validate_templates=validate_templates,
-            view_providers=[_vp],
-        )
+    renderer = _resolve_renderer(
+        search_paths=search_paths,
+        highlighter=highlighter,
+        plugin_search_paths=plugin_search_paths,
+        strict_security=strict_security,
+        strict_nodes=strict_nodes,
+        validate_templates=validate_templates,
+    )
 
     shared_ctx: dict[str, Any] = dict(context) if context else {}
     shared_ctx.setdefault("_listing_uid_state", {"map": {}, "seq": 0})
@@ -271,11 +302,29 @@ def _rewrite_adoc_xref_target(target: str) -> str:
     return target
 
 
-def generate_toc_html(asg_root: Node) -> str:
-    """Traverse `Section` nodes in a `Node` tree and build a Table of Contents HTML tree.
+def generate_toc_html(
+    asg_root: Node,
+    *,
+    max_depth: int | None = None,
+    search_paths: Sequence[Path | str] | Path | str | None = None,
+    plugin_search_paths: Sequence[Path | str] | Path | str | None = None,
+    strict_security: bool = False,
+    validate_templates: bool = True,
+) -> str:
+    """Render an auto-escaped Table of Contents HTML tree for *asg_root*.
+
+    Delegates outline extraction to ``asciidoctrine.extract_outline()`` and
+    template rendering to ``GolemRenderer.render_toc()`` (using Golem's
+    default ``toc.html`` theme template, which supports optional symbol-glyph
+    badges while auto-escaping all titles, IDs, and attributes).
 
     [parameters]
     `asg_root` (Node):: Typed `Node` representation of the document.
+    `max_depth` (int | None, optional):: Maximum outline depth relative to the first section's level (`base_level`).
+    `search_paths` (Sequence[Path | str] | Path | str | None, optional):: Optional custom template override directories.
+    `plugin_search_paths` (Sequence[Path | str] | Path | str | None, optional):: Optional plugin template directories.
+    `strict_security` (bool, optional):: Enforce strict template security checks. Defaults to `False`.
+    `validate_templates` (bool, optional):: Audit template search paths during renderer initialization. Defaults to `True`.
 
     [returns]
     `str`:: Rendered HTML5 Table of Contents markup, or an empty string if no sections exist.
@@ -283,54 +332,13 @@ def generate_toc_html(asg_root: Node) -> str:
     if not isinstance(asg_root, Node):
         raise TypeError(f"Expected Node, got {type(asg_root).__name__}")
 
-    sections = asg_root.find_all(Section)
-    if not sections:
-        return ""
-
-    base_level = sections[0].level
-    toc_parts: list[str] = ['<nav class="toc">\n<ul class="toc-list">\n']
-    current_level = base_level
-    first = True
-
-    for sec in sections:
-        level = sec.level
-        title_str = sec.title.plain_text if sec.title is not None else ""
-        anchor_id = sec.id or _slugify(title_str)
-
-        if level < base_level:
-            level = base_level
-
-        glyph_html = ""
-        glyph = sec.attributes.get("glyph")
-        if isinstance(glyph, dict):
-            glyph_html = f'<span class="symbol-glyph small {glyph.get("css_class", "")}" aria-label="{glyph.get("label", "")}">{glyph.get("letter", "")}</span> '
-
-        if first:
-            toc_parts.append(f'  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>')
-            first = False
-        else:
-            if level > current_level:
-                while current_level < level:
-                    toc_parts.append(f'\n  <ul class="toc-level-{current_level + 1}">\n')
-                    current_level += 1
-                toc_parts.append(f'  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>')
-            elif level < current_level:
-                while current_level > level:
-                    toc_parts.append("</li>\n  </ul>\n")
-                    current_level -= 1
-                toc_parts.append(
-                    f'</li>\n  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>'
-                )
-            else:
-                toc_parts.append(
-                    f'</li>\n  <li class="toc-item level-{level}"><a href="#{anchor_id}">{glyph_html}{title_str}</a>'
-                )
-
-    while current_level > base_level:
-        toc_parts.append("</li>\n  </ul>\n")
-        current_level -= 1
-    toc_parts.append("</li>\n</ul>\n</nav>")
-    return "".join(toc_parts)
+    renderer = _resolve_renderer(
+        search_paths=search_paths,
+        plugin_search_paths=plugin_search_paths,
+        strict_security=strict_security,
+        validate_templates=validate_templates,
+    )
+    return renderer.render_toc(asg_root, max_depth=max_depth)
 
 
 def collect_node_types(asg_root: Node) -> list[str]:

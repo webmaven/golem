@@ -747,7 +747,12 @@ class BuildEngine:
                 title_str = self._extract_page_title(asg, doc_path)
 
                 # 4. Compile layout via Chameleon templates
-                toc_html = generate_toc_html(asg)
+                toc_html = generate_toc_html(
+                    asg,
+                    search_paths=search_paths,
+                    plugin_search_paths=plugin_search_paths,
+                    validate_templates=False,
+                )
 
                 # Generate dynamic navigation HTML and chapter pagination for this page
                 rel_path = doc_path.relative_to(self.content_dir)
@@ -917,7 +922,12 @@ class BuildEngine:
                 validate_templates=False,
                 context={"static_url_prefix": f"{vp_root}static"},
             )
-            vp_toc = generate_toc_html(vp_doc)
+            vp_toc = generate_toc_html(
+                vp_doc,
+                search_paths=search_paths,
+                plugin_search_paths=plugin_search_paths,
+                validate_templates=False,
+            )
             vp_title = str(vp.metadata.get("title") or "") or self._extract_page_title(vp_doc, vp_rel)
             vp_html = self.compiler.compile_page(
                 title=vp_title,

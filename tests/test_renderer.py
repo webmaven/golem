@@ -955,3 +955,83 @@ Body text.
 
     render_body(asg, search_paths=[custom_dir], validate_templates=True)
     assert len(audit_calls) == 1
+
+
+def test_generate_toc_html_escapes_adversarial_inputs_and_renders_glyphs(tmp_path: Path):
+    """generate_toc_html escapes adversarial titles/IDs/glyphs and renders valid glyph badges."""
+    import asciidoctype
+    from asciidoctrine.nodes import Document, Section, Text, Title
+    from golem.renderer import DEFAULT_TEMPLATES_DIR
+
+    # Strict template security audit on default theme (including toc.html)
+    assert (
+        asciidoctype.audit_search_paths(
+            [DEFAULT_TEMPLATES_DIR],
+            strict=True,
+            renderer_cls=GolemRenderer,
+        )
+        == []
+    )
+
+    valid_glyph_sec = Section(
+        level=1,
+        title=Title(inlines=[Text("Engine")]),
+        attributes={
+            "id": "engine",
+            "glyph": {"letter": "C", "css_class": "glyph-class", "label": "Class"},
+        },
+    )
+    evil_sec = Section(
+        level=2,
+        title=Title(inlines=[Text('Map<K, V> & "quotes" <script>alert(1)</script>')]),
+        attributes={
+            "id": 'evil" onclick="alert(1)',
+            "glyph": {
+                "letter": "<img onerror=alert(1)>",
+                "css_class": 'glyph-class" onclick="alert(1)',
+                "label": 'Class" onmouseover="alert(1)',
+            },
+        },
+    )
+    doc = Document(blocks=[valid_glyph_sec, evil_sec])
+
+    toc_html = generate_toc_html(doc)
+
+    # Valid glyph badge renders cleanly
+    assert '<span class="symbol-glyph small glyph-class" aria-label="Class">C</span> Engine</a>' in toc_html
+
+    # Adversarial HTML and attributes are completely escaped/sanitized
+    assert "<script>" not in toc_html
+    assert "<img " not in toc_html
+    assert 'onclick="alert(1)"' not in toc_html
+    assert 'onmouseover="alert(1)"' not in toc_html
+    assert "Map&lt;K, V&gt; &amp;" in toc_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in toc_html
+    assert "&lt;img onerror=alert(1)&gt;" in toc_html
+
+    # max_depth and custom search_paths override work through generate_toc_html
+    shallow_html = generate_toc_html(doc, max_depth=1)
+    assert "Engine" in shallow_html
+    assert "Map&lt;K, V&gt;" not in shallow_html
+
+    custom_dir = tmp_path / "custom_toc"
+    custom_dir.mkdir()
+    (custom_dir / "toc.html").write_text(
+        '<nav class="custom-golem-toc" tal:condition="entries">'
+        '<a tal:repeat="e entries" tal:attributes="href string:#${e.id}" tal:content="e.title" />'
+        "</nav>",
+        encoding="utf-8",
+    )
+    custom_html = generate_toc_html(doc, search_paths=[custom_dir], strict_security=True)
+    assert '<nav class="custom-golem-toc">' in custom_html
+
+    # Explicit None values inside glyph dict do not serialize as literal "None"
+    none_glyph_sec = Section(
+        level=1,
+        title=Title(inlines=[Text("Nullable")]),
+        attributes={"id": "nullable", "glyph": {"letter": None, "css_class": None, "label": None}},
+    )
+    none_html = generate_toc_html(Document(blocks=[none_glyph_sec]))
+    assert 'aria-label=""' in none_html
+    assert 'class="symbol-glyph small"' in none_html
+    assert ">None<" not in none_html
