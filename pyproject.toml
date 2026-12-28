@@ -129,7 +129,33 @@ exclude = [
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "C90"]
+extend-select = ["TID251"]
 ignore = ["C901", "E501"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"asciidoctrine._lark_diagnostics".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.asg_serializer".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.attributes".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.auditor".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.catalog".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.columns".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.docinfo".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.earley_optimizer".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.errors".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.footnotes".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.grammar".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.header".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.lark_parser".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.list_continuations".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.loader".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.outline".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.pipeline".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.preprocessor".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.resolver".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.serializer".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.serializer_metadata".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.transformers".msg = "Import from top-level `asciidoctrine` instead."
+"asciidoctrine.workspace".msg = "Import from top-level `asciidoctrine` instead."
 
 [tool.ruff.format]
 line-ending = "lf"

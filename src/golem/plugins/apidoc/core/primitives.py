@@ -15,8 +15,8 @@ from typing import Any, Literal, cast
 from collections.abc import Sequence
 
 from asciidocstring import SECTION_ALIASES, classify_section_title
+from asciidoctrine import serialize_to_asciidoc
 from asciidoctrine.nodes import Node
-from asciidoctrine.serializer import serialize_to_asciidoc
 
 __all__ = [
     "BridgeStyle",

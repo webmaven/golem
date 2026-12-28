@@ -48,9 +48,8 @@ from collections.abc import Sequence
 
 import asciidoctrine
 import asciidoctype
-from asciidoctrine import SemanticResolver
+from asciidoctrine import SemanticResolver, WorkspaceCatalog
 from asciidoctrine.nodes import Document, Node
-from asciidoctrine.workspace import WorkspaceCatalog
 import click
 from golem.assets import sync_static_assets
 from golem.cache import BuildCache

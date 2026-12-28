@@ -60,7 +60,7 @@ import pluggy
 from golem.model import TemplateContext
 
 if TYPE_CHECKING:
-    from asciidoctrine.workspace import WorkspaceCatalog
+    from asciidoctrine import WorkspaceCatalog
 
     from golem.cache import BuildCache
     from golem.config import GolemConfig
