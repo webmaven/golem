@@ -127,6 +127,24 @@ def test_run_adoc_file_eager_mode(tmp_path: Path):
     assert failed == 0
 
 
+def test_doctest_plugin_mode_docs_exclude_phantom_auto():
+    """Verify golem.plugins.doctest docstrings do not advertise unsupported 'auto' execution mode."""
+    import inspect
+
+    import golem.plugins.doctest as doctest_pkg
+    import golem.plugins.doctest.runner as runner_mod
+
+    for fn in (
+        doctest_pkg.run_doctests,
+        runner_mod.run_adoc_file,
+        runner_mod.run_docstring_tests,
+        runner_mod.run_path,
+        runner_mod.run_all,
+    ):
+        doc = inspect.getdoc(fn) or ""
+        assert '"auto"' not in doc, f"{fn.__name__} docstring still advertises 'auto' mode"
+
+
 def test_run_adoc_file_split_sections(tmp_path: Path):
     from golem.plugins.doctest.runner import run_adoc_file
 

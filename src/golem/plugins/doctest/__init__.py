@@ -5,6 +5,7 @@ from collections.abc import Sequence
 import click
 import importlib
 
+from asciidoctest import ExecutionMode
 from golem.plugins import hookimpl
 from .runner import (
     run_adoc_file,
@@ -26,7 +27,7 @@ __all__ = [
 def run_doctests(
     paths: Sequence[Path | str] | None = None,
     source: str | None = None,
-    mode: str = "explicit",
+    mode: ExecutionMode = "explicit",
     verbose: bool = False,
     fail_fast: bool = False,
     split_sections: bool = False,
@@ -37,7 +38,7 @@ def run_doctests(
     Parameters:
         paths (Sequence[Path | str] | None): Paths to test files or directories.
         source (str | None): Python package or source file to extract tests from.
-        mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
+        mode (ExecutionMode): DocTest execution mode (``"explicit"`` or ``"eager"``).
         verbose (bool): Whether to print per-path verbose output (default: False;
             the CLI sets this to True unless ``--quiet`` is used).
         fail_fast (bool): Whether to stop on the first failure.
@@ -158,7 +159,7 @@ def golem_add_subcommands(cli: click.Group) -> None:
     )
     def doctest_command(
         paths: tuple[str, ...],
-        mode: str = "explicit",
+        mode: ExecutionMode = "explicit",
         source: str | None = None,
         quiet: bool = False,
         verbose: bool = False,

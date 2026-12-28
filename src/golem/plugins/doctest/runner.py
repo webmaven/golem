@@ -32,7 +32,7 @@ def _normalize_mode(mode: str) -> ExecutionMode:
 
 def run_adoc_file(
     path: Path | str,
-    mode: str = "explicit",
+    mode: ExecutionMode = "explicit",
     split_sections: bool = False,
     verbose_detail: bool = False,
 ) -> tuple[int, int, list[str]]:
@@ -40,7 +40,7 @@ def run_adoc_file(
 
     Parameters:
         path (Path | str): Path to the .adoc file.
-        mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
+        mode (ExecutionMode): DocTest execution mode (``"explicit"`` or ``"eager"``).
         split_sections (bool): Whether to split tests by section.
         verbose_detail (bool): Whether to print fine-grained per-block progress.
     Returns:
@@ -111,14 +111,14 @@ def run_adoc_file(
 
 def run_docstring_tests(
     source_target: Path | str,
-    mode: str = "explicit",
+    mode: ExecutionMode = "explicit",
     fail_fast: bool = False,
 ) -> tuple[int, int, list[str]]:
     """Extract and execute AsciiDoc docstring tests from a Python file, directory, or module.
 
     Parameters:
         source_target (Path | str): Python file, directory, or module to extract tests from.
-        mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
+        mode (ExecutionMode): DocTest execution mode (``"explicit"`` or ``"eager"``).
         fail_fast (bool): Whether to stop on the first failure.
     Returns:
         tuple[int, int, list[str]]: (passed_count, failed_count, error_messages)
@@ -142,7 +142,7 @@ def run_docstring_tests(
 
 def run_path(
     path: Path | str,
-    mode: str = "explicit",
+    mode: ExecutionMode = "explicit",
     fail_fast: bool = False,
     split_sections: bool = False,
     verbose_detail: bool = False,
@@ -151,7 +151,7 @@ def run_path(
 
     Parameters:
         path (Path | str): Path to a file or directory.
-        mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
+        mode (ExecutionMode): DocTest execution mode (``"explicit"`` or ``"eager"``).
         fail_fast (bool): Whether to stop on the first failure.
         split_sections (bool): Whether to split tests by section.
     Returns:
@@ -207,7 +207,7 @@ def run_path(
 def run_all(
     paths: Sequence[Path | str] | None = None,
     source: str | None = None,
-    mode: str = "explicit",
+    mode: ExecutionMode = "explicit",
     verbose: bool = False,
     verbose_detail: bool = False,
     fail_fast: bool = False,
@@ -218,7 +218,7 @@ def run_all(
     Parameters:
         paths (Sequence[Path | str] | None): Paths to test files or directories.
         source (str | None): Python package or source file to extract tests from.
-        mode (str): DocTest execution mode (``"explicit"``, ``"eager"``, ``"auto"``).
+        mode (ExecutionMode): DocTest execution mode (``"explicit"`` or ``"eager"``).
         verbose (bool): Whether to print per-path verbose output.
         verbose_detail (bool): Whether to print fine-grained per-file progress.
         fail_fast (bool): Whether to stop on the first failure.
