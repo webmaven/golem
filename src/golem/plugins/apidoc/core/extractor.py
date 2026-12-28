@@ -2,24 +2,24 @@ from __future__ import annotations
 
 import contextvars
 import logging
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
-from collections.abc import Sequence
 
 import griffe
 
 __all__ = [
     "GriffeContextFilter",
     "clear_griffe_cache",
-    "clear_griffe_context",
     "create_griffe_loader",
     "ensure_griffe_context_filter",
     "get_class_members",
     "get_module_members",
     "get_shared_griffe_loader",
+    "griffe_log_context",
     "is_symbol_visible",
     "lookup_loaded_object",
     "resolve_symbol",
-    "set_griffe_context",
 ]
 
 
@@ -33,19 +33,18 @@ __all__ = [
 _griffe_context: contextvars.ContextVar[dict | None] = contextvars.ContextVar("_griffe_context", default=None)
 
 
-def set_griffe_context(module_path: str | None = None, object_name: str | None = None) -> None:
-    """Record the module/object currently being processed by griffe.
-
-    Called before griffe calls so that any warnings griffe emits can be
-    annotated with the module/object/line context.
-    """
+@contextmanager
+def griffe_log_context(
+    module_path: str | None = None,
+    object_name: str | None = None,
+) -> Iterator[None]:
+    """Scope Griffe warning log context with nested/exception-safe token reset."""
     ensure_griffe_context_filter()
-    _griffe_context.set({"module_path": module_path, "object_name": object_name})
-
-
-def clear_griffe_context() -> None:
-    """Clear the griffe context."""
-    _griffe_context.set(None)
+    token = _griffe_context.set({"module_path": module_path, "object_name": object_name})
+    try:
+        yield
+    finally:
+        _griffe_context.reset(token)
 
 
 class GriffeContextFilter(logging.Filter):
@@ -169,16 +168,14 @@ def resolve_symbol(
             # skip loader.load(mod_name) and continue to its enclosing module prefix.
             continue
         try:
-            set_griffe_context(module_path=mod_name, object_name=mod_name)
-            mod = loader.load(mod_name)
-            if isinstance(mod, griffe.Module):
-                loaded_mod = mod
-                remaining_parts = parts[i:]
-                break
+            with griffe_log_context(module_path=mod_name, object_name=mod_name):
+                mod = loader.load(mod_name)
+                if isinstance(mod, griffe.Module):
+                    loaded_mod = mod
+                    remaining_parts = parts[i:]
+                    break
         except Exception:
             continue
-        finally:
-            clear_griffe_context()
 
     if loaded_mod is None:
         raise ValueError(f"Could not load or resolve module for symbol path: '{symbol_path}'")
@@ -191,21 +188,16 @@ def resolve_symbol(
             remaining_parts = remaining_parts[:max_depth]
 
     current: griffe.Object | griffe.Alias = loaded_mod
-    try:
-        for part in remaining_parts:
-            if isinstance(current, (griffe.Module, griffe.Class)):
-                if part in current.members:
-                    set_griffe_context(
-                        module_path=getattr(current, "path", None),
-                        object_name=f"{current.path}.{part}" if hasattr(current, "path") else part,
-                    )
+    for part in remaining_parts:
+        if isinstance(current, (griffe.Module, griffe.Class)):
+            if part in current.members:
+                obj_name = f"{current.path}.{part}" if hasattr(current, "path") else part
+                with griffe_log_context(module_path=getattr(current, "path", None), object_name=obj_name):
                     current = current.members[part]
-                else:
-                    raise ValueError(f"Symbol '{part}' not found in '{current.path}'")
             else:
-                raise ValueError(f"Cannot resolve child member '{part}' from '{current.path}' ({type(current).__name__})")
-    finally:
-        clear_griffe_context()
+                raise ValueError(f"Symbol '{part}' not found in '{current.path}'")
+        else:
+            raise ValueError(f"Cannot resolve child member '{part}' from '{current.path}' ({type(current).__name__})")
 
     if is_shared_loader:
         _griffe_symbol_cache[cache_key] = current

@@ -7,10 +7,9 @@ import sys
 from typing import TYPE_CHECKING, Any, Self
 from collections.abc import Sequence
 
-from asciidoctrine.nodes import Admonition, Document, Header, Paragraph, Text, Title
+from asciidoctrine.nodes import Admonition, Document, Header, Node, NodeTransformer, Paragraph, Text, Title
 import click
 
-from golem.model import NodeTransformer, Node
 from golem.plugins import GolemPlugin, hookimpl
 from .core.api import ApiGenOptions, AsciiDocApi
 from .core.extractor import clear_griffe_cache, ensure_griffe_context_filter, get_shared_griffe_loader, lookup_loaded_object

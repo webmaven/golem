@@ -36,7 +36,7 @@ from golem.plugins.source_links import (
     detect_branch,
     detect_repo_url,
 )
-from golem.renderer import GolemRenderer, collect_node_types, generate_toc_html, render_body
+from golem.renderer import GolemRenderer, generate_toc_html, render_body
 
 
 # ---------------------------------------------------------------------------
@@ -200,16 +200,13 @@ def test_renderer_type_guards_toc_clamping_and_node_types(tmp_path: Path) -> Non
     with pytest.raises(TypeError, match="Expected Node"):
         generate_toc_html("not-a-node")  # type: ignore[arg-type]
 
-    with pytest.raises(TypeError, match="Expected Node"):
-        collect_node_types("not-a-node")  # type: ignore[arg-type]
-
     # Single Path for plugin_search_paths
     doc = Document(blocks=[Paragraph(inlines=[Text("Hello"), ExtensionInline(kind="badge", target="ok")])])
     html_out = render_body(doc, plugin_search_paths=tmp_path)
     assert "Hello" in html_out
 
-    # collect_node_types picks up ExtensionInline kind
-    ntypes = collect_node_types(doc)
+    # Node.collect_node_types picks up ExtensionInline kind
+    ntypes = doc.collect_node_types()
     assert "badge" in ntypes
 
     # generate_toc_html clamps section level < base_level

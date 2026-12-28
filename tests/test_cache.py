@@ -167,3 +167,28 @@ def test_build_cache_file_stats_rehashes_when_stat_changes(tmp_path: Path) -> No
     new_digest = reloaded.get_sha256(target)
     assert new_digest != old_digest
     assert reloaded.data["file_stats"][str(target.resolve())] == [new_st.st_mtime_ns, new_st.st_size, new_digest]
+
+
+def test_build_cache_evict_files_clears_all_tables_and_sha_cache(tmp_path: Path) -> None:
+    """evict_files removes all per-file cache entries and in-memory SHA memoization."""
+    cache = BuildCache(tmp_path / "cache.json")
+    target = tmp_path / "deleted.adoc"
+    target.write_text("bye", encoding="utf-8")
+    key = str(target.resolve())
+
+    cache.get_sha256(target)
+    cache.data["files"][key] = "hash"
+    cache.data["dependencies"][key] = ["dep.adoc"]
+    cache.data["metadata"][key] = {"title": "Deleted"}
+    cache.data.setdefault("diagnostics", {})[key] = [{"code": "w"}]
+    assert key in cache._sha_cache
+
+    other_key = str((tmp_path / "keep.adoc").resolve())
+    cache.data["files"][other_key] = "keep-hash"
+
+    cache.evict_files([key, "nonexistent-key"])
+
+    for table in ("files", "file_stats", "dependencies", "metadata", "diagnostics"):
+        assert key not in cache.data.get(table, {})
+    assert key not in cache._sha_cache
+    assert cache.data["files"][other_key] == "keep-hash"

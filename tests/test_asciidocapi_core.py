@@ -377,7 +377,7 @@ def add(a: int, b: int) -> int:
 
 
 def test_get_asg_nodes_structure(tmp_path):
-    from golem.model import Node
+    from asciidoctrine.nodes import Node
     from golem.plugins.apidoc.core import AsciiDocApi
 
     pkg_dir = tmp_path / "asg_cls_pkg"
@@ -406,8 +406,7 @@ class Service:
 
 
 def test_get_asg_nodes_missing_symbol_warning(tmp_path):
-    from asciidoctrine.nodes import Admonition
-    from golem.model import Node
+    from asciidoctrine.nodes import Admonition, Node
     from golem.plugins.apidoc.core import AsciiDocApi
 
     api = AsciiDocApi(search_paths=[str(tmp_path)])
@@ -531,8 +530,7 @@ def test_function_node_warns_on_docstring_rot(tmp_path, caplog):
     """The function node pipeline emits a documentation drift warning for stale docstrings."""
     import logging
 
-    from asciidoctrine.nodes import Section
-    from golem.model import Node
+    from asciidoctrine.nodes import Node, Section
     from golem.plugins.apidoc.core import ApiGenOptions, AsciiDocApi
 
     pkg_dir = tmp_path / "rot_warn_pkg"

@@ -10,11 +10,11 @@ models into semantic HTML5 markup:
 2. Template Delegation:: Delegates `Node` translation directly to
    `asciidoctype.AsciiDoctypeRenderer`, supporting custom template search paths
    for layout and block component overrides.
-3. Document & Footnote Assembly:: For root `Document` nodes, sequentially renders
-   top-level block nodes and generates a dedicated HTML5 `<div id="footnotes">`
-   section containing backlinked `FootnoteEntry` references.
-4. Node Type Discovery:: Scans `Node` trees to discover active node types (`collect_node_types`),
-   enabling fine-grained cache invalidation and template mapping.
+3. Document & Footnote Assembly:: Delegates fragment rendering and trailing
+   `<div id="footnotes">` assembly directly to
+   `asciidoctype.AsciiDoctypeRenderer(embedded=True)`.
+4. Node Type Discovery:: Call `asg_root.collect_node_types()` on `asciidoctrine.nodes.Node`
+   for fine-grained cache invalidation and template mapping.
 
 == AsciiDoctype Integration
 
@@ -42,14 +42,13 @@ from typing import Any
 import asciidoctrine
 import asciidoctype
 from asciidoctype import ViewSpec
-from asciidoctrine.nodes import ExtensionBlock, Node
+from asciidoctrine.nodes import Node
 from golem.highlighting import make_highlighter
 from golem.views import extract_listing_views
 
 __all__ = [
     "DEFAULT_TEMPLATES_DIR",
     "GolemRenderer",
-    "collect_node_types",
     "generate_toc_html",
     "render_body",
 ]
@@ -218,10 +217,9 @@ def render_body(
     before rendering. `BuildEngine` passes `preresolved=True` after semantic resolution
     for zero-copy hot-path rendering.
 
-    When rendering a root `Document` node, individual child blocks are rendered sequentially
-    and any collected document footnotes (`FootnoteEntry`) are compiled into a trailing
-    `<div id="footnotes">` block with backlinking anchor tags. For non-document nodes or
-    fragments, the node is rendered directly.
+    Delegates fragment rendering—including trailing `<div id="footnotes">` assembly for
+    root `Document` nodes—to `asciidoctype.AsciiDoctypeRenderer(embedded=True)`. For
+    non-document nodes or fragments, the node is rendered directly without an HTML shell.
 
     [parameters]
     `asg_root` (Node):: Typed AST/ASG `Node` representation of the document or fragment.
@@ -308,32 +306,3 @@ def generate_toc_html(
         validate_templates=validate_templates,
     )
     return renderer.render_toc(asg_root, max_depth=max_depth)
-
-
-def collect_node_types(asg_root: Node) -> list[str]:
-    """Extract all unique `Node` names found in a document or node tree.
-
-    Recursively walks all child collections, titles, document headers, and footnotes
-    on a `Node` tree to collect every distinct node type name.
-
-    [parameters]
-    `asg_root` (Node):: Typed `Node` tree to inspect.
-
-    [returns]
-    `list[str]`:: Sorted list of unique lowercase node type names present in the tree.
-    """
-    if not isinstance(asg_root, Node):
-        raise TypeError(f"Expected Node, got {type(asg_root).__name__}")
-
-    node_types: set[str] = set()
-    for node in asg_root.walk():
-        name = node.name
-        if name:
-            node_types.add(name.lower())
-            if isinstance(node, ExtensionBlock) and node.kind:
-                node_types.add(node.kind.lower())
-            elif name.lower() == "extension":
-                kind = getattr(node, "kind", None)
-                if isinstance(kind, str) and kind:
-                    node_types.add(kind.lower())
-    return sorted(node_types)

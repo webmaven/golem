@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from asciidoctrine.nodes import Node
 from golem.engine import BuildEngine
 from golem.config import GolemConfig
-from golem.model import Node
 
 
 def test_incremental_rebuild_logic(tmp_path):

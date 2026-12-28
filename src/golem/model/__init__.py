@@ -1,24 +1,15 @@
-"""golem.model — public API for typed ASG traversal and template context contracts.
+"""golem.model — TypedDict contracts for template and plugin context state.
 
-Re-exports asciidoctrine's visitor/transformer infrastructure under
-Golem-stable names so plugins can subclass without importing asciidoctrine
-internals directly. Also formalizes TemplateContext, PageContext, and plugin
-context contribution contracts as TypedDict models.
+Formalizes `TemplateContext`, `PageContext`, and plugin context contribution
+contracts as `TypedDict` models. Import `Node`, `NodeVisitor`, and
+`NodeTransformer` directly from `asciidoctrine.nodes`.
 """
 
 from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from asciidoctrine.nodes import (
-    Node,
-    NodeTransformer,
-    NodeVisitor,
-)
-
 __all__ = [
-    "NodeTransformer",
-    "NodeVisitor",
     "BreadcrumbItem",
     "GlossaryContext",
     "GlossaryEntry",
@@ -27,7 +18,6 @@ __all__ = [
     "NavFlatItem",
     "NavHelpersContext",
     "NavTreeItem",
-    "Node",
     "PageContext",
     "PageLink",
     "SourceLinksContext",

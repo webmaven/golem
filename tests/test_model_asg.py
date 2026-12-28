@@ -4,19 +4,19 @@ from pathlib import Path
 from typing import Any
 
 
-def test_asg_visitor_import() -> None:
-    """NodeVisitor and NodeTransformer are importable from golem.model."""
-    from golem.model import Node, NodeTransformer, NodeVisitor
+def test_golem_model_excludes_asciidoctrine_node_reexports() -> None:
+    """golem.model holds only Golem TypedDict contracts, not asciidoctrine re-exports."""
+    import golem.model as model
 
-    assert issubclass(Node, object)
-    assert issubclass(NodeVisitor, object)
-    assert issubclass(NodeTransformer, NodeVisitor)
+    for removed in ("Node", "NodeVisitor", "NodeTransformer"):
+        assert not hasattr(model, removed)
+        assert removed not in model.__all__
 
 
 def test_asg_transformer_on_parsed_doc(tmp_path: Path) -> None:
     """NodeTransformer can walk a real parsed document and collect node names."""
     from asciidoctrine import SemanticResolver, parse_ast
-    from golem.model import Node, NodeTransformer
+    from asciidoctrine.nodes import Node, NodeTransformer
 
     adoc = tmp_path / "doc.adoc"
     adoc.write_text("= Hello\n\nA paragraph.\n\n== Section\n\nContent.\n")
@@ -94,9 +94,9 @@ def test_engine_extracts_attributes_from_typed_node(tmp_path: Path) -> None:
 
 def test_on_asg_created_receives_typed_node(tmp_path: Path) -> None:
     """Plugins implementing on_asg_created receive a Node instance."""
+    from asciidoctrine.nodes import Node
     from golem.config import GolemConfig
     from golem.engine import BuildEngine
-    from golem.model import Node
     from golem.plugins import hookimpl
 
     received_nodes: list[Node] = []

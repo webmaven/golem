@@ -67,7 +67,6 @@ from golem.plugins import (
 )
 from golem.renderer import (
     GolemRenderer,
-    collect_node_types,
     generate_toc_html,
     render_body,
 )
@@ -732,7 +731,7 @@ class BuildEngine:
                 # 1. Parse using asciidoctrine, or reuse the cached resolved ASG when source is unchanged.
                 asg, included_files = self._get_or_resolve_asg(doc_path, content, collect_all=collect_all)
 
-                page_node_types = collect_node_types(asg)
+                page_node_types = asg.collect_node_types()
 
                 # 3. Render body using Golem's ASG visitor (templates already audited once per build)
                 body_content = render_body(

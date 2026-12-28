@@ -10,11 +10,10 @@ from golem.plugins.apidoc.core.api import AsciiDocApi
 from golem.plugins.apidoc.core.extractor import (
     GriffeContextFilter,
     _griffe_context,
-    clear_griffe_context,
     create_griffe_loader,
+    griffe_log_context,
     is_symbol_visible,
     resolve_symbol,
-    set_griffe_context,
 )
 
 # ---------------------------------------------------------------------------
@@ -22,19 +21,34 @@ from golem.plugins.apidoc.core.extractor import (
 # ---------------------------------------------------------------------------
 
 
-def test_set_clear_griffe_context_roundtrip():
-    """set_griffe_context / clear_griffe_context roundtrips the ContextVar."""
+def test_griffe_log_context_roundtrip_nesting_and_exception_reset():
+    """griffe_log_context restores prior context on exit, nesting, and exceptions."""
     assert _griffe_context.get() is None
 
-    # Use api module as context target (formatter module removed)
-    set_griffe_context(module_path="golem.plugins.apidoc.core.api", object_name="get_asg_nodes")
-    ctx = _griffe_context.get()
-    assert ctx is not None
-    assert ctx["module_path"] == "golem.plugins.apidoc.core.api"
-    assert ctx["object_name"] == "get_asg_nodes"
+    with griffe_log_context(module_path="golem.plugins.apidoc.core.api", object_name="get_asg_nodes"):
+        assert _griffe_context.get() == {
+            "module_path": "golem.plugins.apidoc.core.api",
+            "object_name": "get_asg_nodes",
+        }
+        with pytest.raises(RuntimeError, match="boom"):
+            with griffe_log_context(module_path="inner.mod", object_name="inner_fn"):
+                assert _griffe_context.get() == {"module_path": "inner.mod", "object_name": "inner_fn"}
+                raise RuntimeError("boom")
+        assert _griffe_context.get() == {
+            "module_path": "golem.plugins.apidoc.core.api",
+            "object_name": "get_asg_nodes",
+        }
 
-    clear_griffe_context()
     assert _griffe_context.get() is None
+
+
+def test_legacy_imperative_griffe_context_helpers_removed():
+    """set_griffe_context and clear_griffe_context are removed in favor of griffe_log_context."""
+    import golem.plugins.apidoc.core.extractor as extractor
+
+    for removed in ("set_griffe_context", "clear_griffe_context"):
+        assert not hasattr(extractor, removed)
+        assert removed not in extractor.__all__
 
 
 def test_griffe_context_filter_attached_lazily_not_at_import():
@@ -55,42 +69,37 @@ def test_griffe_context_filter_attached_lazily_not_at_import():
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
-def test_set_griffe_context_partial():
-    """set_griffe_context accepts only module_path or only object_name."""
-    set_griffe_context(module_path="my.module")
-    ctx = _griffe_context.get()
-    assert ctx == {"module_path": "my.module", "object_name": None}
-    clear_griffe_context()
+def test_griffe_log_context_partial():
+    """griffe_log_context accepts only module_path or only object_name."""
+    with griffe_log_context(module_path="my.module"):
+        assert _griffe_context.get() == {"module_path": "my.module", "object_name": None}
 
-    set_griffe_context(object_name="my_object")
-    ctx = _griffe_context.get()
-    assert ctx == {"module_path": None, "object_name": "my_object"}
-    clear_griffe_context()
+    with griffe_log_context(object_name="my_object"):
+        assert _griffe_context.get() == {"module_path": None, "object_name": "my_object"}
 
 
 def test_griffe_context_filter_injects_module_path():
     """GriffeContextFilter sets record.module from context when present."""
     f = GriffeContextFilter()
 
-    set_griffe_context(module_path="golem.plugins.apidoc.core.api", object_name="render_class")
-    record = logging.LogRecord(
-        name="griffe",
-        level=logging.WARNING,
-        pathname="",
-        lineno=0,
-        msg="No type or annotation for parameter 'docstring'",
-        args=(),
-        exc_info=None,
-    )
-    assert f.filter(record)
-    assert "[golem.plugins.apidoc.core.api.render_class]" in record.getMessage()
-    clear_griffe_context()
+    with griffe_log_context(module_path="golem.plugins.apidoc.core.api", object_name="render_class"):
+        record = logging.LogRecord(
+            name="griffe",
+            level=logging.WARNING,
+            pathname="",
+            lineno=0,
+            msg="No type or annotation for parameter 'docstring'",
+            args=(),
+            exc_info=None,
+        )
+        assert f.filter(record)
+        assert "[golem.plugins.apidoc.core.api.render_class]" in record.getMessage()
 
 
 def test_griffe_context_filter_no_context_leaves_unchanged():
     """GriffeContextFilter leaves record unchanged when no context is set."""
     f = GriffeContextFilter()
-    clear_griffe_context()  # ensure no context leaks from prior tests
+    assert _griffe_context.get() is None
     record = logging.LogRecord(
         name="griffe",
         level=logging.WARNING,
@@ -108,40 +117,38 @@ def test_griffe_context_filter_object_name_not_duplicated():
     """GriffeContextFilter does not prepend object name if already in message."""
     f = GriffeContextFilter()
 
-    set_griffe_context(module_path="my.module", object_name="my_object")
-    record = logging.LogRecord(
-        name="griffe",
-        level=logging.WARNING,
-        pathname="",
-        lineno=0,
-        msg="[my_object] No type or annotation for parameter 'docstring'",
-        args=(),
-        exc_info=None,
-    )
-    assert f.filter(record)
-    assert "[my.module.my_object]" in record.getMessage()
-    # Object name already present; should not be duplicated.
-    assert record.getMessage().count("[my_object]") == 1
-    clear_griffe_context()
+    with griffe_log_context(module_path="my.module", object_name="my_object"):
+        record = logging.LogRecord(
+            name="griffe",
+            level=logging.WARNING,
+            pathname="",
+            lineno=0,
+            msg="[my_object] No type or annotation for parameter 'docstring'",
+            args=(),
+            exc_info=None,
+        )
+        assert f.filter(record)
+        assert "[my.module.my_object]" in record.getMessage()
+        # Object name already present; should not be duplicated.
+        assert record.getMessage().count("[my_object]") == 1
 
 
 def test_griffe_context_filter_warning_only():
     """GriffeContextFilter passes through non-warning records unchanged."""
     f = GriffeContextFilter()
 
-    set_griffe_context(module_path="my.module", object_name="my_object")
-    record = logging.LogRecord(
-        name="griffe",
-        level=logging.INFO,
-        pathname="",
-        lineno=0,
-        msg="Loading module my.module",
-        args=(),
-        exc_info=None,
-    )
-    assert f.filter(record)
-    assert "[my.module.my_object] Loading module my.module" == record.getMessage()
-    clear_griffe_context()
+    with griffe_log_context(module_path="my.module", object_name="my_object"):
+        record = logging.LogRecord(
+            name="griffe",
+            level=logging.INFO,
+            pathname="",
+            lineno=0,
+            msg="Loading module my.module",
+            args=(),
+            exc_info=None,
+        )
+        assert f.filter(record)
+        assert "[my.module.my_object] Loading module my.module" == record.getMessage()
 
 
 # ---------------------------------------------------------------------------
@@ -283,17 +290,12 @@ def add(a: int, b: int) -> int:
 
 def test_griffe_context_isolated_between_calls():
     """Context must not leak between sequential griffe operations."""
-    set_griffe_context(module_path="first.module", object_name="first_fn")
-    assert _griffe_context.get()["module_path"] == "first.module"
-
-    clear_griffe_context()
+    with griffe_log_context(module_path="first.module", object_name="first_fn"):
+        assert _griffe_context.get() == {"module_path": "first.module", "object_name": "first_fn"}
     assert _griffe_context.get() is None
 
-    set_griffe_context(module_path="second.module", object_name="second_fn")
-    assert _griffe_context.get()["module_path"] == "second.module"
-    assert _griffe_context.get()["object_name"] == "second_fn"
-
-    clear_griffe_context()
+    with griffe_log_context(module_path="second.module", object_name="second_fn"):
+        assert _griffe_context.get() == {"module_path": "second.module", "object_name": "second_fn"}
     assert _griffe_context.get() is None
 
 

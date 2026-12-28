@@ -654,14 +654,8 @@ class StalenessTracker:
         """
         clean_html = self.output_dir.exists()
         content_root = self.content_dir.resolve()
+        self.cache.evict_files(deleted_files)
         for d in deleted_files:
-            self.cache.data.get("files", {}).pop(d, None)
-            self.cache.data.get("file_stats", {}).pop(d, None)
-            self.cache.data.get("dependencies", {}).pop(d, None)
-            self.cache.data.get("metadata", {}).pop(d, None)
-            self.cache.data.get("diagnostics", {}).pop(d, None)
-            if hasattr(self.cache, "_sha_cache"):
-                self.cache._sha_cache.pop(d, None)
             d_path = Path(d)
             if not clean_html or d_path.suffix != ".adoc" or self.is_partial(d_path):
                 continue

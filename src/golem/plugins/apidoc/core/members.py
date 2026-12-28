@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import griffe
 from asciidoctrine.nodes import Admonition, Node, Paragraph, Text
 
-from .extractor import clear_griffe_context, lookup_loaded_object, resolve_symbol, set_griffe_context
+from .extractor import griffe_log_context, lookup_loaded_object, resolve_symbol
 from .nodes import NodesMixin
 from .primitives import _short_description
 
@@ -25,14 +25,11 @@ class MembersMixin(NodesMixin):
         cached = lookup_loaded_object(self._loader, package_name)
         if isinstance(cached, griffe.Module):
             return cached
-        set_griffe_context(module_path=package_name, object_name=package_name)
-        try:
+        with griffe_log_context(module_path=package_name, object_name=package_name):
             obj = self._loader.load(package_name)
             if not isinstance(obj, griffe.Module):
                 raise TypeError(f"Loaded object for '{package_name}' is not a Module: {type(obj).__name__}")
             return obj
-        finally:
-            clear_griffe_context()
 
     def resolve_symbol(self, symbol_path: str, max_depth: int | None = None) -> griffe.Object | griffe.Alias:
         """Resolve a fully qualified symbol path to a Griffe object or alias."""
@@ -261,11 +258,10 @@ class MembersMixin(NodesMixin):
             obj = self._unwrap_member(obj)
 
             level = max(1, min(6, 2 + heading_level_offset + self.options.heading_level_offset))
-            set_griffe_context(
+            with griffe_log_context(
                 module_path=getattr(obj, "path", None),
                 object_name=getattr(obj, "name", symbol),
-            )
-            try:
+            ):
                 if isinstance(obj, griffe.Module):
                     blocks = self._module_nodes(obj, target_depth, level)
                 elif isinstance(obj, griffe.Class):
@@ -279,8 +275,6 @@ class MembersMixin(NodesMixin):
 
                 self.ensure_absolute_levels(blocks, base_level=level)
                 return blocks
-            finally:
-                clear_griffe_context()
         except Exception as e:
             return [
                 Admonition(

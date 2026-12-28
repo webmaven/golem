@@ -25,8 +25,9 @@ from asciidoctrine.nodes import (
     Document,
     IndexTerm,
     Node,
+    NodeVisitor,
 )
-from golem.model import NodeVisitor, GlossaryEntry, TemplateContext
+from golem.model import GlossaryEntry, TemplateContext
 from golem.plugins import GolemPlugin, hookimpl
 
 if TYPE_CHECKING:

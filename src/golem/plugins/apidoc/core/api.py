@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from asciidoctrine.nodes import Node, Section
 import griffe
 
-from .extractor import create_griffe_loader, set_griffe_context, clear_griffe_context
+from .extractor import create_griffe_loader, griffe_log_context
 from .members import MembersMixin
 from .primitives import _nodes_to_adoc
 
@@ -97,11 +97,8 @@ class AsciiDocApi(MembersMixin):
         """Render a Griffe Module object to a list of ASG nodes."""
         target_depth = depth if depth is not None else self.options.depth
         level = heading_level + self.options.heading_level_offset
-        set_griffe_context(module_path=getattr(module, "path", None), object_name=module.name)
-        try:
+        with griffe_log_context(module_path=getattr(module, "path", None), object_name=module.name):
             return self._module_nodes(module, depth=target_depth, level=level)
-        finally:
-            clear_griffe_context()
 
     def render_class(
         self,
@@ -112,11 +109,8 @@ class AsciiDocApi(MembersMixin):
         """Render a Griffe Class object to an ASG Section node."""
         target_depth = depth if depth is not None else self.options.depth
         level = heading_level + self.options.heading_level_offset
-        set_griffe_context(module_path=getattr(cls, "path", None), object_name=cls.name)
-        try:
+        with griffe_log_context(module_path=getattr(cls, "path", None), object_name=cls.name):
             return self._class_node(cls, depth=target_depth, level=level)
-        finally:
-            clear_griffe_context()
 
     def render_function(
         self,
@@ -125,11 +119,8 @@ class AsciiDocApi(MembersMixin):
     ) -> Section:
         """Render a Griffe Function object to an ASG Section node."""
         level = heading_level + self.options.heading_level_offset
-        set_griffe_context(module_path=getattr(func, "path", None), object_name=func.name)
-        try:
+        with griffe_log_context(module_path=getattr(func, "path", None), object_name=func.name):
             return self._function_node(func, depth="full", level=level)
-        finally:
-            clear_griffe_context()
 
     def render_attribute(
         self,
@@ -138,11 +129,8 @@ class AsciiDocApi(MembersMixin):
     ) -> Section:
         """Render a Griffe Attribute object to an ASG Section node."""
         level = heading_level + self.options.heading_level_offset
-        set_griffe_context(module_path=getattr(attr, "path", None), object_name=attr.name)
-        try:
+        with griffe_log_context(module_path=getattr(attr, "path", None), object_name=attr.name):
             return self._attribute_node(attr, depth="full", level=level)
-        finally:
-            clear_griffe_context()
 
     def generate_package_docs(
         self,

@@ -14,7 +14,7 @@ cache database integrity across concurrent build processes.
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 import hashlib
 import json
@@ -174,6 +174,16 @@ class BuildCache:
 
         self.data = {"files": {}, "dependencies": {}, "metadata": {}}
         self._sha_cache = {}
+
+    def evict_files(self, keys: Iterable[str]) -> None:
+        """Remove all cached entries and memoized file stats for *keys*."""
+        for key in keys:
+            self.data.get("files", {}).pop(key, None)
+            self.data.get("file_stats", {}).pop(key, None)
+            self.data.get("dependencies", {}).pop(key, None)
+            self.data.get("metadata", {}).pop(key, None)
+            self.data.get("diagnostics", {}).pop(key, None)
+            self._sha_cache.pop(key, None)
 
     @contextmanager
     def _cache_lock(self) -> Generator[None, None, None]:

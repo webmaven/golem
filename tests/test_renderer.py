@@ -302,8 +302,6 @@ End content.
 
 
 def test_collect_node_types():
-    from golem.renderer import collect_node_types
-
     doc = Document(
         blocks=[
             Section(level=1, title=Title(inlines=[Text("Sec 1")])),
@@ -311,7 +309,7 @@ def test_collect_node_types():
             Admonition(variant="note", blocks=[Paragraph(inlines=[Text("note text")])]),
         ]
     )
-    types = collect_node_types(doc)
+    types = doc.collect_node_types()
     assert "document" in types
     assert "section" in types
     assert "listing" in types
@@ -323,7 +321,6 @@ def test_collect_node_types():
 
 def test_collect_node_types_with_ast_node():
     from asciidoctrine.nodes import Document, Section, Paragraph, Text, Table, TableRow, TableCell
-    from golem.renderer import collect_node_types
 
     doc = Document(
         blocks=[
@@ -337,7 +334,7 @@ def test_collect_node_types_with_ast_node():
             )
         ]
     )
-    types = collect_node_types(doc)
+    types = doc.collect_node_types()
     assert "document" in types
     assert "section" in types
     assert "paragraph" in types

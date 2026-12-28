@@ -39,7 +39,7 @@ def test_apidoc_plugin_registration():
 def test_ast_level_apidoc_splicing_with_typed_nodes(tmp_path):
     from asciidoctrine import parse_ast
     from asciidoctrine import SemanticResolver
-    from golem.model import Node
+    from asciidoctrine.nodes import Node
     from golem.plugins import apidoc
     from golem.plugins.apidoc import AsciiDocApi
     from golem.renderer import render_body
@@ -98,8 +98,7 @@ Concluding text.
 
 
 def test_get_asg_nodes_invalid_symbol_returns_typed_admonition():
-    from asciidoctrine.nodes import Admonition
-    from golem.model import Node
+    from asciidoctrine.nodes import Admonition, Node
     from golem.plugins.apidoc import AsciiDocApi
 
     api = AsciiDocApi()
