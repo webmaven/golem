@@ -598,15 +598,25 @@ def test_engine_passes_template_search_paths_to_render_body(tmp_path, monkeypatc
     orig_render_body = golem.engine.render_body
 
     captured_validate_templates: list[bool] = []
+    captured_preresolved: list[bool] = []
 
-    def mock_render_body(asg, search_paths=None, plugin_search_paths=None, *, validate_templates=True):
+    def mock_render_body(
+        asg,
+        search_paths=None,
+        plugin_search_paths=None,
+        *,
+        validate_templates=True,
+        preresolved=False,
+    ):
         captured_search_paths.append(search_paths)
         captured_validate_templates.append(validate_templates)
+        captured_preresolved.append(preresolved)
         return orig_render_body(
             asg,
             search_paths=search_paths,
             plugin_search_paths=plugin_search_paths,
             validate_templates=validate_templates,
+            preresolved=preresolved,
         )
 
     monkeypatch.setattr(golem.engine, "render_body", mock_render_body)
@@ -615,6 +625,7 @@ def test_engine_passes_template_search_paths_to_render_body(tmp_path, monkeypatc
 
     assert len(captured_search_paths) == 1
     assert captured_validate_templates == [False]
+    assert captured_preresolved == [True]
     assert captured_search_paths[0] is not None
     # Check that custom_tpl is in the search paths
     search_path_strs = [str(p) for p in captured_search_paths[0]]

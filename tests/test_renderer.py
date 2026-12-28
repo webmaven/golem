@@ -957,6 +957,81 @@ Body text.
     assert len(audit_calls) == 1
 
 
+def test_golem_renderer_eliminates_render_override_and_private_ctx_smuggling(monkeypatch):
+    """GolemRenderer delegates render() directly and render_body() never smuggles private ctx keys."""
+    import pytest
+    import asciidoctype
+    from asciidoctrine.nodes import Ref
+    import golem.renderer as renderer_mod
+
+    # 1. GolemRenderer does not override AsciiDoctypeRenderer.render
+    assert GolemRenderer.render is asciidoctype.AsciiDoctypeRenderer.render
+
+    # 2. Cycle detection works directly through AsciiDoctypeRenderer.render and render_body()
+    cyclic_sec = Section(level=1, title=Title(inlines=[Text("Loop")]))
+    cyclic_sec.blocks.append(cyclic_sec)
+    with pytest.raises(asciidoctype.AsciiDoctypeRenderingError, match="Cycle"):
+        GolemRenderer(embedded=True).render(cyclic_sec)
+    with pytest.raises(asciidoctype.AsciiDoctypeRenderingError, match="Cycle"):
+        render_body(cyclic_sec)
+
+    # 2b. Standalone non-Document Section fragment gets slugged ID without mutating caller node
+    standalone_sec = Section(level=1, title=Title(inlines=[Text("Standalone Fragment")]))
+    standalone_html = render_body(standalone_sec)
+    assert 'id="_standalone_fragment"' in standalone_html
+    assert standalone_sec.id is None
+
+    # 3. Unresolved parse_ast() input is normalized once at render_body() entry without mutating caller AST
+    raw_doc = asciidoctrine.parse_ast("== Raw Heading\n\nSee xref:guide/start.adoc#intro[Start].\n")
+    raw_sec = raw_doc.find_all(Section)[0]
+    raw_ref = [r for r in raw_doc.find_all(Ref) if r.variant == "xref"][0]
+    assert raw_sec.id is None
+    assert raw_ref.target == "guide/start.adoc#intro"
+
+    resolve_calls: list[object] = []
+    orig_resolve = asciidoctrine.resolve
+
+    def _spy_resolve(node, *args, **kwargs):
+        resolve_calls.append((node, kwargs))
+        return orig_resolve(node, *args, **kwargs)
+
+    monkeypatch.setattr(asciidoctrine, "resolve", _spy_resolve)
+
+    captured_contexts: list[dict[str, object] | None] = []
+    orig_render = asciidoctype.AsciiDoctypeRenderer.render
+
+    def _spy_render(self, node, context=None):
+        if len(captured_contexts) == 0:
+            captured_contexts.append(dict(context) if context is not None else None)
+        return orig_render(self, node, context=context)
+
+    monkeypatch.setattr(asciidoctype.AsciiDoctypeRenderer, "render", _spy_render)
+
+    html_default = render_body(raw_doc, context={"static_url_prefix": "/static"})
+    assert 'id="_raw_heading"' in html_default
+    assert 'href="guide/start.html#intro"' in html_default
+    assert raw_sec.id is None
+    assert raw_ref.target == "guide/start.adoc#intro"
+    assert len(resolve_calls) == 1
+
+    # No private _visited / _listing_uid_state / _validate_templates keys smuggled into context
+    assert len(captured_contexts) == 1
+    root_ctx = captured_contexts[0] or {}
+    assert "_visited" not in root_ctx
+    assert "_listing_uid_state" not in root_ctx
+    assert "_validate_templates" not in root_ctx
+    assert root_ctx.get("static_url_prefix") == "/static"
+
+    # 4. preresolved=True skips asciidoctrine.resolve() on the BuildEngine fast path
+    resolved_doc = orig_resolve(raw_doc, in_place=False, assign_section_ids=True, xref_ext=".html")
+    resolve_calls.clear()
+    html_fast = render_body(resolved_doc, preresolved=True)
+    assert len(resolve_calls) == 0
+    assert 'id="_raw_heading"' in html_fast
+    assert 'href="guide/start.html#intro"' in html_fast
+    assert not hasattr(renderer_mod, "_rewrite_adoc_xref_target")
+
+
 def test_generate_toc_html_escapes_adversarial_inputs_and_renders_glyphs(tmp_path: Path):
     """generate_toc_html escapes adversarial titles/IDs/glyphs and renders valid glyph badges."""
     import asciidoctype

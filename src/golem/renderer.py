@@ -6,7 +6,7 @@ Golem's rendering pipeline converts structured `asciidoctrine.nodes.Node` docume
 models into semantic HTML5 markup:
 
 1. Section ID Normalization:: Ensures every section heading possesses a unique,
-   deterministic slug identifier for stable anchor linking (`slugify_id`).
+   deterministic slug identifier for stable anchor linking via `asciidoctrine.resolve`.
 2. Template Delegation:: Delegates `Node` translation directly to
    `asciidoctype.AsciiDoctypeRenderer`, supporting custom template search paths
    for layout and block component overrides.
@@ -32,7 +32,6 @@ HTML structure that mirrors the hierarchical document outline.
 
 from __future__ import annotations
 
-import copy
 import functools
 import html
 import re
@@ -40,10 +39,10 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import asciidoctrine
 import asciidoctype
 from asciidoctype import ViewSpec
-from asciidoctrine import slugify_id as _slugify
-from asciidoctrine.nodes import ExtensionBlock, Node, Ref, Section
+from asciidoctrine.nodes import ExtensionBlock, Node
 from golem.highlighting import make_highlighter
 from golem.views import extract_listing_views
 
@@ -60,14 +59,22 @@ DEFAULT_TEMPLATES_DIR: Path = Path(__file__).parent / "templates" / "default"
 _DEFAULT_RENDERER: "GolemRenderer | None" = None
 
 
-def _listing_view_provider(node: Node, ctx: Mapping[str, Any] | None = None) -> list[ViewSpec]:
-    """``asciidoctype`` ``ViewProvider`` adapter for Golem derived listing views."""
-    vt = bool(ctx.get("_validate_templates", True)) if ctx else True
-    return extract_listing_views(
-        node,
-        highlighter=make_highlighter(),
-        renderer=functools.partial(render_body, validate_templates=vt),
-    )
+def _make_listing_view_provider(
+    highlighter: Callable[[str, str], str | None],
+) -> Callable[[Node, Mapping[str, Any] | None], list[ViewSpec]]:
+    """Build an ``asciidoctype`` ``ViewProvider`` bound to *highlighter*.
+
+    Template validation is disabled on nested derived-view renders because the
+    owning ``GolemRenderer`` already audited template search paths (when enabled)
+    during initialization.
+    """
+    bound_renderer = functools.partial(render_body, validate_templates=False)
+
+    def _provider(node: Node, ctx: Mapping[str, Any] | None = None) -> list[ViewSpec]:
+        _ = ctx
+        return extract_listing_views(node, highlighter=highlighter, renderer=bound_renderer)
+
+    return _provider
 
 
 def _get_default_renderer() -> "GolemRenderer":
@@ -81,11 +88,12 @@ def _get_default_renderer() -> "GolemRenderer":
         active_search_paths: list[Path] = []
         if DEFAULT_TEMPLATES_DIR.exists():
             active_search_paths.append(DEFAULT_TEMPLATES_DIR)
+        default_highlighter = make_highlighter()
         _DEFAULT_RENDERER = GolemRenderer(
             embedded=True,
             search_paths=active_search_paths,
-            highlighter=make_highlighter(),
-            view_providers=[_listing_view_provider],
+            highlighter=default_highlighter,
+            view_providers=[_make_listing_view_provider(default_highlighter)],
         )
     return _DEFAULT_RENDERER
 
@@ -139,38 +147,6 @@ class GolemRenderer(asciidoctype.AsciiDoctypeRenderer):
             return ""
         return str(node.attributes.get("signature_html", ""))
 
-    @asciidoctype.trusted_markup
-    def render(self, node: Node, context: dict[str, Any] | None = None) -> str:
-        """Render *node* without mutating it in place.
-
-        Supplies deterministic slugged section IDs and ``.html`` interdocument
-        xref targets via shallow copies when rendering unresolved standalone nodes.
-        """
-        effective_node = node
-        if isinstance(node, Section) and not node.id and node.title is not None:
-            title_str = node.title.plain_text
-            if title_str:
-                effective_node = copy.copy(node)
-                effective_node.attributes = dict(node.attributes)
-                effective_node.id = _slugify(title_str)
-        elif isinstance(node, Ref) and node.variant == "xref" and isinstance(node.target, str):
-            rewritten = _rewrite_adoc_xref_target(node.target)
-            if rewritten != node.target:
-                effective_node = copy.copy(node)
-                effective_node.target = rewritten
-
-        if effective_node is not node:
-            visited: set[int] = set(context.get("_visited", ())) if context else set()
-            if id(node) in visited:
-                raise asciidoctype.AsciiDoctypeRenderingError(
-                    "Recursion depth limit exceeded / Cycle detected in ASG structure.",
-                    node=node,
-                )
-            visited.add(id(node))
-            context = {**(context or {}), "_visited": visited}
-
-        return super().render(effective_node, context=context)
-
 
 def _resolve_renderer(
     search_paths: Sequence[Path | str] | Path | str | None = None,
@@ -209,14 +185,6 @@ def _resolve_renderer(
         }:
             active_plugin_paths.append(DEFAULT_TEMPLATES_DIR)
 
-    def _vp(node: Node, ctx: Mapping[str, Any] | None = None) -> list[ViewSpec]:
-        _ = ctx
-        return extract_listing_views(
-            node,
-            highlighter=active_highlighter,
-            renderer=functools.partial(render_body, validate_templates=validate_templates),
-        )
-
     return GolemRenderer(
         embedded=True,
         search_paths=active_search_paths,
@@ -225,7 +193,7 @@ def _resolve_renderer(
         strict_security=strict_security,
         strict_nodes=strict_nodes,
         validate_templates=validate_templates,
-        view_providers=[_vp],
+        view_providers=[_make_listing_view_provider(active_highlighter)],
     )
 
 
@@ -238,14 +206,17 @@ def render_body(
     strict_security: bool = False,
     strict_nodes: bool = False,
     validate_templates: bool = True,
+    preresolved: bool = False,
     context: dict[str, Any] | None = None,
 ) -> str:
     """Render a typed `Node` structure into static HTML5 markup without mutating it.
 
     Accepts an `asciidoctrine.nodes.Node` instance and translates the node structure into
-    HTML5 markup via `GolemRenderer`. Unresolved section IDs and interdocument `.adoc`
-    xref targets are normalized non-destructively during rendering for standalone callers;
-    `BuildEngine` normalizes them earlier during semantic resolution.
+    HTML5 markup via `GolemRenderer`. When `preresolved` is `False` (the default for
+    standalone callers), `asg_root` is normalized non-destructively via
+    `asciidoctrine.resolve(..., in_place=False, assign_section_ids=True, xref_ext=".html")`
+    before rendering. `BuildEngine` passes `preresolved=True` after semantic resolution
+    for zero-copy hot-path rendering.
 
     When rendering a root `Document` node, individual child blocks are rendered sequentially
     and any collected document footnotes (`FootnoteEntry`) are compiled into a trailing
@@ -260,6 +231,7 @@ def render_body(
     `strict_security` (bool, optional):: Enforce strict template security checks. Defaults to `False`.
     `strict_nodes` (bool, optional):: Raise on unknown node types without templates. Defaults to `False`.
     `validate_templates` (bool, optional):: Audit template search paths during renderer initialization. Defaults to `True`; `BuildEngine` passes `False` after running its per-build audit.
+    `preresolved` (bool, optional):: Set to `True` when `asg_root` has already been resolved with `assign_section_ids=True` and `xref_ext=".html"` to skip non-mutating re-resolution. Defaults to `False`.
     `context` (dict[str, Any] | None, optional):: Optional template context dictionary (e.g., `static_url_prefix`).
 
     [returns]
@@ -280,26 +252,23 @@ def render_body(
         validate_templates=validate_templates,
     )
 
-    shared_ctx: dict[str, Any] = dict(context) if context else {}
-    shared_ctx.setdefault("_listing_uid_state", {"map": {}, "seq": 0})
-    shared_ctx["_validate_templates"] = validate_templates
+    if preresolved:
+        target_node = asg_root
+    else:
+        try:
+            target_node = asciidoctrine.resolve(
+                asg_root,
+                in_place=False,
+                assign_section_ids=True,
+                xref_ext=".html",
+            )
+        except RecursionError as exc:
+            raise asciidoctype.AsciiDoctypeRenderingError(
+                "Recursion depth limit exceeded / Cycle detected in ASG structure.",
+                node=asg_root,
+            ) from exc
 
-    return renderer.render(asg_root, context=shared_ctx)
-
-
-_ADOC_EXTENSIONS = (".asciidoc", ".adoc", ".asc", ".ad")
-
-
-def _rewrite_adoc_xref_target(target: str) -> str:
-    """Return *target* with an interdocument AsciiDoc path rewritten to ``.html``."""
-    if "://" not in target:
-        path_part, sep, frag = target.partition("#")
-        lower_path = path_part.lower()
-        for ext in _ADOC_EXTENSIONS:
-            if lower_path.endswith(ext):
-                new_path = path_part[: -len(ext)] + ".html"
-                return f"{new_path}{sep}{frag}" if sep else new_path
-    return target
+    return renderer.render(target_node, context=context)
 
 
 def generate_toc_html(

@@ -741,6 +741,7 @@ class BuildEngine:
                     search_paths=search_paths,
                     plugin_search_paths=plugin_search_paths,
                     validate_templates=False,
+                    preresolved=True,
                 )
 
                 # Extract title for layout framing from typed Document node
@@ -920,6 +921,7 @@ class BuildEngine:
                 search_paths=search_paths,
                 plugin_search_paths=plugin_search_paths,
                 validate_templates=False,
+                preresolved=isinstance(vp.source_or_ast, str),
                 context={"static_url_prefix": f"{vp_root}static"},
             )
             vp_toc = generate_toc_html(
