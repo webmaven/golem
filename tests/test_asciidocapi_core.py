@@ -859,6 +859,142 @@ def test_link_target_imported_without_resolvable_target():
     assert "#foo" in result
 
 
+def test_apidoc_resolves_modules_with_multihop_external_reexports():
+    """Modules importing external symbols re-exported within the package render cleanly."""
+    from pathlib import Path
+
+    from golem.plugins.apidoc.core import ApiGenOptions, AsciiDocApi
+
+    src_root = Path(__file__).resolve().parent.parent / "src"
+    api = AsciiDocApi(search_paths=[str(src_root)], options=ApiGenOptions(depth="all"))
+
+    for target in (
+        "golem.plugins.index_glossary",
+        "golem.plugins.apidoc",
+        "golem.plugins.apidoc.core.docstrings",
+    ):
+        nodes = api.get_asg_nodes(target)
+        warnings = [
+            n
+            for n in nodes
+            if getattr(n, "variant", None) == "warning" and "Could not resolve target" in getattr(n, "plain_text", "")
+        ]
+        assert warnings == [], f"Unexpected warning for {target}: {[w.plain_text for w in warnings]}"
+
+
+def test_build_link_map_follows_multihop_external_aliases_and_uses_intersphinx(tmp_path):
+    """Two-hop re-exports to external packages skip broken local links and honor intersphinx."""
+    from golem.plugins.apidoc.core import ApiGenOptions, AsciiDocApi
+
+    pkg = tmp_path / "demo_pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "reexport.py").write_text("from ext_lib.types import ExtSym\n", encoding="utf-8")
+    (pkg / "consumer.py").write_text(
+        "from demo_pkg.reexport import ExtSym\n\ndef use(x: ExtSym) -> None:\n    pass\n",
+        encoding="utf-8",
+    )
+
+    api = AsciiDocApi(search_paths=[str(tmp_path)], options=ApiGenOptions(depth="all"))
+    consumer = api.resolve_symbol("demo_pkg.consumer")
+    link_map_no_inv = api._build_link_map(consumer)
+    assert "ExtSym" not in link_map_no_inv
+
+    api_inv = AsciiDocApi(search_paths=[str(tmp_path)], options=ApiGenOptions(depth="all"))
+    api_inv.intersphinx_inventory = {
+        "ext_lib.types.ExtSym": {
+            "domain": "py",
+            "type": "class",
+            "uri": "https://example.invalid/ext_lib.html#ExtSym",
+            "display": "ExtSym",
+        }
+    }
+    consumer_inv = api_inv.resolve_symbol("demo_pkg.consumer")
+    link_map_inv = api_inv._build_link_map(consumer_inv)
+    assert link_map_inv["ExtSym"]["target"] == "https://example.invalid/ext_lib.html#ExtSym"
+
+
+def test_link_target_and_short_description_survive_alias_resolution_errors():
+    """Unresolvable or cyclic Griffe aliases never crash _link_target() or _short_description()."""
+    from types import SimpleNamespace
+
+    import griffe
+
+    from golem.plugins.apidoc.core import AsciiDocApi
+    from golem.plugins.apidoc.core.primitives import _short_description
+
+    class BrokenAlias:
+        is_imported = True
+        name = "Broken"
+        path = "pkg.consumer.Broken"
+        target_path = "pkg.missing.Broken"
+
+        @property
+        def target(self):
+            raise griffe.AliasResolutionError(self)  # type: ignore[arg-type]
+
+        @property
+        def docstring(self):
+            raise griffe.AliasResolutionError(self)  # type: ignore[arg-type]
+
+    class MultiHopBrokenAlias(BrokenAlias):
+        target_path = "pkg.reexport.Broken"
+        modules_collection = SimpleNamespace(
+            get_member=lambda p: SimpleNamespace(target_path="pkg.terminal.Broken", modules_collection=None)
+        )
+
+    class CyclicAlias:
+        is_imported = True
+        name = "Loop"
+        path = "pkg.a.Loop"
+        target_path = "pkg.b.Loop"
+
+        @property
+        def target(self):
+            raise griffe.CyclicAliasError(["pkg.a.Loop", "pkg.b.Loop"])
+
+        @property
+        def docstring(self):
+            raise griffe.CyclicAliasError(["pkg.a.Loop", "pkg.b.Loop"])
+
+    assert AsciiDocApi._link_target(BrokenAlias(), "pkg.consumer") == "missing.html#broken"
+    assert AsciiDocApi._link_target(MultiHopBrokenAlias(), "pkg.consumer") == "terminal.html#broken"
+    assert _short_description(BrokenAlias()) == ""
+    assert AsciiDocApi._link_target(CyclicAlias(), "pkg.a") == "b.html#loop"
+    assert _short_description(CyclicAlias()) == ""
+
+
+def test_resolve_alias_target_path_terminates_on_cycle_and_alias_errors():
+    """_resolve_alias_target_path handles synthesized wrapper cycles and alias lookup errors."""
+    from types import SimpleNamespace
+
+    import griffe
+
+    from golem.plugins.apidoc.core.symbols import SymbolsMixin
+
+    # Fresh wrapper objects on every get_member call ensure termination relies on target_path, not id().
+    targets = {"pkg.a.Loop": "pkg.b.Loop", "pkg.b.Loop": "pkg.a.Loop"}
+    col = SimpleNamespace(get_member=lambda p: SimpleNamespace(target_path=targets[p], modules_collection=col))
+    start = SimpleNamespace(target_path="pkg.b.Loop", modules_collection=col)
+    assert SymbolsMixin._resolve_alias_target_path(start) == "pkg.a.Loop"
+
+    err_alias = SimpleNamespace(
+        target_path="pkg.ext_mod.Sym",
+        modules_collection=SimpleNamespace(
+            get_member=lambda _p: (_ for _ in ()).throw(griffe.AliasResolutionError(start))  # type: ignore[arg-type]
+        ),
+    )
+    assert SymbolsMixin._resolve_alias_target_path(err_alias) == "pkg.ext_mod.Sym"
+
+    cyc_alias = SimpleNamespace(
+        target_path="pkg.cyc_mod.Sym",
+        modules_collection=SimpleNamespace(
+            get_member=lambda _p: (_ for _ in ()).throw(griffe.CyclicAliasError(["pkg.cyc_mod.Sym"]))
+        ),
+    )
+    assert SymbolsMixin._resolve_alias_target_path(cyc_alias) == "pkg.cyc_mod.Sym"
+
+
 def test_description_list_without_items_returns_empty():
     """_description_list returns no nodes when the list has no items."""
     from types import SimpleNamespace

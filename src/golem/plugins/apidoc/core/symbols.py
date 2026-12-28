@@ -255,7 +255,7 @@ class SymbolsMixin(SourcesMixin):
                         if collection is getattr(module, "members", None) and not is_imported:
                             continue
                         if is_imported:
-                            target_path = getattr(member, "target_path", None)
+                            target_path = SymbolsMixin._resolve_alias_target_path(member)
                             if not target_path:
                                 try:
                                     target = getattr(member, "target", None)
@@ -318,6 +318,43 @@ class SymbolsMixin(SourcesMixin):
         return "/".join(rel) + ".html" if rel else (target_parts[-1] + ".html" if target_parts else "#")
 
     @staticmethod
+    def _resolve_alias_target_path(member: Any) -> str | None:
+        """Follow ``Alias.target_path`` hops within ``modules_collection`` without raising.
+
+        Returns the terminal dotted target path (which may reside in an external
+        package outside the loaded collection), or ``None`` if absent. Tracks
+        visited dotted target paths to terminate cycles even when Griffe
+        synthesizes fresh ``Alias`` wrapper instances during member lookup.
+        """
+        seen_paths: set[str] = set()
+        current: Any = member
+        last_target_path: str | None = None
+        while current is not None:
+            target_path = getattr(current, "target_path", None)
+            if not target_path:
+                break
+            target_str = str(target_path)
+            if target_str in seen_paths:
+                break
+            seen_paths.add(target_str)
+            last_target_path = target_str
+            collection = getattr(current, "modules_collection", None)
+            if collection is None:
+                break
+            try:
+                nxt = collection.get_member(last_target_path)
+            except (
+                KeyError,
+                AttributeError,
+                griffe.AliasResolutionError,
+                griffe.CyclicAliasError,
+            ):
+                # Terminal or intermediate hop lives outside the loaded collection or cycles.
+                break
+            current = nxt
+        return last_target_path
+
+    @staticmethod
     def _link_target(member: Any, current_module_path: str | None = None) -> str:
         """Return the link target for *member*.
 
@@ -330,10 +367,13 @@ class SymbolsMixin(SourcesMixin):
         if not name:
             return "#"
         if getattr(member, "is_imported", False):
-            target = getattr(member, "target", None)
+            try:
+                target = getattr(member, "target", None)
+            except (griffe.AliasResolutionError, griffe.CyclicAliasError):
+                target = None
             target_path = getattr(target, "path", None) if target is not None else None
             if not target_path:
-                target_path = getattr(member, "path", None)
+                target_path = SymbolsMixin._resolve_alias_target_path(member) or getattr(member, "path", None)
             if target_path:
                 parts = str(target_path).split(".")
                 if len(parts) > 1:

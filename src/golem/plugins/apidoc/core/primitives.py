@@ -22,6 +22,7 @@ from asciidocstring import (
 )
 from asciidoctrine import serialize_to_asciidoc
 from asciidoctrine.nodes import Node
+import griffe
 
 __all__ = [
     "BridgeStyle",
@@ -194,7 +195,10 @@ def _semantic_role(node: Any) -> str:
 
 def _short_description(member: Any) -> str:
     """Return the first line of *member*'s docstring description, or an empty string."""
-    docstring = getattr(member, "docstring", None)
+    try:
+        docstring = getattr(member, "docstring", None)
+    except (griffe.AliasResolutionError, griffe.CyclicAliasError):
+        return ""
     if docstring is None:
         return ""
     description = getattr(docstring, "description", None)
