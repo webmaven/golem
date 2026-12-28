@@ -11,10 +11,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from typing import Any, Literal, cast
+from typing import Any, cast, get_args
 from collections.abc import Sequence
 
-from asciidocstring import SECTION_ALIASES, classify_section_title
+from asciidocstring import (
+    SECTION_ALIASES,
+    BridgeStyle,
+    DocstringStyle,
+    classify_section_title,
+)
 from asciidoctrine import serialize_to_asciidoc
 from asciidoctrine.nodes import Node
 
@@ -47,11 +52,7 @@ _DECORATOR_RE = re.compile(r"^\s*@([A-Za-z_][\w.]*)", re.MULTILINE)
 
 # Docstring styles golem accepts. Everything except `asciidoc` is delegated to
 # asciidocstring's Griffe bridge.
-DocstringStyle = Literal["asciidoc", "auto", "google", "numpy", "sphinx"]
-_SUPPORTED_STYLES: frozenset[str] = frozenset({"asciidoc", "auto", "google", "numpy", "sphinx"})
-# Styles asciidocstring's Griffe bridge accepts. `asciidoc` is native and must not
-# be forwarded, so it is deliberately absent.
-BridgeStyle = Literal["auto", "google", "numpy", "sphinx"]
+_SUPPORTED_STYLES: frozenset[str] = frozenset(get_args(DocstringStyle))
 # Block names that carry a deprecation's own text rather than its version label.
 _DEPRECATED_LABELS: frozenset[str] = frozenset({"admonition"})
 

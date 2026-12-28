@@ -6,12 +6,13 @@ including backward-compatible document scaffolding, `golem new theme`, and `gole
 """
 
 from pathlib import Path
-import chameleon
+from asciidoctype import compile_template
 from click.testing import CliRunner
 
 from golem.cli import main
 from golem.config import GolemConfig
 from golem.plugins import get_plugin_manager
+from golem.templates import SKELETON_TRUSTED_VARS
 
 
 def test_cli_new_help():
@@ -96,9 +97,8 @@ def test_cli_new_theme_scaffolding(tmp_path):
         assert (theme_dir / "theme.toml").exists()
         assert (theme_dir / "README.md").exists()
 
-        # Verify skeleton.pt is valid Chameleon template
-        skeleton_content = (theme_dir / "skeleton.pt").read_text(encoding="utf-8")
-        tpl = chameleon.PageTemplate(skeleton_content)
+        # Verify skeleton.pt is valid Chameleon template via asciidoctype
+        tpl = compile_template(theme_dir / "skeleton.pt", trusted_vars=SKELETON_TRUSTED_VARS)
         rendered = tpl(
             title="My Page",
             site_title="My Site",

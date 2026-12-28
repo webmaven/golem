@@ -6,26 +6,18 @@ from disk or the built-in package skeleton template.
 
 from pathlib import Path
 from typing import Any
-from chameleon import PageTemplate
+from asciidoctype import CompiledTemplate, compile_template
 from golem.config import GolemConfig
 from golem.highlighting import PYGMENTS_CSS
 
 __all__ = [
     "BUILTIN_SKELETON_PATH",
+    "SKELETON_TRUSTED_VARS",
     "PageCompiler",
 ]
 
 BUILTIN_SKELETON_PATH: Path = Path(__file__).parent / "templates" / "default" / "skeleton.pt"
-_CACHED_SKELETON_TEMPLATE: PageTemplate | None = None
-
-
-def _get_builtin_skeleton_template() -> PageTemplate:
-    """Load and cache default package skeleton template from src/golem/templates/default/skeleton.pt."""
-    global _CACHED_SKELETON_TEMPLATE
-    if _CACHED_SKELETON_TEMPLATE is None:
-        with open(BUILTIN_SKELETON_PATH, "r", encoding="utf-8") as f:
-            _CACHED_SKELETON_TEMPLATE = PageTemplate(f.read())
-    return _CACHED_SKELETON_TEMPLATE
+SKELETON_TRUSTED_VARS: tuple[str, ...] = ("body_html", "toc_html", "nav_html", "pygments_css")
 
 
 class PageCompiler:
@@ -56,35 +48,23 @@ class PageCompiler:
         Initialize the compiler with a Golem configuration.
         """
         self.config = config
-        self._disk_template_cache: dict[Path, tuple[float, PageTemplate]] = {}
         self._pkg_default_template = self._load_builtin_template()
-        self.default_template = self._load_builtin_template()
+        self.default_template = self._pkg_default_template
 
-    def _get_disk_template(self, template_path: Path) -> PageTemplate:
-        """Load and cache a PageTemplate from disk with mtime invalidation.
+    def _get_disk_template(self, template_path: Path) -> CompiledTemplate:
+        """Load, audit, and cache a layout template via ``asciidoctype.compile_template()``.
 
         [parameters]
         `template_path` (Path):: Path to the template file on disk.
 
         [returns]
-        `PageTemplate`:: Compiled Chameleon PageTemplate instance.
+        `CompiledTemplate`:: Compiled Chameleon template instance.
         """
-        template_path = Path(template_path)
-        mtime = template_path.stat().st_mtime
-        if template_path in self._disk_template_cache:
-            cached_mtime, cached_template = self._disk_template_cache[template_path]
-            if cached_mtime == mtime:
-                return cached_template
+        return compile_template(template_path, trusted_vars=SKELETON_TRUSTED_VARS)
 
-        with open(template_path, "r", encoding="utf-8") as f:
-            template_content = f.read()
-        template = PageTemplate(template_content)
-        self._disk_template_cache[template_path] = (mtime, template)
-        return template
-
-    def _load_builtin_template(self) -> PageTemplate:
+    def _load_builtin_template(self) -> CompiledTemplate:
         """Load default package skeleton template from src/golem/templates/default/skeleton.pt."""
-        return _get_builtin_skeleton_template()
+        return compile_template(BUILTIN_SKELETON_PATH, trusted_vars=SKELETON_TRUSTED_VARS)
 
     def compile_page(
         self,

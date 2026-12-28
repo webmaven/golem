@@ -429,7 +429,7 @@ def test_skeleton_copy_button_preview_targeting(tmp_path):
 
 
 def test_page_compiler_reuses_cached_skeleton_template(tmp_path):
-    """Verify PageCompiler reuses the module-level cached skeleton template across instances."""
+    """Verify PageCompiler delegates builtin skeleton caching to asciidoctype.compile_template."""
     import golem.templates as templates_mod
 
     config1 = GolemConfig(output_dir=str(tmp_path / "dist1"))
@@ -438,24 +438,18 @@ def test_page_compiler_reuses_cached_skeleton_template(tmp_path):
     c1 = templates_mod.PageCompiler(config1)
     c2 = templates_mod.PageCompiler(config2)
 
-    # Both compilers should share the exact same template instance
     assert c1._pkg_default_template is not None
     assert c1._pkg_default_template is c2._pkg_default_template
     assert c1.default_template is c2.default_template
-
-    # And _CACHED_SKELETON_TEMPLATE exists at module level
-    assert getattr(templates_mod, "_CACHED_SKELETON_TEMPLATE", None) is c1._pkg_default_template
+    assert not hasattr(templates_mod, "_CACHED_SKELETON_TEMPLATE")
+    assert not hasattr(c1, "_disk_template_cache")
 
 
 def test_missing_builtin_skeleton_template_raises(monkeypatch, tmp_path):
     """Verify missing skeleton.pt raises FileNotFoundError rather than silently falling back."""
     import golem.templates as templates_mod
 
-    monkeypatch.setattr(templates_mod, "_CACHED_SKELETON_TEMPLATE", None)
     monkeypatch.setattr(templates_mod, "BUILTIN_SKELETON_PATH", tmp_path / "nonexistent" / "skeleton.pt")
-
-    with pytest.raises(FileNotFoundError):
-        templates_mod._get_builtin_skeleton_template()
 
     with pytest.raises(FileNotFoundError):
         templates_mod.PageCompiler(GolemConfig())
@@ -468,11 +462,10 @@ def test_corrupt_builtin_skeleton_template_raises(monkeypatch, tmp_path):
     corrupt_file = tmp_path / "skeleton.pt"
     corrupt_file.write_text('<div tal:content="a b c"></div>', encoding="utf-8")
 
-    monkeypatch.setattr(templates_mod, "_CACHED_SKELETON_TEMPLATE", None)
     monkeypatch.setattr(templates_mod, "BUILTIN_SKELETON_PATH", corrupt_file)
 
     with pytest.raises(Exception):
-        templates_mod._get_builtin_skeleton_template()
+        templates_mod.PageCompiler(GolemConfig())
 
 
 def test_legacy_argument_aliases_removed(tmp_path):
@@ -530,7 +523,11 @@ def test_corrupt_theme_skeleton_pt_raises(tmp_path, monkeypatch):
 
 
 def test_custom_template_path_caching_and_mtime_invalidation(tmp_path):
-    """Verify compiling with a custom template_path reuses PageTemplate until mtime changes."""
+    """Verify compiling with a custom template_path reuses compiled template until mtime_ns/size changes."""
+    from asciidoctype import clear_caches, compile_template
+    from golem.templates import SKELETON_TRUSTED_VARS
+
+    clear_caches()
     custom_tpl = tmp_path / "custom.pt"
     custom_tpl.write_text(
         '<html><body><h1>V1: ${title}</h1><div tal:content="structure body_html" /></body></html>',
@@ -539,37 +536,33 @@ def test_custom_template_path_caching_and_mtime_invalidation(tmp_path):
 
     compiler = PageCompiler(GolemConfig())
 
-    # Compile first page
     html1 = compiler.compile_page(title="Page 1", body_html="<p>Body 1</p>", template_path=custom_tpl)
     assert "V1: Page 1" in html1
-    assert custom_tpl in compiler._disk_template_cache
-    cached_mtime1, tpl_instance1 = compiler._disk_template_cache[custom_tpl]
+    tpl_instance1 = compile_template(custom_tpl, trusted_vars=SKELETON_TRUSTED_VARS)
 
-    # Compile second page - should reuse exact same PageTemplate instance
     html2 = compiler.compile_page(title="Page 2", body_html="<p>Body 2</p>", template_path=custom_tpl)
     assert "V1: Page 2" in html2
-    cached_mtime2, tpl_instance2 = compiler._disk_template_cache[custom_tpl]
-    assert tpl_instance2 is tpl_instance1
-    assert cached_mtime2 == cached_mtime1
+    assert compile_template(custom_tpl, trusted_vars=SKELETON_TRUSTED_VARS) is tpl_instance1
 
-    # Modify file and update mtime using os.utime
-    new_mtime = custom_tpl.stat().st_mtime + 10.0
+    # Same mtime_ns, different size -> must invalidate via asciidoctype cache
+    orig_stat = custom_tpl.stat()
     custom_tpl.write_text(
-        '<html><body><h1>V2: ${title}</h1><div tal:content="structure body_html" /></body></html>',
+        '<html><body><h1>V2 updated: ${title}</h1><div tal:content="structure body_html" /></body></html>',
         encoding="utf-8",
     )
-    os.utime(custom_tpl, (new_mtime, new_mtime))
+    os.utime(custom_tpl, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
 
-    # Compile third page - cache must invalidate and reload updated template
     html3 = compiler.compile_page(title="Page 3", body_html="<p>Body 3</p>", template_path=custom_tpl)
-    assert "V2: Page 3" in html3
-    cached_mtime3, tpl_instance3 = compiler._disk_template_cache[custom_tpl]
-    assert tpl_instance3 is not tpl_instance1
-    assert cached_mtime3 == new_mtime
+    assert "V2 updated: Page 3" in html3
+    assert compile_template(custom_tpl, trusted_vars=SKELETON_TRUSTED_VARS) is not tpl_instance1
 
 
 def test_theme_skeleton_caching_and_mtime_invalidation(tmp_path, monkeypatch):
-    """Verify theme skeleton.pt reuses PageTemplate until mtime changes."""
+    """Verify theme skeleton.pt reuses compiled template until mtime_ns changes."""
+    from asciidoctype import clear_caches, compile_template
+    from golem.templates import SKELETON_TRUSTED_VARS
+
+    clear_caches()
     monkeypatch.chdir(tmp_path)
     theme_dir = tmp_path / "themes" / "customtheme"
     theme_dir.mkdir(parents=True)
@@ -581,37 +574,32 @@ def test_theme_skeleton_caching_and_mtime_invalidation(tmp_path, monkeypatch):
 
     compiler = PageCompiler(GolemConfig(theme="customtheme"))
 
-    # Compile first page
     html1 = compiler.compile_page(title="Page 1", body_html="<p>Body 1</p>")
     assert "<header>Theme V1</header>" in html1
+    tpl_instance1 = compile_template(skeleton_pt, trusted_vars=SKELETON_TRUSTED_VARS)
 
-    disk_key = Path("themes") / "customtheme" / "skeleton.pt"
-    assert disk_key in compiler._disk_template_cache
-    cached_mtime1, tpl_instance1 = compiler._disk_template_cache[disk_key]
-
-    # Compile second page - should reuse cached template
     html2 = compiler.compile_page(title="Page 2", body_html="<p>Body 2</p>")
     assert "<header>Theme V1</header>" in html2
-    assert compiler._disk_template_cache[disk_key][1] is tpl_instance1
+    assert compile_template(skeleton_pt, trusted_vars=SKELETON_TRUSTED_VARS) is tpl_instance1
 
-    # Invalidate via os.utime
-    new_mtime = skeleton_pt.stat().st_mtime + 10.0
+    new_mtime_ns = skeleton_pt.stat().st_mtime_ns + 10_000_000_000
     skeleton_pt.write_text(
         '<html><body><header>Theme V2</header><div tal:content="structure body_html" /></body></html>',
         encoding="utf-8",
     )
-    os.utime(skeleton_pt, (new_mtime, new_mtime))
+    os.utime(skeleton_pt, ns=(new_mtime_ns, new_mtime_ns))
 
-    # Compile third page - cache invalidates
     html3 = compiler.compile_page(title="Page 3", body_html="<p>Body 3</p>")
     assert "<header>Theme V2</header>" in html3
-    cached_mtime3, tpl_instance3 = compiler._disk_template_cache[disk_key]
-    assert tpl_instance3 is not tpl_instance1
-    assert cached_mtime3 == new_mtime
+    assert compile_template(skeleton_pt, trusted_vars=SKELETON_TRUSTED_VARS) is not tpl_instance1
 
 
 def test_user_templates_dir_page_pt_caching_and_mtime_invalidation(tmp_path):
-    """Verify templates_dir/page.pt reuses PageTemplate until mtime changes."""
+    """Verify templates_dir/page.pt reuses compiled template until mtime_ns changes."""
+    from asciidoctype import clear_caches, compile_template
+    from golem.templates import SKELETON_TRUSTED_VARS
+
+    clear_caches()
     custom_tpl_dir = tmp_path / "custom_templates"
     custom_tpl_dir.mkdir()
     user_pt = custom_tpl_dir / "page.pt"
@@ -622,31 +610,60 @@ def test_user_templates_dir_page_pt_caching_and_mtime_invalidation(tmp_path):
 
     compiler = PageCompiler(GolemConfig(templates_dir=str(custom_tpl_dir)))
 
-    # Compile first page
     html1 = compiler.compile_page(title="Page 1", body_html="<p>Body 1</p>")
     assert "User V1: Page 1" in html1
-    assert user_pt in compiler._disk_template_cache
-    cached_mtime1, tpl_instance1 = compiler._disk_template_cache[user_pt]
+    tpl_instance1 = compile_template(user_pt, trusted_vars=SKELETON_TRUSTED_VARS)
 
-    # Compile second page - reuses template
     html2 = compiler.compile_page(title="Page 2", body_html="<p>Body 2</p>")
     assert "User V1: Page 2" in html2
-    assert compiler._disk_template_cache[user_pt][1] is tpl_instance1
+    assert compile_template(user_pt, trusted_vars=SKELETON_TRUSTED_VARS) is tpl_instance1
 
-    # Invalidate via os.utime
-    new_mtime = user_pt.stat().st_mtime + 10.0
+    new_mtime_ns = user_pt.stat().st_mtime_ns + 10_000_000_000
     user_pt.write_text(
         '<html><body><h1>User V2: ${title}</h1><div tal:content="structure body_html" /></body></html>',
         encoding="utf-8",
     )
-    os.utime(user_pt, (new_mtime, new_mtime))
+    os.utime(user_pt, ns=(new_mtime_ns, new_mtime_ns))
 
-    # Compile third page
     html3 = compiler.compile_page(title="Page 3", body_html="<p>Body 3</p>")
     assert "User V2: Page 3" in html3
-    cached_mtime3, tpl_instance3 = compiler._disk_template_cache[user_pt]
-    assert tpl_instance3 is not tpl_instance1
-    assert cached_mtime3 == new_mtime
+    assert compile_template(user_pt, trusted_vars=SKELETON_TRUSTED_VARS) is not tpl_instance1
+
+
+def test_custom_theme_untrusted_structure_emits_security_warning(tmp_path, monkeypatch):
+    """Verify untrusted structure expression in custom skeleton.pt emits AsciiDoctypeSecurityWarning."""
+    import warnings
+
+    from asciidoctype import AsciiDoctypeSecurityWarning, clear_caches
+
+    clear_caches()
+    monkeypatch.chdir(tmp_path)
+    theme_dir = tmp_path / "themes" / "unsafe_theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "skeleton.pt").write_text(
+        '<html><body><p>${structure: untrusted_var}</p><div tal:content="structure body_html" /></body></html>',
+        encoding="utf-8",
+    )
+
+    compiler = PageCompiler(GolemConfig(theme="unsafe_theme"))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        out = compiler.compile_page(title="T", body_html="<p>Body</p>", untrusted_var="<em>hi</em>")
+    assert "<em>hi</em>" in out
+    sec = [w for w in caught if issubclass(w.category, AsciiDoctypeSecurityWarning)]
+    assert len(sec) == 1
+    assert "untrusted_var" in str(sec[0].message)
+
+
+def test_docstring_style_and_bridge_style_single_sourced():
+    """Verify golem reuses DocstringStyle and BridgeStyle directly from asciidocstring."""
+    import asciidocstring
+    from golem.plugins.apidoc.core import primitives
+
+    assert primitives.DocstringStyle is asciidocstring.DocstringStyle
+    assert primitives.BridgeStyle is asciidocstring.BridgeStyle
+    assert "auto" in primitives._SUPPORTED_STYLES
+    assert "asciidoc" in primitives._SUPPORTED_STYLES
 
 
 def test_compile_page_preserves_dict_named_extra_context(tmp_path):
