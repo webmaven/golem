@@ -435,7 +435,7 @@ class GolemSpecs:
         return []
 
     @hookspec
-    def on_build_start(self, config: GolemConfig) -> None:
+    def on_build_start(self, config: GolemConfig, cache: BuildCache | None = None) -> None:
         """Called once before any documents are compiled.
 
         Plugins can raise GolemBuildAbortError to halt the build.
@@ -445,13 +445,14 @@ class GolemSpecs:
 
         [parameters]
         `config` (GolemConfig):: The active site configuration for this build.
+        `cache` (BuildCache | None, optional):: Active build cache instance for this engine run, if available.
 
         [source,python]
         ----
         from golem.plugins import hookimpl, GolemBuildAbortError
 
         @hookimpl
-        def on_build_start(config) -> None:
+        def on_build_start(config, cache=None) -> None:
             if not some_precondition(config):
                 raise GolemBuildAbortError("Pre-flight check failed: reason")
         ----

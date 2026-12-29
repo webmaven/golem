@@ -606,7 +606,7 @@ class BuildEngine:
         if hasattr(self, "pm") and self.pm:
             for impl in self.pm.hook.on_build_start.get_hookimpls():
                 try:
-                    self._call_hookimpl(impl, config=self.config)
+                    self._call_hookimpl(impl, config=self.config, cache=self.cache)
                 except GolemBuildAbortError as exc:
                     abort_errors.append(exc)
                 except Exception as exc:
@@ -985,7 +985,7 @@ class BuildEngine:
         if hasattr(self, "pm") and self.pm:
             for impl in self.pm.hook.on_build_start.get_hookimpls():
                 try:
-                    self._call_hookimpl(impl, config=self.config)
+                    self._call_hookimpl(impl, config=self.config, cache=self.cache)
                 except Exception as e:
                     self.diagnostics.append(Diagnostic.from_exception(e, file=str(self.content_dir), code="plugin-hook-error"))
 

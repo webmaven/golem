@@ -3072,6 +3072,72 @@ def test_apidoc_unified_staleness_and_no_stubs_up_to_date(tmp_path, monkeypatch)
         apidoc.clear_griffe_cache()
 
 
+def test_apidoc_on_build_start_uses_engine_cache_file(tmp_path, monkeypatch):
+    """on_build_start checks BuildEngine's active cache_file instead of hardcoded .golem/cache.json."""
+    import sys
+    from golem.plugins import apidoc
+    from golem.plugins.apidoc import AsciiDocApi
+
+    pkg_dir = tmp_path / "custom_cache_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text('"""Custom cache package."""\n', encoding="utf-8")
+
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+    (content_dir / "index.adoc").write_text("= Home\n\nWelcome.", encoding="utf-8")
+    output_dir = tmp_path / "dist"
+    custom_cache = tmp_path / "alt" / "custom-cache.json"
+    default_cache = tmp_path / ".golem" / "cache.json"
+
+    config = GolemConfig(
+        content_dir=str(content_dir),
+        output_dir=str(output_dir),
+        plugins=["golem.plugins.apidoc"],
+        api_packages=["custom_cache_pkg"],
+        api_output_dir="api",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        # 1. Cold build populates custom_cache (default .golem/cache.json does not exist).
+        engine = BuildEngine(config, cache_file=custom_cache)
+        engine.build_site()
+        assert custom_cache.exists()
+        assert not default_cache.exists()
+
+        # 2. Warm no-op build with custom_cache skips stub regeneration even without .golem/cache.json.
+        warm_calls: list[str] = []
+        orig_gen = AsciiDocApi.generate_package_docs
+
+        def _spy_generate(target_list: list[str]):
+            def _wrapped(self, package_name, format="macro"):
+                target_list.append(package_name)
+                return orig_gen(self, package_name, format=format)
+
+            return _wrapped
+
+        with monkeypatch.context() as mp:
+            mp.setattr(AsciiDocApi, "generate_package_docs", _spy_generate(warm_calls))
+            assert engine.build_site() == []
+        assert warm_calls == []
+
+        # 3. Unrelated default .golem/cache.json must NOT suppress generation in on_build_start
+        #    for a fresh custom cache_file. check() runs on_build_start without StalenessTracker/golem_mark_stale.
+        default_cache.parent.mkdir(parents=True, exist_ok=True)
+        default_cache.write_text("{}", encoding="utf-8")
+        fresh_cache = tmp_path / "alt" / "fresh-cache.json"
+        fresh_calls: list[str] = []
+
+        with monkeypatch.context() as mp:
+            mp.setattr(AsciiDocApi, "generate_package_docs", _spy_generate(fresh_calls))
+            BuildEngine(config, cache_file=fresh_cache).check()
+        assert fresh_calls == ["custom_cache_pkg"]
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+        apidoc.clear_griffe_cache()
+
+
 def test_apidoc_deleted_py_module_purges_stub_html_and_cache_on_same_build(tmp_path):
     """Deleting a .py module prunes its stub, unlinks its .html, and purges cache in the same build."""
     import sys

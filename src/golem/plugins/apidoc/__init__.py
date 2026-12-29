@@ -623,6 +623,7 @@ class ApidocPlugin(GolemPlugin):
 
     def __init__(self, site_config: GolemConfig | None = None, **plugin_config: Any) -> None:
         super().__init__(**plugin_config)
+        self.cache: BuildCache | None = None
         self._active_config: GolemConfig | None = site_config
         self._max_resolve_depth: int | None = (
             getattr(site_config, "max_resolve_depth", None) if site_config is not None else None
@@ -719,14 +720,14 @@ class ApidocPlugin(GolemPlugin):
             return []
 
     @hookimpl
-    def on_build_start(self, config: GolemConfig) -> None:
+    def on_build_start(self, config: GolemConfig, cache: BuildCache | None = None) -> None:
         """Generate API documentation before compilation begins when stubs or cache are missing.
 
         Runs when `config.api_packages` is set.
         Writes AsciiDoc source files into `config.content_dir / config.api_output_dir`
         (defaults to `content_dir/api`) using the :class:`AsciiDocApi` generation pipeline.
         When `config.api_packages` is empty or `None`, this hook is a no-op.
-        On warm builds where stubs and the build cache already exist, stub freshness is
+        On warm builds where stubs and the active build cache already exist, stub freshness is
         delegated to `StalenessTracker` via `golem_external_inputs` and `golem_mark_stale`.
 
         On failure, logs a warning and continues unless `config.strict` is `True`,
@@ -734,6 +735,9 @@ class ApidocPlugin(GolemPlugin):
 
         [parameters]
         `config` (GolemConfig):: The active site configuration for this build.
+        `cache` (BuildCache | None, optional):: Active `BuildCache` whose `cache_file` determines
+            whether a warm cache exists. Falls back to `<content_dir>/../.golem/cache.json`
+            only when called without an engine cache.
 
         [raises]
         `Exception`:: Re-raised verbatim when `config.strict` is `True` and API
@@ -749,7 +753,12 @@ class ApidocPlugin(GolemPlugin):
         if getattr(config, "api_packages", None):
             try:
                 dest_dir = Path(config.content_dir) / getattr(config, "api_output_dir", "api")
-                cache_file = Path(config.content_dir).parent / ".golem" / "cache.json"
+                active_cache = cache if cache is not None else self.cache
+                cache_file = (
+                    active_cache.cache_file
+                    if active_cache is not None
+                    else Path(config.content_dir).parent / ".golem" / "cache.json"
+                )
                 if (dest_dir / "index.adoc").exists() and cache_file.exists():
                     return
                 _generate_apidoc_stubs(config, intersphinx_cache=self._intersphinx_cache)
