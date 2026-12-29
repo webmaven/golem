@@ -66,9 +66,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          # golem-docs[docs] is self-hosting: the [docs] extra declares golem-docs
-          # itself as a dependency, satisfied by the wheel just installed.
-          python -m pip install "golem-docs[docs]"
+          # golem-docs is self-hosting: installing the package provides `golem`.
+          python -m pip install "golem-docs"
 
       - name: Generate API reference docs
         run: |
